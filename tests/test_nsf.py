@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.join(JUKEBOX, "tools"))
 
 import jbs  # noqa: E402
 import nsf  # noqa: E402
+import m3u  # noqa: E402
 import nsf2jbs  # noqa: E402
 
 MUSIC = os.path.join(JUKEBOX, "music")
@@ -81,14 +82,36 @@ def python(data, song, frames):
         return None, error.why
 
 
+def python_track(data, song, length, fade, title):
+    """What nesp32's Python makes of a track: (.jbs bytes, "ok"), or (None,
+    why), why "ok" for one the stream cannot carry."""
+    try:
+        made, _ = nsf2jbs.make_track(nsf.parse(data), song, title, length, fade)
+    except nsf.NsfError as error:
+        return None, error.why
+    except ValueError:
+        return None, "ok"
+    return made.to_bytes(), "ok"
+
+
+def same_track(data, song=0, length=4, fade=0, title="Test - Track 1"):
+    """Both players' track of a song, which must be the same .jbs, of the
+    same length. Returns (bytes, why)."""
+    made = python_track(data, song, length, fade, title)
+    assert nesp.nsf_to_jbs(data, song, length, fade, title) == made
+    if made[1] == "ok":
+        frames = jbs.JbsFile.from_bytes(made[0]).total_frames
+        assert nesp.nsf_track_end(data, song, length, fade) in ((frames, "ok"), (0, "ok"))
+    return made
+
+
 def same(data, song=0, frames=4, title="Test - Track 1"):
     """Both players' writes of a song, which must be the same writes, and
     when they play it, the same .jbs. Returns (writes, why)."""
     made = python(data, song, frames)
     assert nesp.nsf_frames(data, song, frames, room=frames * 1100 + 64) == made
     if made[1] == "ok":
-        song_file, _ = nsf2jbs.convert(nsf.parse(data), song, frames, title)
-        assert nesp.nsf_to_jbs(data, song, frames, title) == (song_file.to_bytes(), "ok")
+        same_track(data, song, frames, 0, title)
     return made
 
 
@@ -250,7 +273,7 @@ def test_a_play_at_another_rate_falls_in_the_frames_its_time_puts_it_in(speed, p
 def test_a_song_is_a_jbs_of_its_frames_with_no_loop_and_its_title():
     data = make(init=["LDA #$3F", "STA $4000", "RTS"],
                 play=["INC $10", "LDA $10", "STA $4002", "LDA #$08", "STA $4003", "RTS"])
-    made, why = nesp.nsf_to_jbs(data, 0, 120, "Test é - Track 1")
+    made, why = nesp.nsf_to_jbs(data, 0, 120, 0, "Test é - Track 1")
     assert why == "ok"
     song = jbs.JbsFile.from_bytes(made)
     assert song.title == "Test ? - Track 1" and song.total_frames == 120
@@ -266,14 +289,15 @@ def test_what_the_stream_cannot_carry_is_left_out_as_from_a_rip():
                       "STA $4009", "LDA #$80", "STA $4017", "RTS"])
     frames, _ = same(data)
     assert len(frames[0]) == 6
-    song = jbs.JbsFile.from_bytes(nesp.nsf_to_jbs(data, 0, 4, "T")[0])
+    song = jbs.JbsFile.from_bytes(nesp.nsf_to_jbs(data, 0, 4, 0, "T")[0])
     assert jbs.decode(song.stream)[0][0] == [jbs.Control(jbs.CTRL_INIT), (0x15, 0x0F),
                                              (0x17, 0xC0)]
 
 
 def test_a_song_that_does_not_fit_is_no_track():
-    data = make(play=["INC $10", "LDA $10", "STA $4002", "RTS"])
-    assert nesp.nsf_to_jbs(data, 0, 600, "T", room=200) == (None, "ok")
+    data = make(init=["LDA #$3F", "STA $4000", "RTS"],
+                play=["INC $10", "LDA $10", "STA $4002", "LDA #$08", "STA $4003", "RTS"])
+    assert nesp.nsf_to_jbs(data, 0, 600, 0, "T", room=200) == (None, "ok")
 
 
 # --- programs made at random ----------------------------------------------------------
@@ -335,3 +359,257 @@ def random_nsf(seed):
 def test_a_program_made_at_random_runs_as_py65_runs_it(seed):
     frames, why = same(random_nsf(seed), frames=3)
     assert why in ("ok", "opcode", "slow", "many")
+
+
+# --- a track: its length, its fade, its end --------------------------------------------
+
+# A note on pulse 1 at a constant volume of 12, its length held: it sounds
+# until it is stopped.
+HOLD = ["LDA #$3C", "STA $4000", "LDA #$00", "STA $4002", "LDA #$09", "STA $4003"]
+# The same at volume 12 with its length counter running: 254 halves of
+# frames, 127 frames.
+RUNNING = ["LDA #$1C", "STA $4000", "LDA #$00", "STA $4002", "LDA #$09", "STA $4003", "RTS"]
+
+
+def held_values(made, register):
+    """The value a register holds after each frame of a .jbs."""
+    frames, _ = jbs.decode(jbs.JbsFile.from_bytes(made).stream)
+    value, out = None, []
+    for writes in frames:
+        for write in writes:
+            if not isinstance(write, jbs.Control) and write[0] == register:
+                value = write[1]
+        out.append(value)
+    return out
+
+
+@pytest.mark.parametrize("ms", [0, 1, 8, 9, 16, 17, 1000, 3000, 88000, 150000, 86_400_000,
+                                10 ** 12, -5])
+def test_milliseconds_are_the_pythons_frames(ms):
+    assert nesp.nsf_frames_of(ms) == nsf2jbs.frames_of(ms)
+
+
+def test_a_track_plays_its_length_and_then_fades_to_nothing():
+    made, why = same_track(make(init=HOLD + ["RTS"]), length=60, fade=30)
+    assert why == "ok" and jbs.JbsFile.from_bytes(made).total_frames == 90
+    volumes = held_values(made, 0x00)
+    assert set(volumes[:60]) == {0x3C}
+    assert [value & 0x0F for value in volumes[60:]] == [12 * (30 - k) // 30 for k in range(30)]
+    assert all(value & 0xF0 == 0x30 for value in volumes[60:])
+
+
+def test_the_triangle_is_switched_off_half_way_through_the_fade():
+    init = HOLD + ["LDA #$FF", "STA $4008", "LDA #$08", "STA $400B", "RTS"]
+    made, _ = same_track(make(init=init, play=["LDA #$0F", "STA $4015", "RTS"]),
+                         length=60, fade=30)
+    status = held_values(made, 0x15)
+    assert set(status[:75]) == {0x0F} and set(status[75:]) == {0x0B}
+
+
+def test_a_note_on_its_envelope_fades_from_the_level_it_has_come_down_to():
+    # An envelope that loops, its period 3: down a step a frame, and round.
+    init = ["LDA #$23", "STA $4000", "LDA #$00", "STA $4002", "LDA #$09", "STA $4003", "RTS"]
+    made, _ = same_track(make(init=init), length=40, fade=20)
+    volumes = held_values(made, 0x00)
+    assert set(volumes[:40]) == {0x23}
+    assert all(value & 0x10 for value in volumes[40:])
+    assert volumes[-1] & 0x0F == 0
+
+
+def test_silence_ends_a_track_half_a_second_into_it():
+    assert nesp.nsf_track_end(make(init=RUNNING), 0, 9000, 180) == (126 + 30, "ok")
+    made, _ = same_track(make(init=RUNNING), length=9000, fade=180)
+    assert jbs.JbsFile.from_bytes(made).total_frames == 156
+
+
+def test_a_song_with_nothing_to_hear_is_half_a_second_and_one_of_no_length_a_frame():
+    assert nesp.nsf_track_end(make(), 0, 9000, 180) == (30, "ok")
+    made, _ = same_track(make(init=HOLD + ["RTS"]), length=0, fade=0)
+    assert jbs.JbsFile.from_bytes(made).total_frames == 1
+
+
+def test_a_note_too_high_for_the_pulse_to_play_is_silence():
+    high = ["LDA #$3C", "STA $4000", "LDA #$07", "STA $4002", "LDA #$08", "STA $4003", "RTS"]
+    assert nesp.nsf_track_end(make(init=high), 0, 9000, 0) == (30, "ok")
+
+
+@pytest.mark.parametrize("seed", range(150))
+def test_a_track_made_at_random_comes_out_as_the_python_makes_it(seed):
+    rng = random.Random(seed)
+    _, why = same_track(random_nsf(seed), length=rng.randrange(0, 90),
+                        fade=rng.randrange(0, 60))
+    assert why in ("ok", "opcode", "slow", "many")
+
+
+# --- a playlist ------------------------------------------------------------------------
+
+def python_tracks(text):
+    return [(track.song, track.title.encode("latin-1"), track.length_ms, track.fade_ms)
+            for track in m3u.parse(text)]
+
+
+def same_tracks(text):
+    made = python_tracks(text)
+    assert nesp.nsf_tracks(text) == (made, len(made))
+    return made
+
+
+@pytest.mark.parametrize("line, track", [
+    (b"SMB.nsf::NSF,01,Running About,88,87,7", (0, b"Running About", 88000, 7000)),
+    (b"DM.nsf::NSF,3,Fever,0:02:11.069,,", (2, b"Fever", 131069, None)),
+    (b"MM2.nsf::NSF,1,Mega Man II - A\\, B - Intro,0:00:40,,0:00:01",
+     (0, b"Mega Man II - A, B - Intro", 40000, 1000)),
+    (b"x.nsf::NSF,$0A,Hex,1:02:03.4,,2.25", (9, b"Hex", 3723400, 2250)),
+    (b"x.nsf::nsf,5,Small,\t26 ,25,7", (4, b"Small", 26000, 7000)),
+    (b"x.nsf::NSF,256,Last,88.,,", (255, b"Last", 88000, None)),
+    (b"x.nsf::NSF,2", (1, b"", None, None)),
+    (b"x.nsf::NSF,2,  A \t B  ,,", (1, b"A \t B", None, None)),
+    (b"x.nsf::NSF,2,Escaped \\ ,.5,,1:2:3:4", (1, b"Escaped", None, None)),
+    (b"x.nsf::NSF,2,T,1234567,,", (1, b"T", None, None)),
+    (b"x.nsf::NSF,2,T,0:00:00,,0", (1, b"T", 0, 0)),
+    (b"x.nsf::NSF,2," + b"L" * 100, (1, b"L" * 63, None, None)),
+    (b"x.nsf::NSF,2,\xe9t\xe9,1:00", (1, b"\xe9t\xe9", 60000, None)),
+    (b"x.nsf::NSF,2,Back\\", (1, b"Back", None, None)),
+])
+def test_a_playlists_line_is_read_as_the_python_reads_it(line, track):
+    assert same_tracks(line) == [track]
+
+
+@pytest.mark.parametrize("line", [b"# x.nsf::NSF,1,Comment", b"x.nsf::GBS,1,Other", b"x.nsf:NSF,1",
+                                  b"x.nsf::NSF,0,Zero", b"x.nsf::NSF,257,Past",
+                                  b"x.nsf::NSF,x,Letter", b"x.nsf::NSF,1234567", b"", b"   ",
+                                  b"x.nsf::NSF", b"x.nsf::NSFE,1"])
+def test_a_line_that_is_not_an_nsfs_track_is_passed_over(line):
+    assert same_tracks(line) == []
+
+
+def test_a_playlist_is_its_lines_in_order_whatever_ends_them():
+    text = (b"# Game\r\n\r\nx.nsf::NSF,3,C\r\nx.nsf::NSF,1,A\rx.nsf::NSF,2,B\n"
+            b"  x.nsf::NSF,4,D,1:00  \n")
+    assert [track[:2] for track in same_tracks(text)] == [(2, b"C"), (0, b"A"), (1, b"B"),
+                                                          (3, b"D")]
+
+
+def _random_field(rng):
+    pieces = [b"0", b"1", b"9", b"12", b"59", b"007", b"1234567", b":", b".", b"$", b"A", b"f",
+              b" ", b"\t", b"\\", b"\\,", b",", b"Ab", b"\xe9", b"-"]
+    if rng.random() < 0.5:          # something like a time or a number, often a good one
+        parts = [str(rng.randrange(0, 100)).encode() for _ in range(rng.randrange(1, 4))]
+        field = b":".join(parts)
+        if rng.random() < 0.4:
+            field += b"." + str(rng.randrange(0, 1000)).encode()[:rng.randrange(0, 4)]
+        if rng.random() < 0.3:
+            field = rng.choice([b"$", b" ", b"\t"]) + field + rng.choice([b"", b" ", b"x"])
+        return field
+    return b"".join(rng.choice(pieces) for _ in range(rng.randrange(0, 8)))
+
+
+@pytest.mark.parametrize("seed", range(300))
+def test_a_playlist_made_at_random_is_read_as_the_python_reads_it(seed):
+    rng = random.Random(seed)
+    lines = []
+    for _ in range(rng.randrange(1, 8)):
+        start = rng.choice([b"x.nsf::NSF,", b"x.nsf::nsf,", b" x::NSF,", b"#x::NSF,", b"x::GBS,",
+                            b"x:NSF,", b"::NSF,", b"x::NSF"])
+        fields = [_random_field(rng) for _ in range(rng.randrange(0, 7))]
+        if fields and rng.random() < 0.7:   # most with a song's number
+            fields[0] = rng.choice([b"", b"$", b" "]) + str(rng.randrange(0, 300)).encode()
+        lines.append(start + b",".join(fields) + rng.choice([b"", b" ", b"\t", b"\\"]))
+    same_tracks(b"".join(line + rng.choice([b"\n", b"\r\n", b"\r"]) for line in lines))
+
+
+def test_a_playlist_with_more_tracks_than_room_says_how_many():
+    text = b"\n".join(b"x.nsf::NSF,%d,T" % number for number in range(1, 201))
+    made, count = nesp.nsf_tracks(text, room=50)
+    assert count == 200 and len(made) == 50 and made[49][0] == 49
+
+
+# --- an NSFe --------------------------------------------------------------------------
+
+def chunk(name, data):
+    return struct.pack("<I", len(data)) + name + data
+
+
+def nsfe(*, init=("RTS",), play=("RTS",), blocks=None, songs=3, first=0, chips=0,
+         banks=None, rate=None, labels=None, times=None, fades=None, plst=None,
+         auth=None, extra=(), info=None, end=True):
+    """An NSFe of the code an NSF made by make() would have."""
+    body = make(init=init, play=play, blocks=blocks)[nsf.HEADER:]
+    if info is None:
+        info = struct.pack("<HHHBBBB", 0x8000, INIT, PLAY, 0, chips, songs, first)
+    out = b"NSFE" + chunk(b"INFO", info)
+    if banks is not None:
+        out += chunk(b"BANK", bytes(banks))
+    if rate is not None:
+        out += chunk(b"RATE", struct.pack("<H", rate))
+    if labels is not None:
+        out += chunk(b"tlbl", b"".join(label + b"\x00" for label in labels))
+    if times is not None:
+        out += chunk(b"time", b"".join(struct.pack("<i", time) for time in times))
+    if fades is not None:
+        out += chunk(b"fade", b"".join(struct.pack("<i", fade) for fade in fades))
+    if plst is not None:
+        out += chunk(b"plst", bytes(plst))
+    if auth is not None:
+        out += chunk(b"auth", b"".join(part + b"\x00" for part in auth))
+    for name, data in extra:
+        out += chunk(name, data)
+    out += chunk(b"DATA", body)
+    return out + (chunk(b"NEND", b"") if end else b"")
+
+
+def same_nsfe_tracks(data):
+    try:
+        made = [(track.song, track.title.encode("latin-1"), track.length_ms, track.fade_ms)
+                for track in nsf.parse(data).tracks]
+    except nsf.NsfError:
+        made = None
+    if made is not None:
+        assert nesp.nsf_tracks(data, nsfe=True) == (made, len(made))
+    return made
+
+
+def test_an_nsfe_plays_as_the_nsf_of_the_same_program():
+    init = ["STA $4000", "LDA #$3C", "STA $4001", "RTS"]
+    play = ["INC $10", "LDA $10", "STA $4002", "RTS"]
+    as_nsf, _ = same(make(init=init, play=play, songs=3), song=2, frames=5)
+    as_nsfe, why = same(nsfe(init=init, play=play), song=2, frames=5)
+    assert why == "ok" and as_nsfe == as_nsf
+
+
+def test_an_nsfes_tracks_are_its_labels_times_and_fades_in_its_playlists_order():
+    data = nsfe(labels=[b"Title", b"Stage", b"Boss"], times=[90000, -1, 60000],
+                fades=[5000, 2000], plst=[2, 0, 7, 1], auth=[b"Game", b"Composer"])
+    assert same_nsfe_tracks(data) == [(2, b"Boss", 60000, None), (0, b"Title", 90000, 5000),
+                                      (1, b"Stage", None, 2000)]
+    assert nsf.parse(data).name == "Game"
+
+
+def test_an_nsfe_with_no_playlist_or_labels_is_each_of_its_songs():
+    assert same_nsfe_tracks(nsfe(songs=2)) == [(0, b"", None, None), (1, b"", None, None)]
+    assert same_nsfe_tracks(nsfe(labels=[b"A"], songs=3)) == [
+        (0, b"A", None, None), (1, b"", None, None), (2, b"", None, None)]
+
+
+def test_an_nsfes_header_chunks_are_read():
+    banked = nsfe(banks=[0, 1, 2, 3, 4, 5, 6, 7], rate=8320, first=1, songs=2)
+    song = nsf.parse(banked)
+    assert song.banked and song.speed == 8320 and song.first == 1
+    same(banked, frames=3)
+
+
+@pytest.mark.parametrize("data, why", [
+    (nsfe(extra=[(b"XYZW", b"")]), "not_nsf"),       # a chunk that must be understood
+    (nsfe(end=False), "not_nsf"),
+    (nsfe()[:-12], "not_nsf"),                        # cut short
+    (b"NSFE" + chunk(b"INFO", bytes(10)) + chunk(b"NEND", b""), "not_nsf"),
+    (nsfe(info=bytes(7)), "not_nsf"),
+    (nsfe(songs=0), "not_nsf"),
+    (nsfe(chips=0x04), "chips"),
+])
+def test_an_nsfe_that_cannot_be_played_is_refused(data, why):
+    assert same(data)[1] == why
+
+
+def test_an_nsfes_chunks_it_need_not_understand_are_passed_over():
+    assert same(nsfe(extra=[(b"text", b"notes"), (b"mixe", b"\x00\x01")]))[1] == "ok"

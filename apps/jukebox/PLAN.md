@@ -779,16 +779,19 @@ of the zips looked at had one.
 - **The converter's second half, shared** (`vgm.c`): today it reads a
   VGM, puts the writes on a grid of frames and makes each frame's
   records. The grid and the records become functions of their own that
-  take a frame's writes, which both the VGM reader and the NSF call. The
-  fade is done there: in its last seconds the volume of the pulse and
-  noise channels is scaled down, and the triangle, which has no volume,
-  is cut where the others reach nothing. A note on an envelope has no
-  volume to scale; it is written as a constant volume at the level its
-  envelope has reached. The console's screen follows envelopes for its
-  bars; the converter would need the same.
+  take a frame's writes, which both the VGM reader and the NSF call.
+- **The fade** is the NSF's own (`nsf.c`, `nsf2jbs.py`): in its last
+  seconds the pulse and noise channels are written at a constant volume,
+  the level they are at scaled down to nothing. A note on an envelope
+  has no volume to scale, so its level is followed (`apu_level.py`, and
+  its like in `nsf.c`: envelopes, length counters and the triangle's
+  linear counter) and written as a constant volume. The triangle, which
+  has no volume, is switched off half way through, so that a loud bass
+  line does not stand alone to the end.
 - **A track's length**, which a `.jbs` header carries, is the `.m3u`'s.
   Without one it is the limit, and a track that falls silent sooner ends
-  there, early.
+  there, early. To know the length before the first frame goes to the
+  console, the song is run to its end once first, with nothing encoded.
 - **A track that is made as it plays** (`juke.c`): JUKE reads a track
   through the hal, a file's bytes from an offset. A track of an NSF has
   no file: its `.jbs` is made a frame at a time into a ring of a few
@@ -916,6 +919,23 @@ search cannot do:
 2. **Lengths and fade.** The `.m3u`'s and an NSFe's; silence and the
    limit for a track that has neither. Listened to in Mesen 2 from the
    standalone ROM (`make SONG=` takes a `.jbs`).
+
+   **Done on a computer, 2026-11-28; not yet listened to.**
+   - `tools/m3u.py` reads both forms of playlist (lengths in seconds or
+     `h:mm:ss.fff`, `\,` in a title, a song's number in decimal or `$`
+     hex); `nsf.py` reads an NSFe, its program and its `tlbl`, `time`,
+     `fade`, `plst` and `auth`.
+   - A track plays its length, then fades; with no length it is 150 s,
+     with no fade 3 s. Two seconds with nothing to hear end it half a
+     second into them: Super Mario Bros.'s "You Have Died", 4 s in its
+     playlist, is 3.1 s, and "Into the Pipe", 3 s, is 2.4.
+   - `nsf.c` does the same, held to the same tracks and bytes by
+     `tests/test_nsf.py`: playlists written there for each form and 300
+     made at random, NSFes, and 150 random programs as tracks of random
+     lengths and fades. Over the 18 tracks of Super Mario Bros.'s
+     playlist the two make the same 18 files. Built for the ESP32, `nsf.c`
+     is now 10454 bytes of code (6386 after phase 1), still linked into
+     neither firmware.
 3. **A track made as it plays**, in JUKE and the hal, from an NSF given
    from a test: tested over the cycle-exact line as the jukebox's link
    tests are, with the ring run dry on purpose.

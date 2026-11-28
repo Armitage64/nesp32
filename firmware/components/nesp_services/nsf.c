@@ -453,9 +453,121 @@ static bool call(nesp_nsf_t *nsf, uint16_t routine, uint32_t steps)
 
 /* --- the file ------------------------------------------------------------------ */
 
+/* An NSFe is an NSF's header and program in chunks, with chunks of its
+ * tracks' own: each a length of four bytes, a name of four, and its bytes,
+ * up to one called NEND. A chunk whose name begins with a capital is one a
+ * player must understand, and is refused if it does not. */
+enum { INFO, DATA, BANK, RATE, TLBL, TIME, FADE, PLST, AUTH, CHUNKS };
+static const char chunk_names[CHUNKS][4] = {
+    {'I', 'N', 'F', 'O'}, {'D', 'A', 'T', 'A'}, {'B', 'A', 'N', 'K'}, {'R', 'A', 'T', 'E'},
+    {'t', 'l', 'b', 'l'}, {'t', 'i', 'm', 'e'}, {'f', 'a', 'd', 'e'}, {'p', 'l', 's', 't'},
+    {'a', 'u', 't', 'h'},
+};
+typedef struct {
+    const uint8_t *data;
+    uint32_t len;
+    bool found;
+} chunk_t;
+
+static uint32_t le32(const uint8_t *at)
+{
+    return (uint32_t)at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
+}
+
+/* The chunks of an NSFe, the first of each name. False: not one. */
+static bool nsfe_chunks(const uint8_t *file, size_t len, chunk_t *chunks)
+{
+    memset(chunks, 0, CHUNKS * sizeof(*chunks));
+    if (len < 4 || memcmp(file, "NSFE", 4) != 0) {
+        return false;
+    }
+    size_t at = 4;
+    for (;;) {
+        if (at + 8 > len) {
+            return false;
+        }
+        uint32_t length = le32(file + at);
+        const uint8_t *name = file + at + 4;
+        at += 8;
+        if (memcmp(name, "NEND", 4) == 0) {
+            return true;
+        }
+        if ((uint64_t)at + length > len) {
+            return false;
+        }
+        size_t index = 0;
+        while (index < CHUNKS && memcmp(name, chunk_names[index], 4) != 0) {
+            index++;
+        }
+        if (index < CHUNKS) {
+            if (!chunks[index].found) {
+                chunks[index].data = file + at;
+                chunks[index].len = length;
+                chunks[index].found = true;
+            }
+        } else if (name[0] >= 'A' && name[0] <= 'Z') {
+            return false;
+        }
+        at += length;
+    }
+}
+
+/* What an NSF and an NSFe both must be. */
+static bool check(nesp_nsf_t *nsf)
+{
+    for (size_t at = 0; at < 8; at++) {
+        nsf->banked |= nsf->initial_banks[at] != 0;
+    }
+    if (nsf->chips != 0) {
+        nsf->why = NESP_NSF_CHIPS;
+        return false;
+    }
+    if (nsf->load < 0x8000) {
+        nsf->why = NESP_NSF_LOAD;
+        return false;
+    }
+    return true;
+}
+
+static bool open_nsfe(nesp_nsf_t *nsf, const uint8_t *file, size_t len)
+{
+    chunk_t chunks[CHUNKS];
+    if (!nsfe_chunks(file, len, chunks) || chunks[INFO].len < 8 || chunks[DATA].len == 0) {
+        nsf->why = NESP_NSF_NOT_NSF;
+        return false;
+    }
+    const uint8_t *info = chunks[INFO].data;
+    nsf->songs = chunks[INFO].len > 8 ? info[8] : 1;
+    if (nsf->songs == 0) {
+        nsf->why = NESP_NSF_NOT_NSF;
+        return false;
+    }
+    nsf->first = chunks[INFO].len > 9 && info[9] < nsf->songs ? info[9] : 0;
+    nsf->load = (uint16_t)(info[0] | info[1] << 8);
+    nsf->init = (uint16_t)(info[2] | info[3] << 8);
+    nsf->play = (uint16_t)(info[4] | info[5] << 8);
+    nsf->chips = info[7];
+    nsf->data = chunks[DATA].data;
+    nsf->data_len = chunks[DATA].len;
+    if (chunks[BANK].found) {
+        memcpy(nsf->initial_banks, chunks[BANK].data,
+               chunks[BANK].len < 8 ? chunks[BANK].len : 8);
+    }
+    if (chunks[RATE].len >= 2) {
+        nsf->speed = (uint32_t)(chunks[RATE].data[0] | chunks[RATE].data[1] << 8);
+    }
+    for (size_t at = 0; at < 32 && at < chunks[AUTH].len && chunks[AUTH].data[at] != 0; at++) {
+        nsf->name[at] = (char)chunks[AUTH].data[at];
+    }
+    return check(nsf);
+}
+
 bool nesp_nsf_open(nesp_nsf_t *nsf, const uint8_t *file, size_t len)
 {
     memset(nsf, 0, sizeof(*nsf));
+    if (len >= 4 && memcmp(file, "NSFE", 4) == 0) {
+        return open_nsfe(nsf, file, len);
+    }
     if (len <= HEADER || memcmp(file, "NESM\x1A", 5) != 0 || file[6] == 0) {
         nsf->why = NESP_NSF_NOT_NSF;
         return false;
@@ -477,19 +589,8 @@ bool nesp_nsf_open(nesp_nsf_t *nsf, const uint8_t *file, size_t len)
     }
     nsf->speed = (uint32_t)(file[0x6E] | file[0x6F] << 8);
     memcpy(nsf->initial_banks, file + 0x70, 8);
-    for (size_t at = 0; at < 8; at++) {
-        nsf->banked |= nsf->initial_banks[at] != 0;
-    }
     nsf->chips = file[0x7B];
-    if (nsf->chips != 0) {
-        nsf->why = NESP_NSF_CHIPS;
-        return false;
-    }
-    if (nsf->load < 0x8000) {
-        nsf->why = NESP_NSF_LOAD;
-        return false;
-    }
-    return true;
+    return check(nsf);
 }
 
 bool nesp_nsf_start(nesp_nsf_t *nsf, uint8_t song)
@@ -566,16 +667,505 @@ bool nesp_nsf_frame(nesp_nsf_t *nsf)
     return true;
 }
 
-bool nesp_nsf_to_jbs(nesp_nsf_t *nsf, nesp_vgm_t *work, uint8_t song, uint32_t frames,
-                     const char *title, uint8_t *out, size_t max, size_t *out_len)
+/* --- how loud the channels are (apu_level.py) ---------------------------------- */
+
+enum { PULSE1, PULSE2, TRIANGLE, NOISE };
+#define PULSE_MUTE_BELOW 8
+#define TRIANGLE_ENABLE 0x04
+
+static const uint8_t lengths[32] = {
+    10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14,
+    12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16, 28, 32, 30,
+};
+
+void nesp_apu_level_init(nesp_apu_level_t *level)
 {
+    memset(level, 0, sizeof(*level));
+    level->enabled = 0x0F;          /* as a track of the jukebox's begins */
+}
+
+void nesp_apu_level_write(nesp_apu_level_t *level, uint8_t reg, uint8_t value)
+{
+    nesp_apu_channel_t *channels = level->channels;
+    if (reg == 0x00 || reg == 0x04 || reg == 0x0C) {
+        nesp_apu_channel_t *channel = &channels[reg == 0x0C ? NOISE : reg >> 2];
+        channel->halt = (value & 0x20) != 0;
+        channel->constant = (value & 0x10) != 0;
+        channel->volume = value & 0x0F;
+    } else if (reg == 0x02 || reg == 0x06) {
+        nesp_apu_channel_t *channel = &channels[reg >> 2];
+        channel->period = (uint16_t)((channel->period & 0x700) | value);
+    } else if (reg == 0x08) {
+        level->linear_control = (value & 0x80) != 0;
+        channels[TRIANGLE].halt = level->linear_control;
+        level->linear_reload = value & 0x7F;
+    } else if (reg == 0x15) {
+        level->enabled = value & 0x0F;
+        for (size_t index = 0; index < 4; index++) {
+            if (!(level->enabled & (1u << index))) {
+                channels[index].length = 0;
+            }
+        }
+    }
+    if (reg == 0x03 || reg == 0x07 || reg == 0x0B || reg == 0x0F) {
+        size_t index = reg >> 2;
+        nesp_apu_channel_t *channel = &channels[index];
+        if (level->enabled & (1u << index)) {
+            channel->length = lengths[value >> 3];
+        }
+        if (index == TRIANGLE) {
+            level->reload = true;
+        } else {
+            channel->start = true;
+            if (index != NOISE) {
+                channel->period = (uint16_t)((channel->period & 0xFF) | (value & 0x07) << 8);
+            }
+        }
+    }
+}
+
+uint8_t nesp_apu_channel_level(const nesp_apu_channel_t *channel)
+{
+    if (channel->constant) {
+        return channel->volume;
+    }
+    return channel->start ? 15 : channel->decay;
+}
+
+static void quarter(nesp_apu_channel_t *channel)
+{
+    if (channel->start) {
+        channel->start = false;
+        channel->decay = 15;
+        channel->divider = channel->volume;
+    } else if (channel->divider == 0) {
+        channel->divider = channel->volume;
+        if (channel->decay != 0) {
+            channel->decay--;
+        } else if (channel->halt) {     /* the envelope loops */
+            channel->decay = 15;
+        }
+    } else {
+        channel->divider--;
+    }
+}
+
+void nesp_apu_level_frame(nesp_apu_level_t *level)
+{
+    static const uint8_t enveloped[3] = {PULSE1, PULSE2, NOISE};
+    for (unsigned step = 0; step < 4; step++) {
+        for (size_t index = 0; index < 3; index++) {
+            quarter(&level->channels[enveloped[index]]);
+        }
+        if (level->reload) {
+            level->linear = level->linear_reload;
+        } else if (level->linear != 0) {
+            level->linear--;
+        }
+        if (!level->linear_control) {
+            level->reload = false;
+        }
+        if (step & 1) {
+            for (size_t index = 0; index < 4; index++) {
+                nesp_apu_channel_t *channel = &level->channels[index];
+                if (channel->length != 0 && !channel->halt) {
+                    channel->length--;
+                }
+            }
+        }
+    }
+}
+
+bool nesp_apu_level_audible(const nesp_apu_level_t *level)
+{
+    static const uint8_t enveloped[3] = {PULSE1, PULSE2, NOISE};
+    for (size_t index = 0; index < 3; index++) {
+        const nesp_apu_channel_t *channel = &level->channels[enveloped[index]];
+        if (channel->length == 0 || nesp_apu_channel_level(channel) == 0) {
+            continue;
+        }
+        if (enveloped[index] != NOISE && channel->period < PULSE_MUTE_BELOW) {
+            continue;
+        }
+        return true;
+    }
+    return level->channels[TRIANGLE].length != 0 && level->linear != 0;
+}
+
+/* --- a track's playlist (m3u.py) ----------------------------------------------- */
+
+#define M3U_FIELD 32                /* a number's or a time's bytes: more is neither */
+
+static bool m3u_space(uint8_t byte)
+{
+    return byte == ' ' || byte == '\t';
+}
+
+/* A field of a line, its backslashes' escapes undone and the spaces and
+ * tabs at its ends taken off, as much as fits in out. Returns where the
+ * field after it begins (past its comma), or `end`; *made its length and
+ * *over whether there was more than fitted. */
+static const uint8_t *m3u_field(const uint8_t *at, const uint8_t *end, uint8_t *out, size_t max,
+                                size_t *made, bool *over, bool *last)
+{
+    size_t len = 0;                 /* what is in out, spaces after the last other included */
+    size_t kept = 0;                /* and up to the last other character */
+    bool lost = false;              /* a space after it that did not fit */
+    bool escaped = false;
+    *over = false;
+    *last = true;
+    for (; at < end; at++) {
+        uint8_t byte = *at;
+        if (!escaped && byte == '\\') {
+            escaped = true;
+            continue;
+        }
+        if (!escaped && byte == ',') {
+            at++;
+            *last = false;
+            break;
+        }
+        escaped = false;
+        if (m3u_space(byte)) {
+            /* Kept only if something other follows: the ends' are not. */
+            if (len != 0) {
+                if (len < max) {
+                    out[len++] = byte;
+                } else {
+                    lost = true;
+                }
+            }
+            continue;
+        }
+        if (len < max && !lost) {
+            out[len++] = byte;
+        } else {
+            *over = true;
+        }
+        kept = len;
+    }
+    *made = kept;
+    return at;
+}
+
+static bool m3u_digits(const uint8_t *text, size_t len, unsigned base)
+{
+    if (len == 0) {
+        return false;
+    }
+    for (size_t at = 0; at < len; at++) {
+        uint8_t byte = text[at];
+        bool digit = byte >= '0' && byte <= '9';
+        if (base == 16) {
+            digit |= (byte >= 'a' && byte <= 'f') || (byte >= 'A' && byte <= 'F');
+        }
+        if (!digit) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static uint64_t m3u_value(const uint8_t *text, size_t len, unsigned base)
+{
+    uint64_t value = 0;
+    for (size_t at = 0; at < len; at++) {
+        uint8_t byte = text[at];
+        unsigned digit = byte <= '9' ? byte - '0' : (byte | 0x20) - 'a' + 10;
+        value = value * base + digit;
+    }
+    return value;
+}
+
+/* A song's number, from 1, or 0 if it is not one. */
+static uint64_t m3u_number(const uint8_t *text, size_t len, bool over)
+{
+    unsigned base = 10;
+    if (!over && len > 0 && text[0] == '$') {
+        base = 16;
+        text++;
+        len--;
+    }
+    if (over || len > 6 || !m3u_digits(text, len, base)) {
+        return 0;
+    }
+    return m3u_value(text, len, base);
+}
+
+/* A time's milliseconds, or -1. */
+static int64_t m3u_time(const uint8_t *text, size_t len, bool over)
+{
+    if (over || len == 0) {
+        return -1;
+    }
+    size_t whole = 0;
+    while (whole < len && text[whole] != '.') {
+        whole++;
+    }
+    const uint8_t *fraction = text + whole + 1;
+    size_t fraction_len = whole < len ? len - whole - 1 : 0;
+    if (fraction_len > 3 || (fraction_len != 0 && !m3u_digits(fraction, fraction_len, 10))) {
+        return -1;
+    }
+    int64_t seconds = 0;
+    size_t parts = 0;
+    size_t from = 0;
+    for (size_t at = 0; at <= whole; at++) {
+        if (at == whole || text[at] == ':') {
+            size_t part = at - from;
+            if (++parts > 3 || part > 6 || !m3u_digits(text + from, part, 10)) {
+                return -1;
+            }
+            seconds = seconds * 60 + (int64_t)m3u_value(text + from, part, 10);
+            from = at + 1;
+        }
+    }
+    int64_t milliseconds = 0;
+    for (size_t at = 0; at < 3; at++) {
+        milliseconds = milliseconds * 10 + (at < fraction_len ? fraction[at] - '0' : 0);
+    }
+    return seconds * 1000 + milliseconds;
+}
+
+/* A line, its ends' spaces taken off, as a track: false if it is not one. */
+static bool m3u_line(const uint8_t *at, const uint8_t *end, nesp_nsf_track_t *track)
+{
+    while (at < end && m3u_space(*at)) {
+        at++;
+    }
+    while (end > at && m3u_space(end[-1])) {
+        end--;
+    }
+    if (at == end || *at == '#') {
+        return false;
+    }
+    const uint8_t *rest = at;
+    while (rest + 1 < end && !(rest[0] == ':' && rest[1] == ':')) {
+        rest++;
+    }
+    if (rest + 1 >= end) {
+        return false;
+    }
+    rest += 2;
+    if (end - rest < 4 || (rest[0] | 0x20) != 'n' || (rest[1] | 0x20) != 's'
+        || (rest[2] | 0x20) != 'f' || rest[3] != ',') {
+        return false;
+    }
+    rest += 4;
+    uint8_t field[M3U_FIELD];
+    size_t len;
+    bool over;
+    bool last;
+    rest = m3u_field(rest, end, field, sizeof(field), &len, &over, &last);
+    uint64_t number = m3u_number(field, len, over);
+    if (number < 1 || number > 256) {
+        return false;
+    }
+    memset(track, 0, sizeof(*track));
+    track->song = (uint8_t)(number - 1);
+    track->length_ms = -1;
+    track->fade_ms = -1;
+    for (unsigned index = 1; !last && index <= 4; index++) {
+        if (index == 1) {
+            rest = m3u_field(rest, end, (uint8_t *)track->title, NESP_NSF_TITLE - 1, &len,
+                             &over, &last);
+            track->title[len] = 0;
+            continue;
+        }
+        rest = m3u_field(rest, end, field, sizeof(field), &len, &over, &last);
+        if (index == 2) {
+            track->length_ms = m3u_time(field, len, over);
+        } else if (index == 4) {
+            track->fade_ms = m3u_time(field, len, over);
+        }
+    }
+    return true;
+}
+
+size_t nesp_m3u_tracks(const uint8_t *text, size_t len, nesp_nsf_track_t *tracks, size_t max)
+{
+    size_t count = 0;
+    const uint8_t *end = text + len;
+    for (const uint8_t *at = text; at <= end;) {
+        const uint8_t *line_end = at;
+        while (line_end < end && *line_end != '\n' && *line_end != '\r') {
+            line_end++;
+        }
+        nesp_nsf_track_t track;
+        if (m3u_line(at, line_end, &track)) {
+            if (count < max) {
+                tracks[count] = track;
+            }
+            count++;
+        }
+        at = line_end + 1;
+    }
+    return count;
+}
+
+size_t nesp_nsfe_tracks(const uint8_t *file, size_t len, nesp_nsf_track_t *tracks, size_t max)
+{
+    chunk_t chunks[CHUNKS];
+    if (!nsfe_chunks(file, len, chunks) || chunks[INFO].len < 8 || chunks[DATA].len == 0) {
+        return 0;
+    }
+    unsigned songs = chunks[INFO].len > 8 ? chunks[INFO].data[8] : 1;
+    size_t order_len = chunks[PLST].found ? chunks[PLST].len : songs;
+    size_t count = 0;
+    for (size_t place = 0; place < order_len; place++) {
+        unsigned song = chunks[PLST].found ? chunks[PLST].data[place] : (unsigned)place;
+        if (song >= songs) {
+            continue;
+        }
+        nesp_nsf_track_t track;
+        memset(&track, 0, sizeof(track));
+        track.song = (uint8_t)song;
+        /* Its label: the song-th of the strings, each ended by a zero. */
+        const uint8_t *label = chunks[TLBL].data;
+        const uint8_t *labels_end = label + chunks[TLBL].len;
+        for (unsigned skip = 0; label != NULL && skip < song; skip++) {
+            while (label < labels_end && *label != 0) {
+                label++;
+            }
+            label = label < labels_end ? label + 1 : NULL;
+        }
+        for (size_t at = 0; label != NULL && label + at < labels_end && label[at] != 0
+                            && at < NESP_NSF_TITLE - 1; at++) {
+            track.title[at] = (char)label[at];
+        }
+        track.length_ms = -1;
+        track.fade_ms = -1;
+        if (4u * song + 4 <= chunks[TIME].len) {
+            uint32_t value = le32(chunks[TIME].data + 4 * song);
+            track.length_ms = value & 0x80000000u ? -1 : (int64_t)value;
+        }
+        if (4u * song + 4 <= chunks[FADE].len) {
+            uint32_t value = le32(chunks[FADE].data + 4 * song);
+            track.fade_ms = value & 0x80000000u ? -1 : (int64_t)value;
+        }
+        if (count < max) {
+            tracks[count] = track;
+        }
+        count++;
+    }
+    return count;
+}
+
+/* --- a track ------------------------------------------------------------------- */
+
+#define DAY_MS 86400000
+
+uint32_t nesp_nsf_frames_of(int64_t ms)
+{
+    if (ms < 0) {
+        ms = 0;
+    }
+    if (ms > DAY_MS) {
+        ms = DAY_MS;
+    }
+    return (uint32_t)(((uint64_t)ms * 600988u + 5000000u) / 10000000u);
+}
+
+bool nesp_nsf_track_end(nesp_nsf_t *nsf, uint8_t song, uint32_t length, uint32_t fade,
+                        uint32_t *end)
+{
+    nesp_apu_level_t level;
+    nesp_apu_level_init(&level);
+    if (!nesp_nsf_begin(nsf, song)) {
+        return false;
+    }
+    uint32_t silent = 0;
+    for (uint32_t index = 0;; index++) {
+        if (!nesp_nsf_frame(nsf)) {
+            return false;
+        }
+        if (index == length + fade) {
+            *end = index;
+            return true;
+        }
+        for (size_t at = 0; at < nsf->frame_count; at++) {
+            nesp_apu_level_write(&level, nsf->frame[at][0], nsf->frame[at][1]);
+        }
+        nesp_apu_level_frame(&level);
+        silent = nesp_apu_level_audible(&level) ? 0 : silent + 1;
+        if (silent == NESP_NSF_SILENCE_FRAMES) {
+            *end = index + 1 - NESP_NSF_SILENCE_FRAMES + NESP_NSF_TAIL_FRAMES;
+            return true;
+        }
+    }
+}
+
+static void put_shaped(nesp_nsf_t *nsf, uint8_t reg, uint8_t value)
+{
+    nsf->shaped[nsf->shaped_count][0] = reg;
+    nsf->shaped[nsf->shaped_count][1] = value;
+    nsf->shaped_count++;
+}
+
+/* A frame's writes with the fade written in (nsf2jbs.fade_frames): in it,
+ * the pulse and noise at a constant volume, their own scaled down to
+ * nothing, and the triangle switched off half way through. */
+static void shape(nesp_nsf_t *nsf, nesp_apu_level_t *level, uint8_t *held, uint32_t index,
+                  uint32_t length, uint32_t fade)
+{
+    static const uint8_t volumes[3] = {0x00, 0x04, 0x0C};
+    static const uint8_t channels[3] = {PULSE1, PULSE2, NOISE};
+    bool fading = fade > 0 && index >= length;
+    uint32_t step = index - length;
+    bool cut = fading && step >= fade / 2;
+    nsf->shaped_count = 0;
+    for (size_t at = 0; at < nsf->frame_count; at++) {
+        uint8_t reg = nsf->frame[at][0];
+        uint8_t value = nsf->frame[at][1];
+        nesp_apu_level_write(level, reg, value);
+        if (reg == 0x00 || reg == 0x04 || reg == 0x0C) {
+            held[reg == 0x0C ? 2 : reg >> 2] = value;
+            if (fading) {
+                continue;
+            }
+        }
+        if (cut && reg == 0x15) {
+            value &= (uint8_t)~TRIANGLE_ENABLE;
+        }
+        put_shaped(nsf, reg, value);
+    }
+    if (fading) {
+        for (size_t at = 0; at < 3; at++) {
+            uint32_t volume = nesp_apu_channel_level(&level->channels[channels[at]])
+                              * (fade - step) / fade;
+            put_shaped(nsf, volumes[at], (uint8_t)((held[at] & 0xE0) | 0x10 | volume));
+        }
+        if (step == fade / 2) {
+            put_shaped(nsf, 0x15, (uint8_t)(level->enabled & ~TRIANGLE_ENABLE));
+        }
+    }
+    nesp_apu_level_frame(level);
+}
+
+bool nesp_nsf_to_jbs(nesp_nsf_t *nsf, nesp_vgm_t *work, uint8_t song, uint32_t length,
+                     uint32_t fade, const char *title, uint8_t *out, size_t max,
+                     size_t *out_len)
+{
+    uint32_t end;
+    if (!nesp_nsf_track_end(nsf, song, length, fade, &end)) {
+        return false;
+    }
+    if (end == 0) {
+        end = 1;
+    }
     nesp_jbs_t jbs;
+    nesp_apu_level_t level;
+    uint8_t held[3] = {0, 0, 0};
+    nesp_apu_level_init(&level);
     if (!nesp_nsf_begin(nsf, song) || !nesp_jbs_begin(&jbs, work, title, out, max)) {
         return false;
     }
-    for (uint32_t frame = 0; frame < frames; frame++) {
-        if (!nesp_nsf_frame(nsf)
-            || !nesp_jbs_frame(&jbs, (const uint8_t (*)[2])nsf->frame, nsf->frame_count)) {
+    for (uint32_t index = 0; index < end; index++) {
+        if (!nesp_nsf_frame(nsf)) {
+            return false;
+        }
+        shape(nsf, &level, held, index, length, fade);
+        if (!nesp_jbs_frame(&jbs, (const uint8_t (*)[2])nsf->shaped, nsf->shaped_count)) {
             return false;
         }
     }

@@ -58,7 +58,8 @@ def test_a_title_is_the_game_and_the_track_or_its_number():
 
 
 def test_a_song_is_a_stream_that_decodes_to_its_frames():
-    song_file, stats = nsf2jbs.convert(nsf.parse(make(NOTE_INIT, NOTE_PLAY)), 0, 90, "Game - A")
+    song_file, stats = nsf2jbs.make_track(nsf.parse(make(NOTE_INIT, NOTE_PLAY)), 0, "Game - A",
+                                          90, 0)
     again = jbs.JbsFile.from_bytes(song_file.to_bytes())
     assert again.total_frames == 90 and again.loop_frame is None and again.title == "Game - A"
     frames, _ = jbs.decode(again.stream)
@@ -70,7 +71,8 @@ def test_a_song_is_a_stream_that_decodes_to_its_frames():
 def test_the_tool_writes_every_song(tmp_path):
     path = tmp_path / "game.nsf"
     path.write_bytes(make(NOTE_INIT, NOTE_PLAY, songs=3))
-    assert nsf2jbs.main([str(path), "--all", "--seconds", "1", "--out-dir", str(tmp_path)]) == 0
+    assert nsf2jbs.main([str(path), "--all", "--seconds", "1", "--fade", "0",
+                         "--out-dir", str(tmp_path)]) == 0
     made = sorted(item.name for item in tmp_path.glob("*.jbs"))
     assert made == ["game 01.jbs", "game 02.jbs", "game 03.jbs"]
     assert jbs.JbsFile.from_bytes((tmp_path / "game 02.jbs").read_bytes()).total_frames == 60
@@ -82,3 +84,25 @@ def test_the_tool_says_why_it_cannot_and_makes_nothing(tmp_path, capsys):
     assert nsf2jbs.main([str(path)]) == 1
     assert "needs VRC6" in capsys.readouterr().err
     assert not list(tmp_path.glob("*.jbs"))
+
+
+def test_the_tool_takes_the_playlist_beside_the_nsf(tmp_path):
+    path = tmp_path / "game.nsf"
+    path.write_bytes(make(NOTE_INIT, NOTE_PLAY, songs=3))
+    (tmp_path / "game.m3u").write_bytes(b"# Game\ngame.nsf::NSF,3,Last,2,,1\n"
+                                        b"game.nsf::NSF,1,First,0:00:01.5,,0:00:00\n")
+    assert nsf2jbs.main([str(path), "--all", "--out-dir", str(tmp_path / "out")]) == 0
+    first = jbs.JbsFile.from_bytes((tmp_path / "out" / "game 01.jbs").read_bytes())
+    second = jbs.JbsFile.from_bytes((tmp_path / "out" / "game 02.jbs").read_bytes())
+    assert (first.title, first.total_frames) == ("Game - Last", 120 + 60)
+    assert (second.title, second.total_frames) == ("Game - First", 90)
+    assert len(list((tmp_path / "out").glob("*.jbs"))) == 2
+
+
+def test_a_track_with_no_length_is_the_tools_and_its_fade(tmp_path):
+    path = tmp_path / "game.nsf"
+    path.write_bytes(make(NOTE_INIT, NOTE_PLAY))
+    assert nsf2jbs.main([str(path), "--song", "2", "--seconds", "2", "--fade", "1",
+                         "-o", str(tmp_path / "two.jbs")]) == 0
+    song = jbs.JbsFile.from_bytes((tmp_path / "two.jbs").read_bytes())
+    assert song.title == "Game - Track 2" and song.total_frames == 120 + 60

@@ -33,6 +33,8 @@ from dataclasses import dataclass, field
 
 from py65.devices.mpu6502 import MPU
 
+import m3u
+
 HEADER = 0x80
 MAGIC = b"NESM\x1a"
 REGISTERS = 0x18
@@ -155,6 +157,7 @@ class Nsf:
     banks: tuple
     chips: int
     data: bytes = field(repr=False)
+    tracks: list = field(default_factory=list)  # an NSFe's own, as m3u.Track
 
     @property
     def banked(self):
@@ -169,26 +172,38 @@ class Nsf:
     def frames(self, song, count):
         """The writes of each of `count` frames of a song (0 is the first),
         as [(register, value)], register 0 for $4000."""
+        made = []
+        iterator = self.iter_frames(song)
+        if count == 0:
+            next(iterator, None)            # INIT runs, and may fail, all the same
+        for _, writes in zip(range(count), iterator):
+            made.append(writes)
+        return made
+
+    def iter_frames(self, song):
+        """A song's frames' writes, one after another, for ever. INIT runs
+        on the first next()."""
         if not 0 <= song < self.songs:
             raise NsfError(SONG, "song %d of %d" % (song + 1, self.songs))
         memory = _Memory(self)
         cpu = _Cpu(memory=memory)
         cpu.a, cpu.x, cpu.y = song, 0, 0
         cpu.p = INTERRUPT | UNUSED
-        frames = [list(self._call(cpu, memory, self.init, INIT_STEPS))]
+        writes = list(self._call(cpu, memory, self.init, INIT_STEPS))
         n = 1
         upcoming = self.frame_of_play(n)
-        for frame in range(count):
-            if frame:
-                frames.append([])
+        frame = 0
+        while True:
             while upcoming == frame:
-                frames[frame].extend(self._call(cpu, memory, self.play, PLAY_STEPS))
+                writes.extend(self._call(cpu, memory, self.play, PLAY_STEPS))
                 n += 1
                 upcoming = self.frame_of_play(n)
-            if len(frames[frame]) > FRAME_WRITES:
+            if len(writes) > FRAME_WRITES:
                 raise NsfError(MANY, "frame %d wrote the sound chip %d times"
-                               % (frame, len(frames[frame])))
-        return frames[:count]
+                               % (frame, len(writes)))
+            yield writes
+            writes = []
+            frame += 1
 
     @staticmethod
     def _call(cpu, memory, routine, steps):
@@ -218,8 +233,91 @@ def _text(raw):
     return raw.split(b"\x00", 1)[0].decode("latin-1")
 
 
+NSFE_MAGIC = b"NSFE"
+NSFE_TIME_NONE = 0xFFFFFFFF       # -1: no time for the track
+
+
+def _parse_nsfe(data):
+    """An NSFe: an NSF's program and header in chunks, with its tracks'
+    names, lengths, fades and order in chunks of their own."""
+    chunks = {}
+    at = 4
+    while True:
+        if at + 8 > len(data):
+            raise NsfError(NOT_NSF, "an NSFe with no end")
+        length = int.from_bytes(data[at:at + 4], "little")
+        name = bytes(data[at + 4:at + 8])
+        at += 8
+        if name == b"NEND":
+            break
+        if at + length > len(data):
+            raise NsfError(NOT_NSF, "an NSFe cut short")
+        if name in (b"INFO", b"DATA", b"BANK", b"RATE"):
+            chunks.setdefault(name, bytes(data[at:at + length]))
+        elif name in (b"tlbl", b"time", b"fade", b"plst", b"auth"):
+            chunks.setdefault(name, bytes(data[at:at + length]))
+        elif 0x41 <= name[0] <= 0x5A:   # a chunk a player must understand
+            raise NsfError(NOT_NSF, "an NSFe with a chunk %r" % name)
+        at += length
+    info = chunks.get(b"INFO")
+    body = chunks.get(b"DATA")
+    if info is None or len(info) < 8 or not body:
+        raise NsfError(NOT_NSF, "an NSFe with no INFO or DATA")
+    songs = info[8] if len(info) > 8 else 1
+    first = info[9] if len(info) > 9 else 0
+    if songs == 0:
+        raise NsfError(NOT_NSF, "an NSFe with no songs")
+    banks = (chunks.get(b"BANK", b"") + bytes(8))[:8]
+    rate = chunks.get(b"RATE", b"")
+    auth = chunks.get(b"auth", b"").split(b"\x00")
+    labels = chunks.get(b"tlbl", b"").split(b"\x00")
+    times = chunks.get(b"time", b"")
+    fades = chunks.get(b"fade", b"")
+
+    def ms(raw, index):
+        if 4 * index + 4 > len(raw):
+            return None
+        value = int.from_bytes(raw[4 * index:4 * index + 4], "little")
+        return None if value & 0x80000000 else value
+
+    order = list(chunks[b"plst"]) if b"plst" in chunks else list(range(songs))
+    tracks = [m3u.Track(song=song,
+                        title=(labels[song] if song < len(labels) else b"")
+                        [:m3u.TITLE_MAX].decode("latin-1"),
+                        length_ms=ms(times, song), fade_ms=ms(fades, song))
+              for song in order if song < songs]
+    word = lambda raw, at: raw[at] | raw[at + 1] << 8  # noqa: E731
+    song = Nsf(
+        songs=songs,
+        first=first if first < songs else 0,
+        load=word(info, 0),
+        init=word(info, 2),
+        play=word(info, 4),
+        name=(auth[0] if auth else b"")[:32].decode("latin-1"),
+        artist=(auth[1] if len(auth) > 1 else b"")[:32].decode("latin-1"),
+        copyright=(auth[2] if len(auth) > 2 else b"")[:32].decode("latin-1"),
+        speed=word(rate, 0) if len(rate) >= 2 else 0,
+        banks=tuple(banks),
+        chips=info[7],
+        data=body,
+        tracks=tracks,
+    )
+    return song
+
+
+def _check(song):
+    if song.chips:
+        raise NsfError(CHIPS_NEEDED, "needs " + ", ".join(chip_names(song.chips)))
+    if song.load < 0x8000:
+        raise NsfError(LOAD, "loads at $%04X" % song.load)
+    return song
+
+
 def parse(data):
-    """An Nsf of a file's bytes. NsfError if it is not one that can be played."""
+    """An Nsf of a file's bytes, an NSF's or an NSFe's. NsfError if it is
+    not one that can be played."""
+    if data[:4] == NSFE_MAGIC:
+        return _check(_parse_nsfe(data))
     if len(data) <= HEADER or data[:5] != MAGIC or data[6] == 0:
         raise NsfError(NOT_NSF, "not an NSF")
     body = bytes(data[HEADER:])
@@ -241,11 +339,7 @@ def parse(data):
         chips=data[0x7B],
         data=body,
     )
-    if song.chips:
-        raise NsfError(CHIPS_NEEDED, "needs " + ", ".join(chip_names(song.chips)))
-    if song.load < 0x8000:
-        raise NsfError(LOAD, "loads at $%04X" % song.load)
-    return song
+    return _check(song)
 
 
 def load(path):

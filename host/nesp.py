@@ -151,8 +151,19 @@ def library():
                                         ctypes.POINTER(ctypes.c_uint8)]
         lib.host_nsf_to_jbs.restype = ctypes.c_size_t
         lib.host_nsf_to_jbs.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint8,
-                                        ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p,
-                                        ctypes.c_size_t, ctypes.POINTER(ctypes.c_uint8)]
+                                        ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p,
+                                        ctypes.c_char_p, ctypes.c_size_t,
+                                        ctypes.POINTER(ctypes.c_uint8)]
+        lib.host_nsf_track_end.restype = ctypes.c_uint32
+        lib.host_nsf_track_end.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint8,
+                                           ctypes.c_uint32, ctypes.c_uint32,
+                                           ctypes.POINTER(ctypes.c_uint8)]
+        lib.host_nsf_frames_of.restype = ctypes.c_uint32
+        lib.host_nsf_frames_of.argtypes = [ctypes.c_int64]
+        lib.host_nsf_tracks.restype = ctypes.c_size_t
+        lib.host_nsf_tracks.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_size_t,
+                                        ctypes.c_void_p, ctypes.c_size_t]
+        lib.host_nsf_track_size.restype = ctypes.c_size_t
         lib.host_wiki_url.restype = ctypes.c_size_t
         lib.host_wiki_url.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
                                       ctypes.c_size_t]
@@ -1333,15 +1344,46 @@ def nsf_frames(data, song, frames, room=1 << 22):
     return made, "ok"
 
 
-def nsf_to_jbs(data, song, frames, title, room=1 << 20):
-    """The .jbs file the firmware makes of a song of an NSF, as (bytes,
-    "ok"), or (None, why): why "ok" there is one that did not fit."""
+def nsf_to_jbs(data, song, length, fade, title, room=1 << 20):
+    """The .jbs file the firmware makes of a track of a song of an NSF,
+    `length` frames and a fade of `fade`, as (bytes, "ok"), or (None, why):
+    why "ok" there is one that did not fit."""
     out = ctypes.create_string_buffer(room)
     why = ctypes.c_uint8()
     title = title.encode("utf-8") if isinstance(title, str) else title
-    length = library().host_nsf_to_jbs(bytes(data), len(data), song, frames, title, out,
-                                       room, ctypes.byref(why))
-    return (out.raw[:length], "ok") if length else (None, NSF_WHY[why.value])
+    made = library().host_nsf_to_jbs(bytes(data), len(data), song, length, fade, title, out,
+                                     room, ctypes.byref(why))
+    return (out.raw[:made], "ok") if made else (None, NSF_WHY[why.value])
+
+
+def nsf_track_end(data, song, length, fade):
+    """How many frames the firmware makes a track of, as (frames, "ok"),
+    or (None, why)."""
+    why = ctypes.c_uint8()
+    end = library().host_nsf_track_end(bytes(data), len(data), song, length, fade,
+                                       ctypes.byref(why))
+    return (None, NSF_WHY[why.value]) if end == 0xFFFFFFFF else (end, "ok")
+
+
+def nsf_frames_of(ms):
+    return library().host_nsf_frames_of(ms)
+
+
+class _NsfTrack(ctypes.Structure):
+    _fields_ = [("song", ctypes.c_uint8), ("title", ctypes.c_char * 64),
+                ("length_ms", ctypes.c_int64), ("fade_ms", ctypes.c_int64)]
+
+
+def nsf_tracks(data, nsfe=False, room=300):
+    """The firmware's tracks of a playlist (an .m3u's text), or of an
+    NSFe's own: [(song, title bytes, length_ms or None, fade_ms or None)],
+    and how many there were in all."""
+    assert library().host_nsf_track_size() == ctypes.sizeof(_NsfTrack)
+    tracks = (_NsfTrack * room)()
+    count = library().host_nsf_tracks(1 if nsfe else 0, bytes(data), len(data), tracks, room)
+    made = [(track.song, track.title, None if track.length_ms < 0 else track.length_ms,
+             None if track.fade_ms < 0 else track.fade_ms) for track in tracks[:min(count, room)]]
+    return made, count
 
 
 def wiki_url(query):

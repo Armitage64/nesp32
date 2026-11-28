@@ -1204,6 +1204,9 @@ typedef struct {
     uint32_t frame_index;           /* the frame nesp_nsf_frame makes next */
     uint32_t plays;                 /* PLAY's calls, so far, and one */
     uint32_t next_play;             /* the frame the next falls in */
+    /* A track's frame, with its fade (nesp_nsf_to_jbs). */
+    uint8_t shaped[NESP_VGM_FRAME_WRITES + 4][2];
+    uint16_t shaped_count;
 } nesp_nsf_t;
 
 bool nesp_nsf_open(nesp_nsf_t *nsf, const uint8_t *file, size_t len);
@@ -1222,11 +1225,74 @@ uint32_t nesp_nsf_frame_of_play(const nesp_nsf_t *nsf, uint32_t n);
 bool nesp_nsf_begin(nesp_nsf_t *nsf, uint8_t song);
 bool nesp_nsf_frame(nesp_nsf_t *nsf);
 
-/* A song of an NSF, for `frames` frames, as a .jbs file into out, with
- * this title ("game - track"). False with `why` if it cannot be played,
- * and NESP_NSF_OK there if it did not fit. */
-bool nesp_nsf_to_jbs(nesp_nsf_t *nsf, nesp_vgm_t *work, uint8_t song, uint32_t frames,
-                     const char *title, uint8_t *out, size_t max, size_t *out_len);
+/* How loud the APU's channels are, as far as a track's fade and its end
+ * need to know (apps/jukebox/tools/apu_level.py): the envelopes, the
+ * length counters and the triangle's linear counter, clocked four times a
+ * frame as an NTSC console's frame sequencer does. */
+typedef struct {
+    uint8_t length;
+    bool halt;
+    bool constant;
+    uint8_t volume;                 /* the constant volume, or the envelope's period */
+    bool start;
+    uint8_t divider;
+    uint8_t decay;
+    uint16_t period;                /* a pulse's timer */
+} nesp_apu_channel_t;
+typedef struct {
+    nesp_apu_channel_t channels[4]; /* pulse 1, pulse 2, triangle, noise */
+    uint8_t enabled;
+    uint8_t linear;
+    uint8_t linear_reload;
+    bool linear_control;
+    bool reload;
+} nesp_apu_level_t;
+
+void nesp_apu_level_init(nesp_apu_level_t *level);
+void nesp_apu_level_write(nesp_apu_level_t *level, uint8_t reg, uint8_t value);
+void nesp_apu_level_frame(nesp_apu_level_t *level);
+uint8_t nesp_apu_channel_level(const nesp_apu_channel_t *channel);
+bool nesp_apu_level_audible(const nesp_apu_level_t *level);
+
+/* A track: a song of an NSF's with its name, length and fade, from the
+ * .m3u beside it or from an NSFe's own chunks (apps/jukebox/tools/m3u.py
+ * and nsf.py). A length or fade of -1 is one not given. */
+#define NESP_NSF_TITLE 64           /* a title's bytes, and its zero */
+typedef struct {
+    uint8_t song;                   /* 0 is the NSF's first */
+    char title[NESP_NSF_TITLE];
+    int64_t length_ms;
+    int64_t fade_ms;
+} nesp_nsf_track_t;
+
+/* The tracks of a playlist's NSF lines, in its order, as many as max.
+ * Returns how many there are, which may be more. */
+size_t nesp_m3u_tracks(const uint8_t *text, size_t len, nesp_nsf_track_t *tracks, size_t max);
+/* An NSFe's own tracks, likewise: in its playlist's order (plst), or each
+ * of its songs. 0 for an NSF, or a file that is neither. */
+size_t nesp_nsfe_tracks(const uint8_t *file, size_t len, nesp_nsf_track_t *tracks, size_t max);
+
+/* A track's length and fade where none is given, and its end at silence. */
+#define NESP_NSF_LIMIT_MS 150000
+#define NESP_NSF_FADE_MS 3000
+#define NESP_NSF_SILENCE_FRAMES 120 /* this long with nothing to hear is the end, */
+#define NESP_NSF_TAIL_FRAMES 30     /* and this much of it is kept */
+/* Milliseconds as an NTSC console's frames, 60.0988 a second, for a day at
+ * most. */
+uint32_t nesp_nsf_frames_of(int64_t ms);
+
+/* How many frames a track of a song has: length + fade, or fewer if it
+ * falls silent first. It runs the song to its end to find out. */
+bool nesp_nsf_track_end(nesp_nsf_t *nsf, uint8_t song, uint32_t length, uint32_t fade,
+                        uint32_t *end);
+
+/* A track of a song as a .jbs file into out: `length` frames and a fade
+ * of `fade`, or to where it falls silent, with this title ("game -
+ * track"). False with `why` if it cannot be played, and NESP_NSF_OK there
+ * if it did not fit. */
+bool nesp_nsf_to_jbs(nesp_nsf_t *nsf, nesp_vgm_t *work, uint8_t song, uint32_t length,
+                     uint32_t fade, const char *title, uint8_t *out, size_t max,
+                     size_t *out_len);
 
 #ifdef __cplusplus
 }

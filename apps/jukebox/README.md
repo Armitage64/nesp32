@@ -300,18 +300,28 @@ Each conversion prints the stream size and bytes per frame (mean, 99th
 percentile, maximum, worst second), plus anything it had to drop, such as
 DMC writes and data blocks, FDS writes, or other chips.
 
-An NSF, a game's own sound driver, is made into a `.jbs` by running it:
-INIT once and PLAY every frame, on py65, and the frames' writes go the way
-a rip's do. It has no loop, so a song plays for as long as it is told
-(two and a half minutes unless `--seconds` says). One that needs a
-cartridge's sound chip (VRC6, VRC7, FDS, MMC5, N163, Sunsoft 5B) is
-refused. The nesp32 is to do the same itself, for music from Zophar's
-Domain ([`PLAN.md`](PLAN.md)); until then the `.jbs` goes on it as any
-track does.
+An NSF or NSFe, a game's own sound driver, is made into `.jbs` files by
+running it: INIT once and PLAY every frame, on py65, and the frames' writes
+go the way a rip's do. An NSF has no loop and no end, so each track is
+given them:
+
+- its name, length and fade from its playlist: the `.m3u` beside the NSF
+  with the same name (or `--m3u`), or an NSFe's own. `--all` makes the
+  playlist's tracks, in its order; with no playlist, every song;
+- where the playlist gives none, a length of `--seconds` (150) and a fade
+  of `--fade` (3). The fade brings the pulse and noise channels down to
+  nothing, and switches the triangle off half way;
+- two seconds with nothing to hear end a track half a second into them,
+  so a jingle is not followed by silence.
+
+One that needs a cartridge's sound chip (VRC6, VRC7, FDS, MMC5, N163,
+Sunsoft 5B) is refused. The nesp32 is to do the same itself, for music from
+Zophar's Domain ([`PLAN.md`](PLAN.md)); until then the `.jbs` files go on
+it as any track does.
 
 ```sh
-python3 tools/nsf2jbs.py music/game.nsf --song 3 --seconds 120 -o build/song.jbs
 python3 tools/nsf2jbs.py music/game.nsf --all --out-dir build/jbs
+python3 tools/nsf2jbs.py music/game.nsf --song 3 --seconds 120 -o build/song.jbs
 ```
 
 VGM rips are copyrighted, and so are NSFs and most recordings. Keep them in

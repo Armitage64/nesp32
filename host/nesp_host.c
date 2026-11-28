@@ -1684,11 +1684,12 @@ size_t host_nsf_frames(const uint8_t *file, size_t len, uint8_t song, uint32_t f
     return ok ? made : 0;
 }
 
-/* The .jbs file of a song, for `frames` frames, into out. Returns its
- * length; 0, with why, if it cannot be played (why NESP_NSF_OK: it did not
- * fit). */
-size_t host_nsf_to_jbs(const uint8_t *file, size_t len, uint8_t song, uint32_t frames,
-                       const char *title, uint8_t *out, size_t max, uint8_t *why)
+/* The .jbs file of a track of a song, `length` frames and a fade of `fade`,
+ * into out. Returns its length; 0, with why, if it cannot be played (why
+ * NESP_NSF_OK: it did not fit). */
+size_t host_nsf_to_jbs(const uint8_t *file, size_t len, uint8_t song, uint32_t length,
+                       uint32_t fade, const char *title, uint8_t *out, size_t max,
+                       uint8_t *why)
 {
     nesp_nsf_t *nsf = malloc(sizeof(*nsf));
     nesp_vgm_t *work = malloc(sizeof(*work));
@@ -1696,7 +1697,7 @@ size_t host_nsf_to_jbs(const uint8_t *file, size_t len, uint8_t song, uint32_t f
     *why = NESP_NSF_OK;
     if (nsf != NULL && work != NULL) {
         if (!nesp_nsf_open(nsf, file, len)
-            || !nesp_nsf_to_jbs(nsf, work, song, frames, title, out, max, &made)) {
+            || !nesp_nsf_to_jbs(nsf, work, song, length, fade, title, out, max, &made)) {
             made = 0;
         }
         *why = nsf->why;
@@ -1705,3 +1706,35 @@ size_t host_nsf_to_jbs(const uint8_t *file, size_t len, uint8_t song, uint32_t f
     free(nsf);
     return made;
 }
+
+/* How many frames a track of a song has; 0xFFFFFFFF, with why, if it
+ * cannot be played. */
+uint32_t host_nsf_track_end(const uint8_t *file, size_t len, uint8_t song, uint32_t length,
+                            uint32_t fade, uint8_t *why)
+{
+    nesp_nsf_t *nsf = malloc(sizeof(*nsf));
+    uint32_t end = 0xFFFFFFFFu;
+    *why = NESP_NSF_OK;
+    if (nsf == NULL) {
+        return end;
+    }
+    if (!nesp_nsf_open(nsf, file, len) || !nesp_nsf_track_end(nsf, song, length, fade, &end)) {
+        end = 0xFFFFFFFFu;
+    }
+    *why = nsf->why;
+    free(nsf);
+    return end;
+}
+
+uint32_t host_nsf_frames_of(int64_t ms) { return nesp_nsf_frames_of(ms); }
+
+/* A playlist's tracks (m3u 0) or an NSFe's (1), into tracks. Returns how
+ * many there are. */
+size_t host_nsf_tracks(int nsfe, const uint8_t *data, size_t len, nesp_nsf_track_t *tracks,
+                       size_t max)
+{
+    return nsfe ? nesp_nsfe_tracks(data, len, tracks, max)
+                : nesp_m3u_tracks(data, len, tracks, max);
+}
+
+size_t host_nsf_track_size(void) { return sizeof(nesp_nsf_track_t); }
