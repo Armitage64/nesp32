@@ -85,10 +85,7 @@ static const uint8_t ranks[REGISTERS] = {
 };
 
 /* The values the console is known to hold. */
-typedef struct {
-    bool has[REGISTERS];
-    uint8_t value[REGISTERS];
-} held_t;
+typedef nesp_jbs_held_t held_t;
 
 /* --- the rip ------------------------------------------------------------------- */
 
@@ -312,21 +309,7 @@ static bool equivalent(nesp_vgm_t *work, const uint8_t (*first)[2], size_t first
 
 /* --- the stream ---------------------------------------------------------------- */
 
-typedef struct {
-    nesp_vgm_t *work;
-    uint8_t *out;
-    size_t max;
-    size_t len;
-    bool full;
-    size_t stream_at;           /* where in out the stream begins */
-    held_t held;
-    uint32_t waiting;           /* frames with nothing in them, not yet written */
-    bool loop;                  /* the loop's frame has been come to */
-    uint32_t loop_frame;
-    uint32_t loop_offset;
-    bool pal;
-    held_t source;              /* a PAL rip's periods, as it wrote them */
-} stream_t;
+typedef nesp_jbs_t stream_t;
 
 static void put(stream_t *stream, uint8_t byte)
 {
@@ -615,6 +598,51 @@ static size_t make_title(const rip_t *rip, uint32_t tag_offset, const char *name
     return len;
 }
 
+/* A .jbs begun in out: room for its header, its title, and the control
+ * that begins a track. */
+static bool begin(stream_t *stream, nesp_vgm_t *work, const uint8_t *title, size_t title_len,
+                  uint8_t *out, size_t max)
+{
+    memset(stream, 0, sizeof(*stream));
+    stream->work = work;
+    stream->out = out;
+    stream->max = max;
+    if (max < JBS_HEADER + 1 + title_len) {
+        return false;
+    }
+    memset(out, 0, JBS_HEADER);
+    out[JBS_HEADER] = (uint8_t)title_len;
+    memcpy(out + JBS_HEADER + 1, title, title_len);
+    stream->len = stream->stream_at = JBS_HEADER + 1 + title_len;
+    put(stream, OP_CONTROL);
+    put(stream, CTRL_INIT);
+    /* A rip often begins after its game enabled the channels, and the
+     * console begins a track with them off: so they are enabled first, as
+     * a player of rips does. */
+    work->count = 0;
+    add(work, STATUS, CHANNELS);
+    return true;
+}
+
+/* The header, once the stream is all written. */
+static bool finish(stream_t *stream, uint32_t total, bool loops, size_t *out_len)
+{
+    flush_wait(stream);
+    if (stream->full) {
+        return false;
+    }
+    uint8_t *out = stream->out;
+    memcpy(out, "JBS\x1a", 4);
+    out[4] = 1;
+    out[5] = (uint8_t)((loops ? JBS_LOOPS : 0) | (stream->pal ? JBS_PAL : 0));
+    put32(out + 8, total);
+    put32(out + 12, loops ? stream->loop_frame : NO_LOOP);
+    put32(out + 16, loops ? stream->loop_offset : 0);
+    put32(out + 20, (uint32_t)(stream->len - stream->stream_at));
+    *out_len = stream->len;
+    return true;
+}
+
 bool nesp_vgm_to_jbs(nesp_vgm_t *work, const uint8_t *vgm, size_t len, const char *name,
                      uint8_t *out, size_t max, size_t *out_len)
 {
@@ -649,34 +677,18 @@ bool nesp_vgm_to_jbs(nesp_vgm_t *work, const uint8_t *vgm, size_t len, const cha
 #undef HEADER
     rip.pos = data_at;
 
+    uint8_t title[TITLE_MAX];
+    size_t title_len = make_title(&rip, tag_offset, name, title);
     stream_t stream;
-    memset(&stream, 0, sizeof(stream));
-    stream.work = work;
-    stream.out = out;
-    stream.max = max;
+    if (!begin(&stream, work, title, title_len, out, max)) {
+        return false;
+    }
     /* Nearer the PAL clock than the NTSC one. */
     stream.pal = (clock > PAL_CLOCK ? clock - PAL_CLOCK : PAL_CLOCK - clock)
                  < (clock > NTSC_CLOCK ? clock - NTSC_CLOCK : NTSC_CLOCK - clock);
 
-    uint8_t title[TITLE_MAX];
-    size_t title_len = make_title(&rip, tag_offset, name, title);
-    if (max < JBS_HEADER + 1 + title_len) {
-        return false;
-    }
-    memset(out, 0, JBS_HEADER);
-    out[JBS_HEADER] = (uint8_t)title_len;
-    memcpy(out + JBS_HEADER + 1, title, title_len);
-    stream.len = stream.stream_at = JBS_HEADER + 1 + title_len;
-    put(&stream, OP_CONTROL);
-    put(&stream, CTRL_INIT);
-
-    /* A rip often begins after its game enabled the channels, and the
-     * console begins a track with them off: so they are enabled first, as
-     * a player of rips does. */
     uint32_t frame = 0;
     uint32_t last = 0;          /* the frame of the rip's last write, kept or not */
-    work->count = 0;
-    add(work, STATUS, CHANNELS);
 
     uint32_t level_frame = 0;
     unsigned levels = 0;        /* writes of $4011 in level_frame */
@@ -761,18 +773,64 @@ bool nesp_vgm_to_jbs(nesp_vgm_t *work, const uint8_t *vgm, size_t len, const cha
     } else {
         stream.waiting += total - (frame + 1);
     }
-    flush_wait(&stream);
-    if (stream.full) {
-        return false;
-    }
+    return finish(&stream, total, loops, out_len);
+}
 
-    memcpy(out, "JBS\x1a", 4);
-    out[4] = 1;
-    out[5] = (uint8_t)((loops ? JBS_LOOPS : 0) | (stream.pal ? JBS_PAL : 0));
-    put32(out + 8, total);
-    put32(out + 12, loops ? stream.loop_frame : NO_LOOP);
-    put32(out + 16, loops ? stream.loop_offset : 0);
-    put32(out + 20, (uint32_t)(stream.len - stream.stream_at));
-    *out_len = stream.len;
-    return true;
+/* --- a frame at a time --------------------------------------------------------- */
+
+bool nesp_jbs_begin(nesp_jbs_t *jbs, nesp_vgm_t *work, const char *title, uint8_t *out,
+                    size_t max)
+{
+    uint8_t made[TITLE_MAX];
+    size_t len = 0;
+    for (; title != NULL && *title != 0; title++) {
+        /* A character of several bytes is one: its later bytes are not. */
+        if (((uint8_t)*title & 0xC0) != 0x80) {
+            put_character(made, &len, (uint8_t)*title);
+        }
+    }
+    return begin(jbs, work, made, len, out, max);
+}
+
+bool nesp_jbs_frame(nesp_jbs_t *jbs, const uint8_t (*writes)[2], size_t count)
+{
+    nesp_vgm_t *work = jbs->work;
+    bool first = jbs->frames == 0;
+    if (!first) {
+        work->count = 0;
+    }
+    /* More levels of the DMC than a few in a frame is sampled sound. */
+    unsigned levels = 0;
+    for (size_t index = 0; index < count; index++) {
+        if (writes[index][0] == DMC_LEVEL) {
+            levels++;
+        }
+    }
+    for (size_t index = 0; index < count; index++) {
+        uint8_t reg = writes[index][0];
+        uint8_t value = writes[index][1];
+        if (reg >= REGISTERS || kinds[reg] == NOT_STREAMED) {
+            continue;
+        }
+        if (reg == DMC_LEVEL) {
+            if (levels > LEVEL_WRITES_MAX) {
+                continue;
+            }
+            value &= 0x7F;
+        } else if (reg == STATUS) {
+            value &= CHANNELS;
+        } else if (reg == FRAME_COUNTER) {
+            value |= 0x40;
+        }
+        if (!add(work, reg, value)) {
+            return false;
+        }
+    }
+    jbs->frames++;
+    return put_frame(jbs, first);
+}
+
+bool nesp_jbs_end(nesp_jbs_t *jbs, size_t *out_len)
+{
+    return jbs->frames != 0 && finish(jbs, jbs->frames, false, out_len);
 }

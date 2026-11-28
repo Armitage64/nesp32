@@ -1112,6 +1112,122 @@ typedef struct {
 bool nesp_vgm_to_jbs(nesp_vgm_t *work, const uint8_t *vgm, size_t len, const char *name,
                      uint8_t *out, size_t max, size_t *out_len);
 
+/* A .jbs made a frame at a time from a game's writes to its sound chip, as
+ * they came (vgm.c), which is what the NSF's player has (nsf.c): the
+ * converter's second half without its reader of rips. begin, then a frame
+ * for every frame of the track, the first of them included, then end.
+ * What the stream cannot carry is left out of a frame here, as it is from
+ * a rip. False, from any of them: the track cannot be played, or does not
+ * fit in out. The fields are vgm.c's. */
+#define NESP_JBS_REGISTERS 0x18     /* $4000-$4017 */
+typedef struct {
+    bool has[NESP_JBS_REGISTERS];
+    uint8_t value[NESP_JBS_REGISTERS];
+} nesp_jbs_held_t;
+typedef struct {
+    nesp_vgm_t *work;
+    uint8_t *out;
+    size_t max;
+    size_t len;
+    bool full;
+    size_t stream_at;               /* where in out the stream begins */
+    nesp_jbs_held_t held;           /* what the console is known to hold */
+    uint32_t waiting;               /* frames with nothing in them, not yet written */
+    bool loop;                      /* the loop's frame has been come to */
+    uint32_t loop_frame;
+    uint32_t loop_offset;
+    bool pal;
+    nesp_jbs_held_t source;         /* a PAL rip's periods, as it wrote them */
+    uint32_t frames;                /* given to nesp_jbs_frame */
+} nesp_jbs_t;
+
+bool nesp_jbs_begin(nesp_jbs_t *jbs, nesp_vgm_t *work, const char *title, uint8_t *out,
+                    size_t max);
+bool nesp_jbs_frame(nesp_jbs_t *jbs, const uint8_t (*writes)[2], size_t count);
+bool nesp_jbs_end(nesp_jbs_t *jbs, size_t *out_len);
+
+/* NSF: a game's music as the game has it, its own sound driver, run on a
+ * 6502 of the nesp32's (nsf.c). The NSF is called as a console's player
+ * of them calls it: INIT once for the song, then PLAY every frame. What
+ * each call wrote to $4000-$4017 is in `writes`, in the order it came.
+ *
+ * open looks at the file, which must stay where it is while it plays.
+ * start runs INIT for a song (0 is the first); play runs PLAY once. False
+ * from either: the call did not return in time, ran an instruction this
+ * 6502 does not have, or wrote more than `writes` holds. `why` says which. */
+#define NESP_NSF_WRITES 256         /* a call's writes to the sound chip, at most */
+#define NESP_NSF_INIT_STEPS 1000000u    /* instructions INIT may take */
+#define NESP_NSF_PLAY_STEPS 30000u      /* and PLAY: some frames' worth */
+#define NESP_NSF_FRAME_US 16639u        /* an NTSC console's frame, in microseconds */
+enum {
+    NESP_NSF_OK,
+    NESP_NSF_NOT_NSF,               /* not an NSF, or one cut short */
+    NESP_NSF_CHIPS,                 /* it needs a sound chip of a cartridge's: `chips` */
+    NESP_NSF_LOAD,                  /* its load address is not in $8000-$FFFF */
+    NESP_NSF_SONG,                  /* it has no such song */
+    NESP_NSF_SLOW,                  /* INIT or PLAY did not return */
+    NESP_NSF_OPCODE,                /* an instruction no NES's 6502 runs as documented */
+    NESP_NSF_MANY,                  /* a call wrote more than `writes` holds */
+};
+#define NESP_NSF_VRC6 0x01
+#define NESP_NSF_VRC7 0x02
+#define NESP_NSF_FDS 0x04
+#define NESP_NSF_MMC5 0x08
+#define NESP_NSF_N163 0x10
+#define NESP_NSF_5B 0x20
+typedef struct {
+    /* The 6502. */
+    uint8_t a, x, y, s, p;
+    uint16_t pc;
+    uint32_t cycles;                /* all it has run, counted as an NES's 6502 counts them */
+    uint8_t ram[0x800];
+    uint8_t wram[0x2000];           /* $6000-$7FFF */
+    /* The file. */
+    const uint8_t *data;            /* its program and data, after the header */
+    uint32_t data_len;
+    uint16_t load, init, play;
+    uint32_t speed;                 /* PLAY's period, in microseconds */
+    uint8_t songs;                  /* how many */
+    uint8_t first;                  /* the song a player begins with (0 is the first) */
+    uint8_t chips;
+    char name[33];                  /* the game's, from the header */
+    bool banked;
+    uint8_t initial_banks[8];
+    uint8_t banks[8];               /* the 4 KB at $8000, $9000 ... $F000 */
+    /* What the last call did. */
+    uint8_t writes[NESP_NSF_WRITES][2];
+    uint16_t count;
+    uint8_t why;
+    /* A frame's writes, of INIT's and PLAY's calls in it (nesp_nsf_to_jbs). */
+    uint8_t frame[NESP_VGM_FRAME_WRITES][2];
+    uint16_t frame_count;
+    uint32_t frame_index;           /* the frame nesp_nsf_frame makes next */
+    uint32_t plays;                 /* PLAY's calls, so far, and one */
+    uint32_t next_play;             /* the frame the next falls in */
+} nesp_nsf_t;
+
+bool nesp_nsf_open(nesp_nsf_t *nsf, const uint8_t *file, size_t len);
+bool nesp_nsf_start(nesp_nsf_t *nsf, uint8_t song);
+bool nesp_nsf_play(nesp_nsf_t *nsf);
+
+/* The frame a PLAY falls in: the nth after INIT's, which is frame 0. A
+ * PLAY of a console's own rate, near enough, is one a frame; one of
+ * another rate goes where its time puts it, so some frames have two, or
+ * none. */
+uint32_t nesp_nsf_frame_of_play(const nesp_nsf_t *nsf, uint32_t n);
+
+/* A song a frame at a time: begin runs INIT, and each frame then the PLAYs
+ * that fall in the next frame, whose writes are then in `frame`. The
+ * first frame has INIT's writes too. False with `why`, as start and play. */
+bool nesp_nsf_begin(nesp_nsf_t *nsf, uint8_t song);
+bool nesp_nsf_frame(nesp_nsf_t *nsf);
+
+/* A song of an NSF, for `frames` frames, as a .jbs file into out, with
+ * this title ("game - track"). False with `why` if it cannot be played,
+ * and NESP_NSF_OK there if it did not fit. */
+bool nesp_nsf_to_jbs(nesp_nsf_t *nsf, nesp_vgm_t *work, uint8_t song, uint32_t frames,
+                     const char *title, uint8_t *out, size_t max, size_t *out_len);
+
 #ifdef __cplusplus
 }
 #endif

@@ -63,31 +63,15 @@ def normalize(song, pal_rescale=True):
     rescaler = PalRescaler(stats) if pal_rescale and song.is_pal else None
     last_frame = frame_of(song.writes[-1].sample) if song.writes else 0
     total = max(frame_of(song.total_samples), last_frame + 1)
-    frames = [[] for _ in range(total)]
-    level_writes = Counter(
-        frame_of(write.sample) for write in song.writes if write.register == apu_model.DMC_LEVEL
-    )
+    raw = [[] for _ in range(total)]
     for write in song.writes:
-        register, value = write.register, write.value
-        if register not in apu_model.STREAMED_REGISTERS:
-            stats["dropped_%s" % _dropped_name(register)] += 1
-            continue
-        if register == apu_model.DMC_LEVEL:
-            if level_writes[frame_of(write.sample)] > MAX_DMC_LEVEL_WRITES_PER_FRAME:
-                stats["dropped_dmc_pcm_4011"] += 1
-                continue
-            value &= DMC_LEVEL_MASK
-        elif register == apu_model.STATUS:
-            if value & ~STATUS_CHANNELS & 0x1F:
-                stats["dmc_enable_cleared"] += 1
-            value &= STATUS_CHANNELS
-        elif register == apu_model.FRAME_COUNTER:
-            value |= FRAME_IRQ_INHIBIT
-        frame = frames[frame_of(write.sample)]
+        raw[frame_of(write.sample)].append((write.register, write.value))
+    frames = []
+    for writes in raw:
+        kept = clean_frame(writes, stats)
         if rescaler:
-            frame.extend(rescaler.write(register, value))
-        else:
-            frame.append((register, value))
+            kept = [scaled for write in kept for scaled in rescaler.write(*write)]
+        frames.append(kept)
 
     for writes in frames:
         registers = [register for register, _ in writes]
@@ -101,6 +85,31 @@ def normalize(song, pal_rescale=True):
             loop_frame = None
             stats["loop_past_end"] += 1
     return frames, loop_frame, stats
+
+
+def clean_frame(writes, stats):
+    """A frame's writes, (register, value) as the game made them, less what
+    the stream cannot carry: what a rip has and what an NSF's driver writes
+    alike (nsf2jbs)."""
+    levels = sum(1 for register, _ in writes if register == apu_model.DMC_LEVEL)
+    kept = []
+    for register, value in writes:
+        if register not in apu_model.STREAMED_REGISTERS:
+            stats["dropped_%s" % _dropped_name(register)] += 1
+            continue
+        if register == apu_model.DMC_LEVEL:
+            if levels > MAX_DMC_LEVEL_WRITES_PER_FRAME:
+                stats["dropped_dmc_pcm_4011"] += 1
+                continue
+            value &= DMC_LEVEL_MASK
+        elif register == apu_model.STATUS:
+            if value & ~STATUS_CHANNELS & 0x1F:
+                stats["dmc_enable_cleared"] += 1
+            value &= STATUS_CHANNELS
+        elif register == apu_model.FRAME_COUNTER:
+            value |= FRAME_IRQ_INHIBIT
+        kept.append((register, value))
+    return kept
 
 
 def _dropped_name(register):

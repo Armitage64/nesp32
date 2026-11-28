@@ -145,6 +145,14 @@ def library():
         lib.host_vgm_to_jbs.restype = ctypes.c_size_t
         lib.host_vgm_to_jbs.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
                                         ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_nsf_frames.restype = ctypes.c_size_t
+        lib.host_nsf_frames.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint8,
+                                        ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t,
+                                        ctypes.POINTER(ctypes.c_uint8)]
+        lib.host_nsf_to_jbs.restype = ctypes.c_size_t
+        lib.host_nsf_to_jbs.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint8,
+                                        ctypes.c_uint32, ctypes.c_char_p, ctypes.c_char_p,
+                                        ctypes.c_size_t, ctypes.POINTER(ctypes.c_uint8)]
         lib.host_wiki_url.restype = ctypes.c_size_t
         lib.host_wiki_url.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
                                       ctypes.c_size_t]
@@ -1300,6 +1308,40 @@ def vgm_to_jbs(data, name=None, room=1 << 20):
     name = name.encode("utf-8") if isinstance(name, str) else name
     length = library().host_vgm_to_jbs(bytes(data), len(data), name, out, room)
     return out.raw[:length] if length else None
+
+
+# Why an NSF's song cannot be played, as nsf.c's NESP_NSF_* number them (the
+# names apps/jukebox/tools/nsf.py gives them).
+NSF_WHY = ("ok", "not_nsf", "chips", "load", "song", "slow", "opcode", "many")
+
+
+def nsf_frames(data, song, frames, room=1 << 22):
+    """The firmware's writes of a song's first `frames` frames, as
+    ([[(register, value)]], "ok"), or (None, why) if it cannot play it."""
+    out = ctypes.create_string_buffer(room)
+    why = ctypes.c_uint8()
+    length = library().host_nsf_frames(bytes(data), len(data), song, frames, out, room,
+                                       ctypes.byref(why))
+    if not length:
+        return None, NSF_WHY[why.value]
+    raw, made, at = out.raw[:length], [], 0
+    while at < length:
+        count = raw[at] | raw[at + 1] << 8
+        at += 2
+        made.append([(raw[at + 2 * i], raw[at + 2 * i + 1]) for i in range(count)])
+        at += 2 * count
+    return made, "ok"
+
+
+def nsf_to_jbs(data, song, frames, title, room=1 << 20):
+    """The .jbs file the firmware makes of a song of an NSF, as (bytes,
+    "ok"), or (None, why): why "ok" there is one that did not fit."""
+    out = ctypes.create_string_buffer(room)
+    why = ctypes.c_uint8()
+    title = title.encode("utf-8") if isinstance(title, str) else title
+    length = library().host_nsf_to_jbs(bytes(data), len(data), song, frames, title, out,
+                                       room, ctypes.byref(why))
+    return (out.raw[:length], "ok") if length else (None, NSF_WHY[why.value])
 
 
 def wiki_url(query):

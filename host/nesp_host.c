@@ -1652,3 +1652,56 @@ size_t host_vgm_to_jbs(const uint8_t *vgm, size_t len, const char *name, uint8_t
     free(work);
     return made;
 }
+
+/* --- the NSF's player (nsf.c) ------------------------------------------------ */
+
+/* The writes of a song's first `frames` frames, into out: for each frame
+ * how many, in two bytes, low first, then the register and value of each.
+ * Returns the bytes; 0, with why, if the song cannot be played. */
+size_t host_nsf_frames(const uint8_t *file, size_t len, uint8_t song, uint32_t frames,
+                       uint8_t *out, size_t max, uint8_t *why)
+{
+    nesp_nsf_t *nsf = malloc(sizeof(*nsf));
+    size_t made = 0;
+    *why = NESP_NSF_OK;
+    if (nsf == NULL) {
+        return 0;
+    }
+    bool ok = nesp_nsf_open(nsf, file, len) && nesp_nsf_begin(nsf, song);
+    for (uint32_t frame = 0; ok && frame < frames; frame++) {
+        ok = nesp_nsf_frame(nsf);
+        if (ok && made + 2u + 2u * nsf->frame_count <= max) {
+            out[made++] = (uint8_t)nsf->frame_count;
+            out[made++] = (uint8_t)(nsf->frame_count >> 8);
+            memcpy(out + made, nsf->frame, 2u * nsf->frame_count);
+            made += 2u * nsf->frame_count;
+        } else {
+            ok = false;
+        }
+    }
+    *why = nsf->why;
+    free(nsf);
+    return ok ? made : 0;
+}
+
+/* The .jbs file of a song, for `frames` frames, into out. Returns its
+ * length; 0, with why, if it cannot be played (why NESP_NSF_OK: it did not
+ * fit). */
+size_t host_nsf_to_jbs(const uint8_t *file, size_t len, uint8_t song, uint32_t frames,
+                       const char *title, uint8_t *out, size_t max, uint8_t *why)
+{
+    nesp_nsf_t *nsf = malloc(sizeof(*nsf));
+    nesp_vgm_t *work = malloc(sizeof(*work));
+    size_t made = 0;
+    *why = NESP_NSF_OK;
+    if (nsf != NULL && work != NULL) {
+        if (!nesp_nsf_open(nsf, file, len)
+            || !nesp_nsf_to_jbs(nsf, work, song, frames, title, out, max, &made)) {
+            made = 0;
+        }
+        *why = nsf->why;
+    }
+    free(work);
+    free(nsf);
+    return made;
+}

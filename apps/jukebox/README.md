@@ -300,7 +300,21 @@ Each conversion prints the stream size and bytes per frame (mean, 99th
 percentile, maximum, worst second), plus anything it had to drop, such as
 DMC writes and data blocks, FDS writes, or other chips.
 
-VGM rips are copyrighted, and so are most recordings. Keep them in
+An NSF, a game's own sound driver, is made into a `.jbs` by running it:
+INIT once and PLAY every frame, on py65, and the frames' writes go the way
+a rip's do. It has no loop, so a song plays for as long as it is told
+(two and a half minutes unless `--seconds` says). One that needs a
+cartridge's sound chip (VRC6, VRC7, FDS, MMC5, N163, Sunsoft 5B) is
+refused. The nesp32 is to do the same itself, for music from Zophar's
+Domain ([`PLAN.md`](PLAN.md)); until then the `.jbs` goes on it as any
+track does.
+
+```sh
+python3 tools/nsf2jbs.py music/game.nsf --song 3 --seconds 120 -o build/song.jbs
+python3 tools/nsf2jbs.py music/game.nsf --all --out-dir build/jbs
+```
+
+VGM rips are copyrighted, and so are NSFs and most recordings. Keep them in
 `music/`, which git ignores, as it does `.pcm` files anywhere.
 
 ## Tests

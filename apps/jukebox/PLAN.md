@@ -880,6 +880,21 @@ search cannot do:
    switching, a PLAY that runs long, every opcode. By hand, with rips
    kept in `music/`: the NSF and vgmrips's rip of the same game, frame
    for frame, for a few games.
+
+   **Done on a computer, 2026-11-28**, but for the comparison with
+   vgmrips's rips. `tools/nsf.py` runs an NSF on py65, `tools/nsf2jbs.py`
+   makes a song of it a `.jbs`, and nesp32's `nsf.c` does the same with a
+   6502 of its own. `vgm.c` lends it its second half as
+   `nesp_jbs_begin`, `nesp_jbs_frame` and `nesp_jbs_end`, and
+   `vgm2jbs.clean_frame` is the same rules in Python. nesp32's
+   `tests/test_nsf.py` holds the two to the same writes, frame by frame,
+   and the same bytes: over NSFs written in its tests in assembly (py65's
+   assembler) for each thing the player does, and over 300 programs made
+   at random, all of which run to their end. Over Dr. Mario's NSF from
+   Zophar's, songs 1, 3, 4 and 11 for 1200 frames each, the two agree too.
+   py65 makes 20 seconds of a song in about 1.5 s. Built for the ESP32,
+   `nsf.c` is 6386 bytes of code and `vgm.c` 6210 (5769 before); neither
+   is linked into the firmware until something calls it.
 2. **Lengths and fade.** The `.m3u`'s and an NSFe's; silence and the
    limit for a track that has neither. Listened to in Mesen 2 from the
    standalone ROM (`make SONG=` takes a `.jbs`).
