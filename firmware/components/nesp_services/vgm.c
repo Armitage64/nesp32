@@ -638,7 +638,7 @@ static bool finish(stream_t *stream, uint32_t total, bool loops, size_t *out_len
     put32(out + 8, total);
     put32(out + 12, loops ? stream->loop_frame : NO_LOOP);
     put32(out + 16, loops ? stream->loop_offset : 0);
-    put32(out + 20, (uint32_t)(stream->len - stream->stream_at));
+    put32(out + 20, stream->taken + (uint32_t)(stream->len - stream->stream_at));
     *out_len = stream->len;
     return true;
 }
@@ -833,4 +833,23 @@ bool nesp_jbs_frame(nesp_jbs_t *jbs, const uint8_t (*writes)[2], size_t count)
 bool nesp_jbs_end(nesp_jbs_t *jbs, size_t *out_len)
 {
     return jbs->frames != 0 && finish(jbs, jbs->frames, false, out_len);
+}
+
+size_t nesp_jbs_take(nesp_jbs_t *jbs, uint8_t *dst, size_t max)
+{
+    size_t have = jbs->len - jbs->stream_at;
+    size_t count = have < max ? have : max;
+    uint8_t *from = jbs->out + jbs->stream_at;
+    if (dst != NULL) {
+        memcpy(dst, from, count);
+    }
+    memmove(from, from + count, have - count);
+    jbs->len -= count;
+    jbs->taken += (uint32_t)count;
+    return count;
+}
+
+void nesp_jbs_flush(nesp_jbs_t *jbs)
+{
+    flush_wait(jbs);
 }

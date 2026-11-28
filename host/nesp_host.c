@@ -82,8 +82,15 @@ typedef struct {
     struct {
         uint8_t *data;
         size_t len;
+        nesp_nsf_maker_t *maker;    /* a track of an NSF's, made as it plays; NULL a file */
     } tracks[HOST_TRACKS_MAX];
     uint32_t track_reads;
+    /* The making of NSFs' tracks, which on a nesp32 is another task's: as
+     * many frames of it at each track_ready (0, as many as there is room
+     * for), and none at all while it is held. */
+    uint32_t make_frames;
+    bool make_held;
+    uint32_t made_frames;
     bool answering;                 /* in a feed: a file read now would hold up the reply */
     char shown[2][HOST_SHOWN_MAX];  /* the application's lines of the screen */
     char watched[256];              /* the last line for the log (the hal's watch) */
@@ -349,7 +356,36 @@ static uint16_t hal_tracks(void *ctx)
 static uint32_t hal_track_size(void *ctx, uint16_t track)
 {
     host_t *host = ctx;
-    return track < host->track_count ? (uint32_t)host->tracks[track].len : 0;
+    if (track >= host->track_count) {
+        return 0;
+    }
+    if (host->tracks[track].maker != NULL) {
+        return nesp_nsf_maker_size(host->tracks[track].maker);
+    }
+    return (uint32_t)host->tracks[track].len;
+}
+
+/* How much of a track there is: all of a file, and of an NSF's what has
+ * been made, after making some more. */
+static size_t hal_track_ready(void *ctx, uint16_t track, uint32_t offset, size_t len)
+{
+    host_t *host = ctx;
+    if (host->answering) {
+        abort();
+    }
+    if (track >= host->track_count || host->tracks[track].maker == NULL) {
+        return len;
+    }
+    nesp_nsf_maker_t *maker = host->tracks[track].maker;
+    size_t ready = nesp_nsf_maker_ready(maker, offset, len);
+    for (uint32_t made = 0; !host->make_held && (host->make_frames == 0 || made < host->make_frames);
+         made++) {
+        if (!nesp_nsf_maker_make(maker)) {
+            break;
+        }
+        host->made_frames++;
+    }
+    return ready != 0 ? ready : nesp_nsf_maker_ready(maker, offset, len);
 }
 
 /* A nesp32 reads its flash here, which takes a while: a service that did so
@@ -362,6 +398,9 @@ static size_t hal_track_read(void *ctx, uint16_t track, uint32_t offset, uint8_t
         abort();
     }
     host->track_reads++;
+    if (track < host->track_count && host->tracks[track].maker != NULL) {
+        return nesp_nsf_maker_read(host->tracks[track].maker, offset, out, len);
+    }
     if (track >= host->track_count || offset >= host->tracks[track].len) {
         return 0;
     }
@@ -788,6 +827,7 @@ host_t *host_new(void)
     host->hal.tracks = hal_tracks;
     host->hal.track_size = hal_track_size;
     host->hal.track_read = hal_track_read;
+    host->hal.track_ready = hal_track_ready;
     host->hal.show = hal_show;
     host->hal.watch = hal_watch;
     host->hal.peer_state = hal_peer_state;
@@ -838,6 +878,7 @@ void host_free(host_t *host)
     nesp_link_hello(&host->stick.link, none, 0, NESP_REPLY_MIN, none);
     for (uint16_t index = 0; index < host->track_count; index++) {
         free(host->tracks[index].data);
+        free(host->tracks[index].maker);
     }
     for (uint16_t index = 0; index < host->file_count; index++) {
         free(host->files[index].data);
@@ -1112,6 +1153,46 @@ bool host_track_add(host_t *host, const uint8_t *data, size_t len)
     host->tracks[host->track_count].len = len;
     host->track_count++;
     return true;
+}
+
+/* A track of an NSF's, after those already there: a song of the file, of
+ * this length and fade in frames, made as it plays. False if it cannot be
+ * played (the reason in why) or there is no room for it. */
+bool host_track_add_nsf(host_t *host, const uint8_t *data, size_t len, uint8_t song,
+                        uint32_t length, uint32_t fade, const char *title, uint8_t *why)
+{
+    *why = NESP_NSF_OK;
+    if (host->track_count == HOST_TRACKS_MAX) {
+        return false;
+    }
+    uint8_t *copy = malloc(len != 0 ? len : 1);
+    nesp_nsf_maker_t *maker = malloc(sizeof(*maker));
+    if (copy == NULL || maker == NULL) {
+        free(copy);
+        free(maker);
+        return false;
+    }
+    memcpy(copy, data, len);
+    if (!nesp_nsf_maker_begin(maker, copy, len, song, length, fade, title)) {
+        *why = maker->nsf.why;
+        free(copy);
+        free(maker);
+        return false;
+    }
+    host->tracks[host->track_count].data = copy;
+    host->tracks[host->track_count].len = len;
+    host->tracks[host->track_count].maker = maker;
+    host->track_count++;
+    return true;
+}
+
+/* How the tracks of NSFs are made: `frames` at each look (0, as many as
+ * there is room for), or, held, none. Returns the frames made so far. */
+uint32_t host_make_frames(host_t *host, uint32_t frames, bool held)
+{
+    host->make_frames = frames;
+    host->make_held = held;
+    return host->made_frames;
 }
 
 /* A file that has gone bad since it was listed: it reads as this much. */
@@ -1727,6 +1808,48 @@ uint32_t host_nsf_track_end(const uint8_t *file, size_t len, uint8_t song, uint3
 }
 
 uint32_t host_nsf_frames_of(int64_t ms) { return nesp_nsf_frames_of(ms); }
+
+/* A track's file as a maker makes it, read as JUKE reads one: its head,
+ * then `chunk` bytes at a time, made as they are wanted. With `again` not
+ * 0, the reading goes back to the stream's start once it is that far in,
+ * as a track played again does, and the file is read from there. Returns
+ * its length; 0, with why, if it could not be made. */
+size_t host_nsf_made(const uint8_t *file, size_t len, uint8_t song, uint32_t length,
+                     uint32_t fade, const char *title, size_t chunk, uint32_t again,
+                     uint8_t *out, size_t max, uint8_t *why)
+{
+    nesp_nsf_maker_t *maker = malloc(sizeof(*maker));
+    size_t made = 0;
+    *why = NESP_NSF_OK;
+    if (maker == NULL) {
+        return 0;
+    }
+    if (nesp_nsf_maker_begin(maker, file, len, song, length, fade, title)) {
+        uint32_t size = nesp_nsf_maker_size(maker);
+        bool gone_back = again == 0;
+        made = nesp_nsf_maker_read(maker, 0, out, max);
+        while (made < size && made < max) {
+            if (!gone_back && made - maker->head_len >= again) {
+                gone_back = true;
+                made = maker->head_len;
+            }
+            size_t want = chunk < size - made ? chunk : size - made;
+            size_t ready = nesp_nsf_maker_ready(maker, (uint32_t)made, want);
+            if (ready == 0) {
+                if (!nesp_nsf_maker_make(maker) && maker->failed) {
+                    made = 0;
+                    break;
+                }
+                continue;
+            }
+            made += nesp_nsf_maker_read(maker, (uint32_t)made, out + made,
+                                        ready < max - made ? ready : max - made);
+        }
+    }
+    *why = maker->nsf.why;
+    free(maker);
+    return made;
+}
 
 /* A playlist's tracks (m3u 0) or an NSFe's (1), into tracks. Returns how
  * many there are. */

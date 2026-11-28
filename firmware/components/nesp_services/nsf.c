@@ -22,6 +22,8 @@
  * A call is a JSR from nowhere: the return address on the stack is $FFFF,
  * so the RTS that ends it comes to $0000, and the call is over there.
  */
+#include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "nesp_services.h"
@@ -1170,4 +1172,147 @@ bool nesp_nsf_to_jbs(nesp_nsf_t *nsf, nesp_vgm_t *work, uint8_t song, uint32_t l
         }
     }
     return nesp_jbs_end(&jbs, out_len);
+}
+
+/* --- a track made as it plays -------------------------------------------------- */
+
+/* The making begun from the track's start. */
+static bool maker_start(nesp_nsf_maker_t *maker)
+{
+    nesp_apu_level_init(&maker->level);
+    memset(maker->held, 0, sizeof(maker->held));
+    maker->index = 0;
+    maker->made = 0;
+    maker->done = false;
+    maker->failed = false;
+    return nesp_nsf_begin(&maker->nsf, maker->song)
+           && nesp_jbs_begin(&maker->jbs, &maker->work, maker->title, maker->out,
+                             sizeof(maker->out));
+}
+
+/* Another frame of the track, into the encoder. */
+static bool maker_frame(nesp_nsf_maker_t *maker)
+{
+    nesp_nsf_t *nsf = &maker->nsf;
+    if (!nesp_nsf_frame(nsf)) {
+        return false;
+    }
+    shape(nsf, &maker->level, maker->held, maker->index, maker->length, maker->fade);
+    if (!nesp_jbs_frame(&maker->jbs, (const uint8_t (*)[2])nsf->shaped, nsf->shaped_count)) {
+        return false;
+    }
+    maker->index++;
+    if (maker->index == maker->end) {
+        nesp_jbs_flush(&maker->jbs);    /* the waits at its end */
+    }
+    return true;
+}
+
+bool nesp_nsf_maker_begin(nesp_nsf_maker_t *maker, const uint8_t *file, size_t len,
+                          uint8_t song, uint32_t length, uint32_t fade, const char *title)
+{
+    memset(maker, 0, sizeof(*maker));
+    maker->file = file;
+    maker->file_len = len;
+    maker->song = song;
+    maker->length = length;
+    maker->fade = fade;
+    snprintf(maker->title, sizeof(maker->title), "%s", title != NULL ? title : "");
+    if (!nesp_nsf_open(&maker->nsf, file, len)
+        || !nesp_nsf_track_end(&maker->nsf, song, length, fade, &maker->end)) {
+        return false;
+    }
+    if (maker->end == 0) {
+        maker->end = 1;
+    }
+    /* The first time through, for the header: the stream counted, and
+     * nothing kept. */
+    if (!maker_start(maker)) {
+        return false;
+    }
+    while (maker->index < maker->end) {
+        if (!maker_frame(maker)) {
+            return false;
+        }
+        nesp_jbs_take(&maker->jbs, NULL, SIZE_MAX);
+    }
+    size_t made;
+    if (!nesp_jbs_end(&maker->jbs, &made)) {
+        return false;
+    }
+    maker->head_len = (uint16_t)maker->jbs.stream_at;
+    memcpy(maker->head, maker->out, maker->head_len);
+    maker->stream_len = le32(maker->head + 20);
+    /* And again, for its bytes. */
+    return maker_start(maker);
+}
+
+bool nesp_nsf_maker_make(nesp_nsf_maker_t *maker)
+{
+    if (maker->done || maker->failed) {
+        return false;
+    }
+    uint32_t held = maker->made > maker->wanted ? maker->made - maker->wanted : 0;
+    if (held + NESP_NSF_FRAME_ROOM > NESP_NSF_RING) {
+        return false;                   /* not read yet: no room */
+    }
+    if (!maker_frame(maker)) {
+        maker->failed = true;
+        return false;
+    }
+    for (;;) {
+        size_t at = maker->made % NESP_NSF_RING;
+        size_t got = nesp_jbs_take(&maker->jbs, maker->ring + at, NESP_NSF_RING - at);
+        if (got == 0) {
+            break;
+        }
+        maker->made += (uint32_t)got;
+    }
+    maker->done = maker->index == maker->end;
+    return true;
+}
+
+uint32_t nesp_nsf_maker_size(const nesp_nsf_maker_t *maker)
+{
+    return maker->head_len + maker->stream_len;
+}
+
+size_t nesp_nsf_maker_ready(nesp_nsf_maker_t *maker, uint32_t offset, size_t len)
+{
+    if (offset < maker->head_len) {
+        size_t have = maker->head_len - offset;
+        return len < have ? len : have;
+    }
+    uint32_t at = offset - maker->head_len;
+    if (at >= maker->stream_len) {
+        return len;                     /* past the end: there is nothing to wait for */
+    }
+    maker->wanted = at;
+    uint32_t kept = maker->made < NESP_NSF_RING ? maker->made : NESP_NSF_RING;
+    if (at < maker->made - kept) {
+        /* Gone from the ring: from the start again, up to it. */
+        if (!maker_start(maker)) {
+            maker->failed = true;
+        }
+        return 0;
+    }
+    size_t have = at < maker->made ? maker->made - at : 0;
+    return len < have ? len : have;
+}
+
+size_t nesp_nsf_maker_read(nesp_nsf_maker_t *maker, uint32_t offset, uint8_t *out, size_t len)
+{
+    size_t count = nesp_nsf_maker_ready(maker, offset, len);
+    if (offset < maker->head_len) {
+        memcpy(out, maker->head + offset, count);
+        return count;
+    }
+    uint32_t at = offset - maker->head_len;
+    if (at >= maker->stream_len) {
+        return 0;
+    }
+    for (size_t index = 0; index < count; index++) {
+        out[index] = maker->ring[(at + index) % NESP_NSF_RING];
+    }
+    return count;
 }

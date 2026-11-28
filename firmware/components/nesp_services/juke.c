@@ -50,6 +50,11 @@
  *
  * handle answers from `pending` and never reads a file. tick, which runs
  * after the reply has gone, reads ahead.
+ *
+ * A track may be being made as it plays, as a track of an NSF's is
+ * (nsf.c): the hal's track_ready says how much of it there is yet, and
+ * tick reads that and comes back soon for the rest. Its header is whole
+ * from the start, so it is a file to everything else here.
  */
 #include <stdio.h>
 #include <string.h>
@@ -761,6 +766,14 @@ static bool fill(nesp_juke_t *juke)
             size_t want = juke->data_end - juke->data_at;
             if (want > CHUNK) {
                 want = CHUNK;
+            }
+            if (hal->track_ready != NULL) {
+                /* A track being made: what there is of it, and then more soon. */
+                size_t ready = hal->track_ready(hal->ctx, juke->index, juke->data_at, want);
+                if (ready == 0) {
+                    return true;
+                }
+                want = ready;
             }
             size_t got = hal->track_read(hal->ctx, juke->index, juke->data_at,
                                          juke->pending + juke->pending_len, want);

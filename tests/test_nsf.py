@@ -613,3 +613,35 @@ def test_an_nsfe_that_cannot_be_played_is_refused(data, why):
 
 def test_an_nsfes_chunks_it_need_not_understand_are_passed_over():
     assert same(nsfe(extra=[(b"text", b"notes"), (b"mixe", b"\x00\x01")]))[1] == "ok"
+
+
+# --- a track made as it plays ----------------------------------------------------------
+
+# A note a frame on pulse 1, each a new pitch: a stream of some bytes a frame.
+BUSY = ["INC $10", "LDA $10", "STA $4002", "LDA #$08", "STA $4003", "LDA #$3F", "STA $4000",
+        "LDA $10", "STA $4006", "LDA #$08", "STA $4007", "RTS"]
+
+
+@pytest.mark.parametrize("chunk, again", [(48, 0), (1, 0), (500, 0), (48, 100), (48, 3000),
+                                          (7, 2047), (48, 2048)])
+def test_a_track_made_as_it_plays_is_the_file_made_whole(chunk, again):
+    data = make(init=HOLD + ["RTS"], play=BUSY)
+    whole, why = nesp.nsf_to_jbs(data, 0, 900, 120, "Test - Busy")
+    assert why == "ok" and len(whole) > 2 * 2048       # more than the ring, twice
+    assert nesp.nsf_made(data, 0, 900, 120, "Test - Busy", chunk, again) == (whole, "ok")
+
+
+def test_a_track_that_cannot_be_played_cannot_be_made():
+    assert nesp.nsf_made(make(init=["JMP $8000"]), 0, 60, 0, "T") == (None, "slow")
+    assert nesp.nsf_made(make(chips=1), 0, 60, 0, "T") == (None, "chips")
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_a_track_made_at_random_as_it_plays_is_the_file_made_whole(seed):
+    rng = random.Random(seed)
+    data = random_nsf(seed)
+    length, fade = rng.randrange(0, 300), rng.randrange(0, 60)
+    whole = nesp.nsf_to_jbs(data, 0, length, fade, "T")
+    made = nesp.nsf_made(data, 0, length, fade, "T", rng.choice([1, 13, 48, 200]),
+                         rng.choice([0, 0, rng.randrange(1, 3000)]))
+    assert made == whole

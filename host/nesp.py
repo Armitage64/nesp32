@@ -164,6 +164,17 @@ def library():
         lib.host_nsf_tracks.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_size_t,
                                         ctypes.c_void_p, ctypes.c_size_t]
         lib.host_nsf_track_size.restype = ctypes.c_size_t
+        lib.host_track_add_nsf.restype = ctypes.c_bool
+        lib.host_track_add_nsf.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t,
+                                           ctypes.c_uint8, ctypes.c_uint32, ctypes.c_uint32,
+                                           ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint8)]
+        lib.host_nsf_made.restype = ctypes.c_size_t
+        lib.host_nsf_made.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint8,
+                                      ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p,
+                                      ctypes.c_size_t, ctypes.c_uint32, ctypes.c_char_p,
+                                      ctypes.c_size_t, ctypes.POINTER(ctypes.c_uint8)]
+        lib.host_make_frames.restype = ctypes.c_uint32
+        lib.host_make_frames.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_bool]
         lib.host_wiki_url.restype = ctypes.c_size_t
         lib.host_wiki_url.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
                                       ctypes.c_size_t]
@@ -710,6 +721,24 @@ class Stick:
         data = bytes(data)
         if not self._lib.host_track_add(self._host, data, len(data)):
             raise ValueError("too many tracks")
+
+    def add_nsf_track(self, data, song, length, fade, title):
+        """A track of an NSF's, after those already there: a song of it, of
+        `length` frames and a fade of `fade`, made as it plays. A service
+        finds it at its next hello. ValueError, with the reason, if it
+        cannot be played."""
+        data = bytes(data)
+        why = ctypes.c_uint8()
+        title = title.encode("utf-8") if isinstance(title, str) else title
+        if not self._lib.host_track_add_nsf(self._host, data, len(data), song, length, fade,
+                                            title, ctypes.byref(why)):
+            raise ValueError("no track: %s" % NSF_WHY[why.value])
+
+    def make_frames(self, frames=0, held=False):
+        """How the tracks of NSFs are made: `frames` frames each time the
+        service looks (0: as many as there is room for), or, held, none.
+        Returns how many frames have been made so far."""
+        return self._lib.host_make_frames(self._host, frames, held)
 
     def cut_track(self, index, length):
         """A track's file has gone bad: it reads as only this long."""
@@ -1353,6 +1382,18 @@ def nsf_to_jbs(data, song, length, fade, title, room=1 << 20):
     title = title.encode("utf-8") if isinstance(title, str) else title
     made = library().host_nsf_to_jbs(bytes(data), len(data), song, length, fade, title, out,
                                      room, ctypes.byref(why))
+    return (out.raw[:made], "ok") if made else (None, NSF_WHY[why.value])
+
+
+def nsf_made(data, song, length, fade, title, chunk=48, again=0, room=1 << 20):
+    """A track's .jbs file as the firmware makes it as it plays, read
+    `chunk` bytes at a time (and with `again`, from the start again once
+    that far into its stream), as (bytes, "ok") or (None, why)."""
+    out = ctypes.create_string_buffer(room)
+    why = ctypes.c_uint8()
+    title = title.encode("utf-8") if isinstance(title, str) else title
+    made = library().host_nsf_made(bytes(data), len(data), song, length, fade, title, chunk,
+                                   again, out, room, ctypes.byref(why))
     return (out.raw[:made], "ok") if made else (None, NSF_WHY[why.value])
 
 

@@ -792,13 +792,19 @@ of the zips looked at had one.
   Without one it is the limit, and a track that falls silent sooner ends
   there, early. To know the length before the first frame goes to the
   console, the song is run to its end once first, with nothing encoded.
-- **A track that is made as it plays** (`juke.c`): JUKE reads a track
-  through the hal, a file's bytes from an offset. A track of an NSF has
-  no file: its `.jbs` is made a frame at a time into a ring of a few
-  seconds, and JUKE's tick reads from the ring as it reads a file.
-  Making it is the fetch's task's work, on the other core, so that the
-  6502 never lengthens a reply. A track starts as soon as its header and
-  first second are made: there is no wait for a whole game.
+- **A track that is made as it plays** (`nsf.c`'s maker, and `juke.c`):
+  JUKE reads a track through the hal, a file's bytes from an offset. A
+  track of an NSF has no file: its `.jbs` is made a frame at a time into
+  a ring of 2 KB, and the hal's `track_ready` says how much of it there
+  is, so that JUKE reads that and comes back for the rest rather than
+  taking the track for ended. Its header is whole from the start: the
+  maker runs the track once to its end first, encoding and keeping
+  nothing, for its frames and its bytes. Making it is another task's
+  work, on the other core, so that the 6502 never lengthens a reply. A
+  track starts once that first pass is done and its first bytes are made:
+  there is no wait for a whole game, but there is for the first pass.
+  A maker is 20.7 KB (12.9 of them the NSF's 6502 and its RAM), so there
+  is one, for the track playing.
 - **Zophar's** (`zophar.c`, new): the search, the game's page and the
   zip, one fetch at a time through `hal->fetch`, each read as it arrives
   as WIKI reads Wikipedia's reply. The zip is held whole in PSRAM and
@@ -809,7 +815,12 @@ of the zips looked at had one.
 - **The playlist** (`store.c` and the hal): today it is the files,
   listed at start. The hal gains a second playlist, the game's tracks,
   which JUKE plays while a game is open, and goes back to the files when
-  the console goes back to them.
+  the console goes back to them. JUKE reads every track's header, for
+  the menu's names as well as to play it, and a track's real header is
+  its first pass's. So a track that is not playing has a header made
+  from its playlist: its name, and its length and fade for its frames.
+  When it is played the maker begins on it, and JUKE, which reads the
+  header again then, has the real one.
 
 What the menu shows is one of three lists: the files, the results, a
 game's tracks. LIST and CHOOSE stay as they are, on whichever is shown.
@@ -939,6 +950,32 @@ search cannot do:
 3. **A track made as it plays**, in JUKE and the hal, from an NSF given
    from a test: tested over the cycle-exact line as the jukebox's link
    tests are, with the ring run dry on purpose.
+
+   **Done on a computer, 2026-11-28.** `nsf.c`'s maker
+   (`nesp_nsf_maker_*`), `vgm.c`'s `nesp_jbs_take` and `nesp_jbs_flush`
+   for a stream taken as it is made, the hal's `track_ready`, and in
+   `juke.c` its one use. The host's hal takes tracks of NSFs
+   (`Stick.add_nsf_track`) and makes them at a pace a test sets, or holds
+   them. Tested:
+   - nesp32's `tests/test_nsf.py`: the maker's file is
+     `nesp_nsf_to_jbs`'s byte for byte, read 1, 7, 48 or 500 bytes at a
+     time, started again part way (before the ring moves on and after),
+     and over 60 random programs; also over four of Super Mario Bros.'s
+     tracks, by hand.
+   - the jukebox's `tests/test_nsf_link.py`, the link ROM over the
+     cycle-exact line, with a tune of three songs written there in
+     assembly: a track frame-exact; tracks of NSFs and a file one after
+     another, twice round, each NSF's made again from its start; made a
+     frame at a time, keeping up; held until the console has run dry 20
+     frames, and the music going on right after; the same bytes at
+     every pace.
+
+   Not done here, and part of phase 5, where the playlist is: the
+   firmware's making task on the other core, its one maker, and the
+   headers of the tracks not playing. The firmware's hal has no
+   `track_ready` yet, so nothing changes on a nesp32. How long the first
+   pass takes on an ESP32, which is the wait before a track begins, is
+   phase 7's to measure.
 4. **Zophar's.** The search, the page and the zip, each read from
    pieces of made-up HTML in the tests (not Zophar's own pages, which are
    theirs), and `tools/zophar_probe.py`, run by hand, which asks the real

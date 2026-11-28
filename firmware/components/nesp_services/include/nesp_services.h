@@ -164,6 +164,11 @@ typedef struct {
      * at its end, none past it or if it cannot be read. */
     size_t (*track_read)(void *ctx, uint16_t track, uint32_t offset, uint8_t *out,
                          size_t len);
+    /* May be NULL: every track's bytes are there to be read. How many of
+     * the bytes from an offset are there now, as many as len: fewer than a
+     * file has are being made, as a track of an NSF's is (nsf.c), and the
+     * rest will be. */
+    size_t (*track_ready)(void *ctx, uint16_t track, uint32_t offset, size_t len);
     /* A line of the nesp32's screen that is the application's to fill:
      * row 0 or 1. An empty text gives it back. */
     void (*show)(void *ctx, uint8_t row, const char *text);
@@ -1139,12 +1144,21 @@ typedef struct {
     bool pal;
     nesp_jbs_held_t source;         /* a PAL rip's periods, as it wrote them */
     uint32_t frames;                /* given to nesp_jbs_frame */
+    uint32_t taken;                 /* of the stream, by nesp_jbs_take */
 } nesp_jbs_t;
 
 bool nesp_jbs_begin(nesp_jbs_t *jbs, nesp_vgm_t *work, const char *title, uint8_t *out,
                     size_t max);
 bool nesp_jbs_frame(nesp_jbs_t *jbs, const uint8_t (*writes)[2], size_t count);
 bool nesp_jbs_end(nesp_jbs_t *jbs, size_t *out_len);
+/* A stream made a frame at a time and taken as it is made, so that `out`
+ * need hold only the header and a frame or so: the stream's bytes written
+ * so far, from out (into dst, or nowhere if it is NULL), as many as max.
+ * Returns how many. Frames with nothing in them are written only when a
+ * frame after them has something, or at flush, which writes them out.
+ * The header end writes then counts what was taken too. */
+size_t nesp_jbs_take(nesp_jbs_t *jbs, uint8_t *dst, size_t max);
+void nesp_jbs_flush(nesp_jbs_t *jbs);
 
 /* NSF: a game's music as the game has it, its own sound driver, run on a
  * 6502 of the nesp32's (nsf.c). The NSF is called as a console's player
@@ -1293,6 +1307,54 @@ bool nesp_nsf_track_end(nesp_nsf_t *nsf, uint8_t song, uint32_t length, uint32_t
 bool nesp_nsf_to_jbs(nesp_nsf_t *nsf, nesp_vgm_t *work, uint8_t song, uint32_t length,
                      uint32_t fade, const char *title, uint8_t *out, size_t max,
                      size_t *out_len);
+
+/* A track of an NSF made as it plays: the same .jbs file nesp_nsf_to_jbs
+ * makes, read as a file is (the hal's track_read), its bytes made a frame
+ * at a time into a ring as they are wanted.
+ *
+ * begin runs the track once to its end, encoding it and keeping nothing,
+ * which gives its header: how many frames and bytes it is. Then it begins
+ * again for its bytes. make makes another frame of them, if the ring has
+ * room for it; ready says how many of the bytes from an offset are made,
+ * and read copies them, as a file's. A read further back than the ring
+ * holds (the track played again from its start) begins the making again
+ * from there. The file must stay where it is while the track is made.
+ *
+ * begin false: the track cannot be played (`nsf.why`), or its header does
+ * not fit. make false: nothing was made, because the ring is full, or the
+ * track is all made, or it failed (`failed`): a song that played its
+ * first pass plays its second the same, so that is not to be looked for. */
+#define NESP_NSF_RING 2048          /* bytes of the stream kept */
+#define NESP_NSF_FRAME_ROOM 512     /* the most a frame's records may take, and their waits */
+typedef struct {
+    nesp_nsf_t nsf;
+    nesp_vgm_t work;
+    nesp_jbs_t jbs;
+    nesp_apu_level_t level;
+    uint8_t held[3];
+    const uint8_t *file;
+    size_t file_len;
+    uint8_t song;
+    uint32_t length, fade, end;     /* in frames */
+    char title[256];
+    uint32_t index;                 /* the next frame to make */
+    uint8_t out[24 + 1 + 255 + NESP_NSF_FRAME_ROOM];   /* the encoder's */
+    uint8_t head[24 + 1 + 255];     /* the file's header and title */
+    uint16_t head_len;
+    uint32_t stream_len;
+    uint8_t ring[NESP_NSF_RING];
+    uint32_t made;                  /* of the stream, so far */
+    uint32_t wanted;                /* where in the stream the last read began */
+    bool done;
+    bool failed;
+} nesp_nsf_maker_t;
+
+bool nesp_nsf_maker_begin(nesp_nsf_maker_t *maker, const uint8_t *file, size_t len,
+                          uint8_t song, uint32_t length, uint32_t fade, const char *title);
+bool nesp_nsf_maker_make(nesp_nsf_maker_t *maker);
+uint32_t nesp_nsf_maker_size(const nesp_nsf_maker_t *maker);
+size_t nesp_nsf_maker_ready(nesp_nsf_maker_t *maker, uint32_t offset, size_t len);
+size_t nesp_nsf_maker_read(nesp_nsf_maker_t *maker, uint32_t offset, uint8_t *out, size_t len);
 
 #ifdef __cplusplus
 }

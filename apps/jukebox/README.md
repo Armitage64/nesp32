@@ -268,8 +268,10 @@ the rest. Starting the nesp32 again frees it; so does Reset.
 
 - **Music from Zophar's Domain.** A search on the console, and the
   nesp32 fetching a game's NSF and playing it, with nothing kept in
-  flash. Planned, not begun: [`PLAN.md`](PLAN.md), "Planned: music from
-  Zophar's Domain (NSF)".
+  flash. Begun: the NSF's player, its tracks' lengths and fades, and a
+  track made as it plays are in nesp32's firmware and tested on a
+  computer, but nothing on a nesp32 uses them yet, and there is no search.
+  [`PLAN.md`](PLAN.md), "Planned: music from Zophar's Domain (NSF)".
 - **The rest of the controller during a sound.** Only A is looked at,
   which pauses; Start, Left, Right and B work once it has. They are behind
   the controller's shift register, which is clocked only with the line to
