@@ -91,6 +91,8 @@ typedef struct {
     uint32_t make_frames;
     bool make_held;
     uint32_t made_frames;
+    /* Zophar's, as the jukebox will have it; begun by host_zophar_init. */
+    nesp_zophar_t zophar;
     bool answering;                 /* in a feed: a file read now would hold up the reply */
     char shown[2][HOST_SHOWN_MAX];  /* the application's lines of the screen */
     char watched[256];              /* the last line for the log (the hal's watch) */
@@ -880,6 +882,7 @@ void host_free(host_t *host)
         free(host->tracks[index].data);
         free(host->tracks[index].maker);
     }
+    nesp_zophar_free(&host->zophar);
     for (uint16_t index = 0; index < host->file_count; index++) {
         free(host->files[index].data);
     }
@@ -1861,3 +1864,172 @@ size_t host_nsf_tracks(int nsfe, const uint8_t *data, size_t len, nesp_nsf_track
 }
 
 size_t host_nsf_track_size(void) { return sizeof(nesp_nsf_track_t); }
+
+/* --- deflate and zips (zip.c) ------------------------------------------------- */
+
+/* Deflated data unpacked into out. Returns how much; SIZE_MAX if it could
+ * not be. */
+size_t host_inflate(const uint8_t *in, size_t len, uint8_t *out, size_t max)
+{
+    size_t made = 0;
+    return nesp_inflate(in, len, out, max, &made) ? made : SIZE_MAX;
+}
+
+/* How many entries a zip has (that it says it has and could be read). */
+size_t host_zip_count(const uint8_t *zip, size_t len)
+{
+    return nesp_zip_entries(zip, len, NULL, 0);
+}
+
+/* An entry of a zip: its name, method and lengths, and whether its data
+ * was found. False past the last. */
+bool host_zip_entry(const uint8_t *zip, size_t len, size_t index, char *name, size_t name_max,
+                    uint16_t *method, uint32_t *packed, uint32_t *size, bool *found)
+{
+    nesp_zip_entry_t entries[64];
+    size_t count = nesp_zip_entries(zip, len, entries, 64);
+    if (index >= count || index >= 64) {
+        return false;
+    }
+    const nesp_zip_entry_t *entry = &entries[index];
+    size_t copy = entry->name_len < name_max - 1 ? entry->name_len : name_max - 1;
+    memcpy(name, entry->name, copy);
+    name[copy] = 0;
+    *method = entry->method;
+    *packed = entry->packed_len;
+    *size = entry->len;
+    *found = entry->data != NULL;
+    return true;
+}
+
+bool host_zip_unpack(const uint8_t *zip, size_t len, size_t index, uint8_t *out, size_t max)
+{
+    nesp_zip_entry_t entries[64];
+    size_t count = nesp_zip_entries(zip, len, entries, 64);
+    return index < count && index < 64 && nesp_zip_unpack(&entries[index], out, max);
+}
+
+/* --- Zophar's (zophar.c) ------------------------------------------------------ */
+
+typedef struct {
+    char *out;
+    size_t max;
+    size_t len;
+} found_t;
+
+static void found_put(found_t *found, const char *text)
+{
+    size_t len = strlen(text);
+    if (found->len + len < found->max) {
+        memcpy(found->out + found->len, text, len);
+        found->len += len;
+        found->out[found->len] = 0;
+    }
+}
+
+static void found_game(void *ctx, const nesp_zophar_game_t *game)
+{
+    char line[512];
+    snprintf(line, sizeof(line), "G\t%s\t%s\t%s\t%s\n", game->slug, game->title, game->year,
+             game->maker);
+    found_put(ctx, line);
+}
+
+static void found_track(void *ctx, const char *name)
+{
+    char line[128];
+    snprintf(line, sizeof(line), "T\t%s\n", name);
+    found_put(ctx, line);
+}
+
+/* What a page of Zophar's is read as, fed `chunk` bytes at a time: a line
+ * each, "G" and a game's slug, title, year and maker, "T" and a track's
+ * name, and last "Z" and the link to its zip if it has one; tabs between. */
+size_t host_zophar_page(const uint8_t *html, size_t len, size_t chunk, char *out, size_t max)
+{
+    nesp_zophar_page_t *page = malloc(sizeof(*page));
+    found_t found = {out, max, 0};
+    if (page == NULL || max == 0 || chunk == 0) {
+        free(page);
+        return 0;
+    }
+    out[0] = 0;
+    nesp_zophar_page_init(page, &found, found_game, found_track);
+    for (size_t at = 0; at < len; at += chunk) {
+        nesp_zophar_page_feed(page, html + at, len - at < chunk ? len - at : chunk);
+    }
+    if (page->zip[0] != 0) {
+        char line[NESP_ZOPHAR_URL + 4];
+        snprintf(line, sizeof(line), "Z\t%s\n", page->zip);
+        found_put(&found, line);
+    }
+    free(page);
+    return found.len;
+}
+
+size_t host_zophar_search_url(const char *words, size_t len, char *out, size_t max)
+{
+    return nesp_zophar_search_url(words, len, out, max);
+}
+
+size_t host_zophar_page_url(const char *slug, char *out, size_t max)
+{
+    return nesp_zophar_page_url(slug, out, max);
+}
+
+bool host_zophar_init(host_t *host)
+{
+    return nesp_zophar_init(&host->zophar, &host->hal);
+}
+
+bool host_zophar_search(host_t *host, const char *words, size_t len)
+{
+    return nesp_zophar_search(&host->zophar, words, len);
+}
+
+bool host_zophar_open(host_t *host, uint16_t index)
+{
+    return nesp_zophar_open(&host->zophar, index);
+}
+
+void host_zophar_tick(host_t *host)
+{
+    nesp_zophar_tick(&host->zophar);
+}
+
+uint8_t host_zophar_state(host_t *host, char *why)
+{
+    return nesp_zophar_state(&host->zophar, why);
+}
+
+uint16_t host_zophar_games(host_t *host)
+{
+    return nesp_zophar_games(&host->zophar);
+}
+
+bool host_zophar_game(host_t *host, uint16_t index, nesp_zophar_game_t *game)
+{
+    return nesp_zophar_game(&host->zophar, index, game);
+}
+
+size_t host_zophar_game_size(void) { return sizeof(nesp_zophar_game_t); }
+
+/* An opened game's NSF into nsf (its length returned, 0 if there is none
+ * to take), and its tracks into tracks. What was taken is released. */
+size_t host_zophar_take(host_t *host, uint8_t *nsf, size_t nsf_max, nesp_nsf_track_t *tracks,
+                        size_t tracks_max, uint16_t *track_count)
+{
+    uint8_t *data;
+    size_t len;
+    nesp_nsf_track_t *list;
+    uint16_t count;
+    if (!nesp_zophar_take(&host->zophar, &data, &len, &list, &count)) {
+        return 0;
+    }
+    memcpy(nsf, data, len < nsf_max ? len : nsf_max);
+    memcpy(tracks, list, (count < tracks_max ? count : tracks_max) * sizeof(*list));
+    *track_count = count;
+    host->hal.release(host->hal.ctx, data);
+    host->hal.release(host->hal.ctx, list);
+    return len;
+}

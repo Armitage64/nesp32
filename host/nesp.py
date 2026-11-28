@@ -173,6 +173,48 @@ def library():
                                       ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p,
                                       ctypes.c_size_t, ctypes.c_uint32, ctypes.c_char_p,
                                       ctypes.c_size_t, ctypes.POINTER(ctypes.c_uint8)]
+        lib.host_inflate.restype = ctypes.c_size_t
+        lib.host_inflate.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
+                                     ctypes.c_size_t]
+        lib.host_zip_count.restype = ctypes.c_size_t
+        lib.host_zip_count.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_zip_entry.restype = ctypes.c_bool
+        lib.host_zip_entry.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_size_t,
+                                       ctypes.c_char_p, ctypes.c_size_t,
+                                       ctypes.POINTER(ctypes.c_uint16),
+                                       ctypes.POINTER(ctypes.c_uint32),
+                                       ctypes.POINTER(ctypes.c_uint32),
+                                       ctypes.POINTER(ctypes.c_bool)]
+        lib.host_zip_unpack.restype = ctypes.c_bool
+        lib.host_zip_unpack.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_size_t,
+                                        ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_zophar_page.restype = ctypes.c_size_t
+        lib.host_zophar_page.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_size_t,
+                                         ctypes.c_char_p, ctypes.c_size_t]
+        for name in ("host_zophar_search_url",):
+            getattr(lib, name).restype = ctypes.c_size_t
+            getattr(lib, name).argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
+                                           ctypes.c_size_t]
+        lib.host_zophar_page_url.restype = ctypes.c_size_t
+        lib.host_zophar_page_url.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_zophar_init.restype = ctypes.c_bool
+        lib.host_zophar_init.argtypes = [ctypes.c_void_p]
+        lib.host_zophar_search.restype = ctypes.c_bool
+        lib.host_zophar_search.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_zophar_open.restype = ctypes.c_bool
+        lib.host_zophar_open.argtypes = [ctypes.c_void_p, ctypes.c_uint16]
+        lib.host_zophar_tick.argtypes = [ctypes.c_void_p]
+        lib.host_zophar_state.restype = ctypes.c_uint8
+        lib.host_zophar_state.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        lib.host_zophar_games.restype = ctypes.c_uint16
+        lib.host_zophar_games.argtypes = [ctypes.c_void_p]
+        lib.host_zophar_game.restype = ctypes.c_bool
+        lib.host_zophar_game.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_void_p]
+        lib.host_zophar_game_size.restype = ctypes.c_size_t
+        lib.host_zophar_take.restype = ctypes.c_size_t
+        lib.host_zophar_take.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t,
+                                         ctypes.c_void_p, ctypes.c_size_t,
+                                         ctypes.POINTER(ctypes.c_uint16)]
         lib.host_make_frames.restype = ctypes.c_uint32
         lib.host_make_frames.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_bool]
         lib.host_wiki_url.restype = ctypes.c_size_t
@@ -739,6 +781,52 @@ class Stick:
         service looks (0: as many as there is room for), or, held, none.
         Returns how many frames have been made so far."""
         return self._lib.host_make_frames(self._host, frames, held)
+
+    # --- Zophar's (zophar.c), as the jukebox will have it ------------------------------
+
+    def zophar_init(self):
+        assert self._lib.host_zophar_game_size() == ctypes.sizeof(_ZopharGame)
+        return self._lib.host_zophar_init(self._host)
+
+    def zophar_search(self, words):
+        words = words.encode("utf-8") if isinstance(words, str) else bytes(words)
+        return self._lib.host_zophar_search(self._host, words, len(words))
+
+    def zophar_open(self, index):
+        return self._lib.host_zophar_open(self._host, index)
+
+    def zophar_tick(self):
+        self._lib.host_zophar_tick(self._host)
+
+    def zophar_state(self):
+        """(one of ZOPHAR_STATES, and its words for the screen)."""
+        why = ctypes.create_string_buffer(32)
+        state = self._lib.host_zophar_state(self._host, why)
+        return ZOPHAR_STATES[state], why.value.decode("latin-1")
+
+    def zophar_games(self):
+        """The results: [(slug, title, year, maker)]."""
+        games = []
+        for index in range(self._lib.host_zophar_games(self._host)):
+            game = _ZopharGame()
+            if self._lib.host_zophar_game(self._host, index, ctypes.byref(game)):
+                games.append(tuple(value.decode("latin-1")
+                                   for value in (game.slug, game.title, game.year, game.maker)))
+        return games
+
+    def zophar_take(self):
+        """An opened game: (its NSF, [(song, title, length_ms, fade_ms)]), or
+        None if there is none to take."""
+        nsf_data = ctypes.create_string_buffer(1 << 20)
+        tracks = (_NsfTrack * 256)()
+        count = ctypes.c_uint16()
+        made = self._lib.host_zophar_take(self._host, nsf_data, 1 << 20, tracks, 256,
+                                          ctypes.byref(count))
+        if not made:
+            return None
+        return nsf_data.raw[:made], [
+            (track.song, track.title, None if track.length_ms < 0 else track.length_ms,
+             None if track.fade_ms < 0 else track.fade_ms) for track in tracks[:count.value]]
 
     def cut_track(self, index, length):
         """A track's file has gone bad: it reads as only this long."""
@@ -1395,6 +1483,81 @@ def nsf_made(data, song, length, fade, title, chunk=48, again=0, room=1 << 20):
     made = library().host_nsf_made(bytes(data), len(data), song, length, fade, title, chunk,
                                    again, out, room, ctypes.byref(why))
     return (out.raw[:made], "ok") if made else (None, NSF_WHY[why.value])
+
+
+def inflate(data, room=1 << 20):
+    """What the firmware's inflater makes of raw deflate, or None."""
+    out = ctypes.create_string_buffer(room)
+    made = library().host_inflate(bytes(data), len(data), out, room)
+    return None if made == ctypes.c_size_t(-1).value else out.raw[:made]
+
+
+def zip_entries(zip_data):
+    """The firmware's reading of a zip: [(name, method, packed, size,
+    found)], one for each entry it says it has (64 at most)."""
+    zip_data = bytes(zip_data)
+    lib = library()
+    entries = []
+    for index in range(min(64, lib.host_zip_count(zip_data, len(zip_data)))):
+        name = ctypes.create_string_buffer(256)
+        method, packed, size, found = (ctypes.c_uint16(), ctypes.c_uint32(), ctypes.c_uint32(),
+                                       ctypes.c_bool())
+        lib.host_zip_entry(zip_data, len(zip_data), index, name, 256, ctypes.byref(method),
+                           ctypes.byref(packed), ctypes.byref(size), ctypes.byref(found))
+        entries.append((name.value, method.value, packed.value, size.value, found.value))
+    return entries
+
+
+def zip_unpack(zip_data, index, room=1 << 20):
+    """An entry's bytes as the firmware unpacks them, or None."""
+    zip_data = bytes(zip_data)
+    out = ctypes.create_string_buffer(room)
+    entries = zip_entries(zip_data)
+    if index >= len(entries) or not library().host_zip_unpack(zip_data, len(zip_data), index,
+                                                               out, room):
+        return None
+    return out.raw[:entries[index][3]]
+
+
+def zophar_page(html, chunk=4096):
+    """What the firmware reads in a page of Zophar's, fed `chunk` bytes at a
+    time: {"games": [(slug, title, year, maker)], "tracks": [name],
+    "zip": the link to its zip or None}."""
+    html = html.encode("utf-8") if isinstance(html, str) else bytes(html)
+    room = 1 << 20
+    out = ctypes.create_string_buffer(room)
+    length = library().host_zophar_page(html, len(html), chunk, out, room)
+    found = {"games": [], "tracks": [], "zip": None}
+    for line in out.raw[:length].decode("latin-1").split("\n"):
+        fields = line.split("\t")
+        if fields[0] == "G":
+            found["games"].append(tuple(fields[1:5]))
+        elif fields[0] == "T":
+            found["tracks"].append(fields[1])
+        elif fields[0] == "Z":
+            found["zip"] = fields[1]
+    return found
+
+
+def zophar_search_url(words):
+    words = words.encode("utf-8") if isinstance(words, str) else bytes(words)
+    out = ctypes.create_string_buffer(512)
+    made = library().host_zophar_search_url(words, len(words), out, 512)
+    return out.raw[:made].decode() if made else None
+
+
+def zophar_page_url(slug):
+    out = ctypes.create_string_buffer(512)
+    made = library().host_zophar_page_url(slug.encode(), out, 512)
+    return out.raw[:made].decode() if made else None
+
+
+ZOPHAR_STATES = ("idle", "searching", "found", "opening", "opened", "failed")
+
+
+class _ZopharGame(ctypes.Structure):
+    _fields_ = [("slug", ctypes.c_char * 96), ("title", ctypes.c_char * 64),
+                ("year", ctypes.c_char * 8), ("maker", ctypes.c_char * 32)]
 
 
 def nsf_track_end(data, song, length, fade):

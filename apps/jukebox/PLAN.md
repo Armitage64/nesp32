@@ -806,12 +806,15 @@ of the zips looked at had one.
   A maker is 20.7 KB (12.9 of them the NSF's 6502 and its RAM), so there
   is one, for the track playing.
 - **Zophar's** (`zophar.c`, new): the search, the game's page and the
-  zip, one fetch at a time through `hal->fetch`, each read as it arrives
-  as WIKI reads Wikipedia's reply. The zip is held whole in PSRAM and
-  read through miniz, which `store.c` already uses for `.vgz`: its
-  entries have their sizes in their own headers, and are stored or
-  deflated. The User-Agent names nesp32 and its address, as TUNER's
-  does, so that Zophar's can tell what is asking.
+  zip, one fetch at a time through `hal->fetch`, the pages read as they
+  arrive, as WIKI reads Wikipedia's reply. A game's page read, the link's
+  task fetches its zip, as WEATHER's fetches its second. The zip is held
+  whole, up to a megabyte, and unpacked by `zip.c`, the firmware's own:
+  the entries from its central directory, each stored or deflated, and an
+  inflater of its own rather than the ESP32 ROM's miniz, which the host
+  has no copy of, so that the tests run what a nesp32 does. The
+  User-Agent names nesp32 and its address, as TUNER's does, so that
+  Zophar's can tell what is asking.
 - **The playlist** (`store.c` and the hal): today it is the files,
   listed at start. The hal gains a second playlist, the game's tracks,
   which JUKE plays while a game is open, and goes back to the files when
@@ -980,6 +983,33 @@ search cannot do:
    pieces of made-up HTML in the tests (not Zophar's own pages, which are
    theirs), and `tools/zophar_probe.py`, run by hand, which asks the real
    site and says whether what the parser looks for is still there.
+
+   **Done on a computer, 2026-11-28.** `zip.c` (`nesp_inflate`,
+   `nesp_zip_entries`, `nesp_zip_unpack`) and `zophar.c`: the pages'
+   reader (`nesp_zophar_page_*`), the addresses, and the client
+   (`nesp_zophar_search`, `_open`, `_tick`, `_state`, `_take`), which hands
+   an opened game's NSF and tracks to whoever takes them. Tested:
+   - nesp32's `tests/test_zip.py`: the inflater against Python's zlib, at
+     every level and strategy, over 60 sets of data made at random, and
+     never past its ends on 200 damaged ones; zips from Python's
+     zipfile, stored and deflated, with comments, and 150 damaged.
+   - `tests/test_zophar.py`: pages made in Zophar's shape, read the same
+     in pieces of one byte or 64 KB; entities, UTF-8, comments, scripts,
+     cells written otherwise, what is too long; the client with the test
+     as the Internet: a playlist's tracks, the page's names for a zip
+     with none, an NSFe's own, a VRC6 or FDS NSF refused by name, a zip
+     damaged or too big or with no NSF, a 404 and a 503, no Wi-Fi, a
+     reply to a search no longer wanted.
+   - `tools/zophar_probe.py`, by hand, against the site: "dr mario" (one
+     game, its 11 tracks with their lengths), "castlevania" (five games:
+     three opened, the Japanese Castlevania III refused as VRC6 and the
+     Famicom Disk System's Castlevania II as FDS), "super mario bros 3"
+     (no playlist: its 60 songs named by its page).
+
+   Found on the way: a game's page lists every song, the sound effects
+   too, after the music, in rows without the class "trackrow"; so its
+   rows are the NSF's songs in order (34 for Dr. Mario's 34, 60 for
+   Super Mario Bros. 3's 60).
 5. **SEARCH, OPEN and BACK**, in `proto/nesp.toml`, `docs/PROTOCOL.md`
    and this app's `docs/PROTOCOL.md`, tested over the line.
 6. **The console's search and menus**, tested on py65 against the
@@ -990,13 +1020,17 @@ search cannot do:
 
 ### Not settled yet
 
-- Zophar's terms of use, which were not read; and whether it minds being
-  asked by a few hundred consoles. Nothing is fetched but what a person
-  asks for, one fetch at a time.
-- Whether a game page's tracks are always the NSF's songs in order, which
-  held for three games.
-- The unofficial opcodes: run as nothing here. A driver that uses them
-  plays wrong; the common ones cost a few hundred bytes.
+- Whether Zophar's minds being asked by a few hundred consoles. Its
+  "Legal Stuff" page (read 2026-11-28) says nothing of automated asking;
+  it names its operator, SIA "khinsider", and a contact form, which is
+  where to ask. Nothing is fetched but what a person asks for, one fetch
+  at a time, and the User-Agent says what is asking.
+- Whether a game page's rows are always the NSF's songs in order: they
+  were for Dr. Mario and Super Mario Bros. 3, sound effects included.
+- The undocumented opcodes other than the NOPs: a song that runs one
+  cannot be played. The common ones (LAX, SAX, DCP, ISC and the rest)
+  would cost a few hundred bytes if a game's driver turns out to need
+  them.
 - A PAL console: the jukebox plays NTSC rips at 5/6 there
   ([`docs/PAL.md`](../../docs/PAL.md)). An NSF could do better, PLAY at
   50 a second with INIT told PAL, where its driver knows PAL; that is
