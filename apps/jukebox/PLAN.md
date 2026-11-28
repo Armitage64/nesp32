@@ -737,7 +737,7 @@ ESP32 is not measured.
 
 ### How it goes, from the console
 
-1. The menu's first row is `SEARCH ZOPHAR'S DOMAIN`. A there opens the
+1. The menu's first row is `SEARCH`. A there opens the
    search screen: NESpedia's keyboard, and a Bluetooth keyboard through
    KBD, which the jukebox already asks for at hello.
 2. Start sends the words. The nesp32 fetches
@@ -847,6 +847,29 @@ perhaps 10 to 15 KB. The StickC Plus2's firmware is 1.24 MB of its
   the 8 KB of CHR, the jukebox becomes a 32 KB program on nesp32's
   cartridge, which `nes/cart/gen_cart.py` allows (`banks=2`); that moves
   the programs after it.
+
+### What it does not replace
+
+Nothing in place now becomes unused. Each of these still has work the
+search cannot do:
+
+- **The tracks in flash, and converting a rip there at start** (`store.c`,
+  the VGM reader in `vgm.c`, `Converting 3/12` on the nesp32's screen).
+  They play with no Wi-Fi, and play what Zophar's does not have: vgmrips's
+  rips, with their loop points, and anyone's own. The converter's second
+  half is shared with the NSF, so only its VGM reader is the rips' alone.
+- **Sampled sound** (`.pcm`, RAW, `mp32pcm.py`, `wav2pcm.py`,
+  `pcm_preview.py`). An NSF is the sound chip's music only.
+- **`tools/deploy.py`, `tools/pack_tracks.py` and nesp32's
+  `tools/put_files.py`**: the only way a StickC Plus2 gets files, rips
+  and sound alike.
+- **The setup ROM's USB drive** (`usb.c`): a StickS3's way to the same
+  files, and to Family BASIC's (TAPE, in `/files/basic`).
+- **The standalone ROM and its built-in song** (`embed_song.py`,
+  `demo_song.py`): for an emulator, which has no nesp32.
+- **The Python converter** (`vgm.py`, `vgm2jbs.py`, `jbs.py`,
+  `apu_model.py`): what `vgm.c` is tested against, and what the tools
+  above use.
 
 ### Phases
 
