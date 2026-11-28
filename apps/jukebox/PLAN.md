@@ -667,6 +667,233 @@ serial hardware.
    with LZ-compressed `.jbs`. For DPCM: a cartridge with RAM or writable
    flash in `$C000-$FFFF` to load sample blocks (VGM data block type `0xC2`),
    then re-verify receive timing, because DMC DMA takes cycles from the CPU.
+8. **Music from Zophar's Domain, as NSF.** Planned, not begun. See the
+   next section.
+
+## Planned: music from Zophar's Domain (NSF)
+
+Today a track reaches the nesp32 as a file: copied to a StickS3 lent as a
+drive through the setup ROM, or written from a computer with
+`tools/put_files.py`, which a StickC Plus2 needs and which needs ESP-IDF.
+This plan has the console search for a game's music on
+[Zophar's Domain](https://www.zophar.net/music/nintendo-nes-nsf), and the
+nesp32 fetch it and play it, with nothing kept in flash.
+
+### What was looked at, and why NSF from Zophar's
+
+Looked at on 2026-11-28, from a computer, with the User-Agent
+`esp-http-client` that nesp32's fetch sends:
+
+- **vgmrips.net** has the rips the jukebox plays now, but its search stops
+  at 20 results with no next page, across every system (`konami`: 20
+  packs, 3 of them NES), and its whole NES list is 28 pages of about
+  60 KB. A pack is 156 KB for Dr. Mario. It turns away browser-like
+  clients with a challenge page.
+- **Zophar's Domain** has each game as an NSF, the game's own sound
+  driver, in a zip with an `.m3u`. Its search can be kept to NES
+  (`search_consoleid=1`) and has no cap: `the` gives 192 games in
+  103 KB, `mega man` 11 in 15 KB. Dr. Mario's zip is 10 KB.
+- **nsf.joshw.info** has the same sets in `.7z`, which wants an LZMA
+  decoder, in a directory listing with no search. Zophar's zips look to
+  be these sets: the same file names and the same `.m3u` lines.
+- **Emu-Land** has the TOSEC NSFs, music only, by letter, with no search
+  and no names or lengths of tracks. It would do as a second source.
+- **MrNorbert1994's archive** is gone (its host says the page is
+  inactive), and **Halley's Comet Software** is not an archive.
+
+An NSF cannot be played by the console itself: it is code and data for
+`$8000-$FFFF`, where the jukebox's own ROM is, and the console has 2 KB of
+RAM. So the nesp32 runs it: a 6502 calls the driver's INIT once and its
+PLAY every frame, and its writes to `$4000-$4017` are what a VGM rip
+would have held. From there it is the converter's second half (`vgm.c`)
+and the stream the console already plays.
+
+A 6502 of the 151 official opcodes with an NSF's memory around it (2 KB
+of RAM, 8 KB at `$6000`, bank switching at `$5FF8-$5FFF`), written to
+measure this, is 5194 bytes of code built for the ESP32 at `-O2` with the
+firmware's compiler (esp-14.2.0), and 5158 for the ESP32-S3; `vgm.c` is
+5769. On a computer it played Dr. Mario's NSF, from Zophar's zip, three
+songs for a minute each: every channel written, no PLAY over its frame,
+1250 to 1475 cycles of 6502 a frame on average and 3443 at worst. Its
+writes have not been checked against a reference, and its time on an
+ESP32 is not measured.
+
+### Decided
+
+- **In the jukebox**, not a program of its own: one ROM, whose menu keeps
+  the tracks in flash and gains a row that opens the search.
+- **Nothing is kept.** The game being played is in memory, and goes when
+  another is opened or the nesp32 is switched off. The files are the
+  user's own music, and 3968 KB is not much to share.
+- **A track plays for its length, then fades.** The length and fade are
+  the `.m3u`'s; where it gives no fade, a few seconds. Where there is no
+  `.m3u`, the track ends at silence, or at a limit with the same fade.
+- **An NSF with an expansion chip is refused**: VRC6, VRC7, FDS, MMC5,
+  N163 or Sunsoft 5B (the header's byte `$7B`). The screen says which,
+  `NEEDS VRC6`, and stays on the results. There is often another version
+  that plays: Zophar's has Castlevania III's American NSF (chips `$00`)
+  beside the Japanese (`$01`, VRC6).
+- **Searching is Zophar's own**, asked each time. No index is kept.
+
+### How it goes, from the console
+
+1. The menu's first row is `SEARCH ZOPHAR'S DOMAIN`. A there opens the
+   search screen: NESpedia's keyboard, and a Bluetooth keyboard through
+   KBD, which the jukebox already asks for at hello.
+2. Start sends the words. The nesp32 fetches
+   `https://www.zophar.net/music/search?search=<words>&search_consoleid=1`
+   and reads each row as it arrives: the link to the game's page, its
+   name, the year and the company. The console shows `SEARCHING`.
+3. The results are the menu: a game a row, its name, and the year and
+   company on the line below. As many as LIST can count, 255.
+4. A on a game opens it, `LOADING`: the nesp32 fetches the game's page
+   (about 30 to 40 KB), takes from it the link to the zip whose name says
+   `(EMU)` on `fi.zophar.net` and the page's list of track names, then
+   fetches the zip (10 to 34 KB for the games looked at) and reads the
+   NSF and `.m3u` from it.
+5. The game's tracks are the menu, and play as the menu's tracks do now:
+   Left and Right, pause, the nesp32's buttons, one after another. B goes
+   back to the results, and B again to the search.
+
+The tracks are the `.m3u`'s, in its order: it lists the music and leaves
+out the sound effects (Dr. Mario's NSF has 34 songs, its `.m3u` 11). Some
+zips have none (Super Mario Bros. 3's, and the second of Zophar's two
+Mega Man 2s); then the tracks are all the NSF's songs, named from the
+game's page, whose list had as many rows as the NSF has songs in all
+three games looked at. The lengths on that page are those of Zophar's MP3s
+(Dr. Mario's title theme 3:00 there, 1:55 in the `.m3u`) and are not used.
+
+An NSFe instead of an NSF has its names, lengths and fades in its own
+chunks (`tlbl`, `time`, `fade`, `plst`), and is read the same way. None
+of the zips looked at had one.
+
+### On the nesp32
+
+- **NSF** (`nsf.c`, new): the 6502 and the NSF's memory; INIT with the
+  song and A, X as the format says; PLAY at the header's rate. Each write
+  to `$4000-$4017` goes out with the frame it fell in. Writes to `$4010`
+  to `$4013` and `$4011` are dropped as the converter drops them now, so
+  the DMC is not heard, as it is not in a rip. An INIT or PLAY that runs
+  past its limit (a second, a frame) ends the track, as one the nesp32
+  cannot play.
+- **The converter's second half, shared** (`vgm.c`): today it reads a
+  VGM, puts the writes on a grid of frames and makes each frame's
+  records. The grid and the records become functions of their own that
+  take a frame's writes, which both the VGM reader and the NSF call. The
+  fade is done there: in its last seconds the volume of the pulse and
+  noise channels is scaled down, and the triangle, which has no volume,
+  is cut where the others reach nothing. A note on an envelope has no
+  volume to scale; it is written as a constant volume at the level its
+  envelope has reached. The console's screen follows envelopes for its
+  bars; the converter would need the same.
+- **A track's length**, which a `.jbs` header carries, is the `.m3u`'s.
+  Without one it is the limit, and a track that falls silent sooner ends
+  there, early.
+- **A track that is made as it plays** (`juke.c`): JUKE reads a track
+  through the hal, a file's bytes from an offset. A track of an NSF has
+  no file: its `.jbs` is made a frame at a time into a ring of a few
+  seconds, and JUKE's tick reads from the ring as it reads a file.
+  Making it is the fetch's task's work, on the other core, so that the
+  6502 never lengthens a reply. A track starts as soon as its header and
+  first second are made: there is no wait for a whole game.
+- **Zophar's** (`zophar.c`, new): the search, the game's page and the
+  zip, one fetch at a time through `hal->fetch`, each read as it arrives
+  as WIKI reads Wikipedia's reply. The zip is held whole in PSRAM and
+  read through miniz, which `store.c` already uses for `.vgz`: its
+  entries have their sizes in their own headers, and are stored or
+  deflated. The User-Agent names nesp32 and its address, as TUNER's
+  does, so that Zophar's can tell what is asking.
+- **The playlist** (`store.c` and the hal): today it is the files,
+  listed at start. The hal gains a second playlist, the game's tracks,
+  which JUKE plays while a game is open, and goes back to the files when
+  the console goes back to them.
+
+What the menu shows is one of three lists: the files, the results, a
+game's tracks. LIST and CHOOSE stay as they are, on whichever is shown.
+JUKE gains, as WIKI has:
+
+| `OP` | Name | Request | Reply |
+|---|---|---|---|
+| `$05` | SEARCH | `ID`, then the words: 1 to 30 characters | `STATE`, `ID`, and with an error 28 characters for the screen |
+| `$06` | OPEN | `INDEX` of a result | `STATE`, and with an error 28 characters |
+| `$07` | BACK | | `STATE` |
+
+SEARCH is both "search for this" and "how is it going", as WIKI's is:
+sent again unchanged until it says the results are in. OPEN likewise,
+until the game's tracks are. LIST's `STATE` says which list it is
+counting. JUKE goes to version 3, so a firmware without these is
+`UPDATE NESP32` on the console, as it is now for one without JUKE.
+
+The screen's messages, all 28 characters at most: `NO WI-FI`,
+`NOTHING FOUND`, `THE SITE SAID 503`, `NEEDS VRC6` (and the others),
+`NOT AN NSF`, `NOT ENOUGH MEMORY`.
+
+Memory, by estimate: about 10 KB for the 6502's RAM, in the ESP32's own
+memory for speed; the zip and the NSF in PSRAM (36 KB for Super Mario
+Bros. 3's, 53 KB for Castlevania III's); the results at 128 bytes each,
+32 KB for 255; the ring, 8 KB. Code: the 6502 about 5 KB, the rest
+perhaps 10 to 15 KB. The StickC Plus2's firmware is 1.24 MB of its
+2 MB slot and the StickS3's 1.61 MB.
+
+### On the console
+
+- The search screen is NESpedia's (`apps/wiki/nes/keyboard.inc`), moved to
+  where both ROMs can include it rather than copied.
+- The menu is the jukebox's, with the line under a row free for the year
+  and company, and the foot of the screen saying what B does in each
+  list.
+- `jukebox_link.nes` has about 6.8 KB of its 16 KB bank free (its RXTX
+  ends at `$E566`). If the keyboard and its tiles do not fit in that and
+  the 8 KB of CHR, the jukebox becomes a 32 KB program on nesp32's
+  cartridge, which `nes/cart/gen_cart.py` allows (`banks=2`); that moves
+  the programs after it.
+
+### Phases
+
+1. **The NSF on a computer.** `tools/nsf2jbs.py`, in Python on py65 (a
+   test dependency already), and the C 6502 and NSF beside it, held to
+   the same bytes, as `vgm.c` is held to `vgm2jbs.py`. Tests build small
+   NSFs in code (ca65 is there), as the VGM tests build VGMs: bank
+   switching, a PLAY that runs long, every opcode. By hand, with rips
+   kept in `music/`: the NSF and vgmrips's rip of the same game, frame
+   for frame, for a few games.
+2. **Lengths and fade.** The `.m3u`'s and an NSFe's; silence and the
+   limit for a track that has neither. Listened to in Mesen 2 from the
+   standalone ROM (`make SONG=` takes a `.jbs`).
+3. **A track made as it plays**, in JUKE and the hal, from an NSF given
+   from a test: tested over the cycle-exact line as the jukebox's link
+   tests are, with the ring run dry on purpose.
+4. **Zophar's.** The search, the page and the zip, each read from
+   pieces of made-up HTML in the tests (not Zophar's own pages, which are
+   theirs), and `tools/zophar_probe.py`, run by hand, which asks the real
+   site and says whether what the parser looks for is still there.
+5. **SEARCH, OPEN and BACK**, in `proto/nesp.toml`, `docs/PROTOCOL.md`
+   and this app's `docs/PROTOCOL.md`, tested over the line.
+6. **The console's search and menus**, tested on py65 against the
+   service, as NESpedia's are.
+7. **On hardware**: a StickS3 and a StickC Plus2, a real NES and the
+   MiSTer with SNAC, each told apart in the README. The time the 6502
+   takes on each board, and how long from A on a game to its first note.
+
+### Not settled yet
+
+- Zophar's terms of use, which were not read; and whether it minds being
+  asked by a few hundred consoles. Nothing is fetched but what a person
+  asks for, one fetch at a time.
+- Whether a game page's tracks are always the NSF's songs in order, which
+  held for three games.
+- The unofficial opcodes: run as nothing here. A driver that uses them
+  plays wrong; the common ones cost a few hundred bytes.
+- A PAL console: the jukebox plays NTSC rips at 5/6 there
+  ([`docs/PAL.md`](../../docs/PAL.md)). An NSF could do better, PLAY at
+  50 a second with INIT told PAL, where its driver knows PAL; that is
+  left for later.
+- What is lost against a rip: loop points (a track ends at its length),
+  and in the games looked at nothing else, but a driver that needs IRQs
+  or plays speech through `$4011` in INIT will not play.
+- If Zophar's changes its pages, the search stops working until the
+  firmware is updated. Emu-Land's NSFs, which have no names, would be the
+  fallback.
 
 ## Future enhancement: clocked link (controller emulation)
 
