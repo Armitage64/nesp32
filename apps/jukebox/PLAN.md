@@ -881,8 +881,7 @@ search cannot do:
    kept in `music/`: the NSF and vgmrips's rip of the same game, frame
    for frame, for a few games.
 
-   **Done on a computer, 2026-11-28**, but for the comparison with
-   vgmrips's rips. `tools/nsf.py` runs an NSF on py65, `tools/nsf2jbs.py`
+   **Done on a computer, 2026-11-28.** `tools/nsf.py` runs an NSF on py65, `tools/nsf2jbs.py`
    makes a song of it a `.jbs`, and nesp32's `nsf.c` does the same with a
    6502 of its own. `vgm.c` lends it its second half as
    `nesp_jbs_begin`, `nesp_jbs_frame` and `nesp_jbs_end`, and
@@ -895,6 +894,25 @@ search cannot do:
    py65 makes 20 seconds of a song in about 1.5 s. Built for the ESP32,
    `nsf.c` is 6386 bytes of code and `vgm.c` 6210 (5769 before); neither
    is linked into the firmware until something calls it.
+
+   Against a rip: Super Mario Bros.'s NSF, song 1, and vgmrips's
+   `01 Running About.vgz` of it, both through what the stream carries
+   (`vgm2jbs`), have the same 7757 writes that change something, in the
+   same order, over the rip's 5320 frames. What differs is which frame a
+   write is in, and what the rip's logger left out:
+   - the rip's first frame is the NSF's second, its first PLAY's, and
+     the rip then falls behind a frame about every 530: its grid is
+     1/60 s, and the game's frames are the console's, 60.0988 a second.
+     The NSF is on the console's frames, which the jukebox plays at;
+   - the driver writes `$4015` and `$4017` again every frame, and some
+     registers twice in a frame with the same value. The rip has none of
+     these repeats. Of `$4015` they change nothing; of `$4017` they
+     start the APU's frame sequencer again, so there the NSF is the
+     nearer of the two to the game.
+
+   The `.m3u` beside that NSF is an older form than Zophar's: a song's
+   length, loop and fade in seconds (`NSF,01,Running About,88,87,7`), where
+   Zophar's have `h:mm:ss` and an empty loop. Phase 2 reads both.
 2. **Lengths and fade.** The `.m3u`'s and an NSFe's; silence and the
    limit for a track that has neither. Listened to in Mesen 2 from the
    standalone ROM (`make SONG=` takes a `.jbs`).
