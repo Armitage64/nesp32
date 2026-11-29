@@ -442,3 +442,15 @@ Still untried:
 - **OUT1 and OUT2.** The send routines write the whole byte to `$4016` and
   shift it, so bits 1 and 2 toggle OUT1 and OUT2 as well. Those reach only
   the expansion port on a stock console.
+
+## Not done
+
+- **The tracking receiver locks on a cycle a byte.** Its first byte is
+  found by a hunt that can leave it late by nearly a bit, and from there
+  it moves a cycle a byte towards the start bit's edge. With a nesp32
+  whose clock is fast, whose bytes are shorter than the console's, that
+  gains only what the cycle is short of the difference: at 7 cycles a bit
+  and 1% fast, 0.24 cycles a byte. The jukebox's sound routines, which are
+  this receiver, lost whole sounds so and now lock on 2 cycles a byte over
+  their lead (the jukebox's `tools/gen_pcm.py`, 2026-11-29). This one
+  (`tools/gen_rates.py`) has not been changed or swept the same way.

@@ -667,8 +667,9 @@ serial hardware.
    with LZ-compressed `.jbs`. For DPCM: a cartridge with RAM or writable
    flash in `$C000-$FFFF` to load sample blocks (VGM data block type `0xC2`),
    then re-verify receive timing, because DMC DMA takes cycles from the CPU.
-8. **Music from Zophar's Domain, as NSF.** Planned, not begun. See the
-   next section.
+8. **Music from Zophar's Domain, as NSF.** Phases 1 to 6 done, phase 7
+   (hardware) under way since 2026-11-29. See the next section, and its
+   "Where it stands" first.
 
 ## Planned: music from Zophar's Domain (NSF)
 
@@ -678,6 +679,49 @@ drive through the setup ROM, or written from a computer with
 This plan has the console search for a game's music on
 [Zophar's Domain](https://www.zophar.net/music/nintendo-nes-nsf), and the
 nesp32 fetch it and play it, with nothing kept in flash.
+
+### Where it stands (2026-11-29), for whoever picks it up
+
+On nesp32's branch `jukebox-nsf` (worktree `agent3`), not pushed, no pull
+request and so no CHANGELOG line yet. Phases 1 to 6 below are done and
+tested on a computer; phase 7 is under way: both boards run the branch's
+firmware, and the search, a game opened and its tracks played have been
+tried on a StickC Plus2 with the MiSTer and SNAC and on a StickS3 with a
+Bluetooth keyboard connected. A game's track begins 2 to 3 s after A.
+
+What the console does: the files' menu begins with `[SEARCH INTERNET]`;
+A there is the search screen (`SEARCH BY GAME`, NESpedia's keyboard,
+Select back); Start has the nesp32 search Zophar's; the results are the
+menu (a name Zophar's has twice is numbered, `Metroid (2)`); A opens a
+game and its tracks are the menu; B goes back a list. The foot says what
+A does on the row the cursor is on.
+
+Still to do, in about this order:
+
+1. **Phase 7's rest**: a real NES (only the MiSTer has been tried), and
+   the figures for the README, each console told apart: from A on a game
+   to its tracks (about 3 s, mostly the two HTTPS fetches), from A on a
+   track to its first note (2 to 3 s), on both boards.
+2. **An OPEN given up with B still opens the game**: the nesp32 takes it
+   when its zip comes, and the console's menu moves to its tracks
+   (`juke.c`'s `follow`; a game is taken in tick because the maker may
+   have to be stopped, so not in a reply as SEARCH's results now are).
+3. **One slow reply after a nesp32 starts** (3.5 to 7.4 ms, most boots):
+   nesp32's `docs/TODO.md`.
+4. **The pull request**: push the branch, open it, add its CHANGELOG line
+   (`docs/RELEASING.md`, "The changelog"). Run `make test` and
+   `make test-apps APPS="jukebox wiki npr"` first: the keyboard is shared
+   with NESpedia, and the sound routines with NESradio.
+5. **Not settled yet** below, the first of which is the user's to settle:
+   whether Zophar's minds the asking.
+
+To try it without hardware: `host/mesen/nesp32.lua` from this worktree in
+Mesen's Script Window, with `apps/jukebox/build/jukebox_link.nes` (its
+bridge is this worktree's code once `make host` has run). A bridge already
+answering on port 7878 from another checkout is used instead, and has no
+SEARCH: stop it, or set `BRIDGE_PORT` in the script. On the boards:
+`firmware/deploy.sh` (ask first), and `firmware/deploy.sh watch` for the
+log, whose report line every 10 s has the slowest reply and the free RAM.
 
 ### What was looked at, and why NSF from Zophar's
 

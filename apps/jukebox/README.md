@@ -307,14 +307,17 @@ the rest. Starting the nesp32 again frees it; so does Reset.
 
 ## Not done
 
-- **Music from Zophar's Domain on hardware.** The search, the results and
-  a game's tracks work on a computer: the ROM on py65 against nesp32's
-  firmware code, with made-up pages as the Internet, and the reading of
-  Zophar's against the site with `tools/zophar_probe.py`. Neither the
-  firmware's part nor the ROM's has run on a nesp32 or a console, and how
-  long a game's track takes to begin on an ESP32 is not measured.
-  [`PLAN.md`](PLAN.md), "Planned: music from Zophar's Domain (NSF)",
-  phase 7.
+- **Music from Zophar's Domain on a real NES.** The search, a game opened
+  and its tracks played were tried on 2026-11-29 on the MiSTer with SNAC
+  (with a StickC Plus2, and a StickS3 with a Bluetooth keyboard): a game's
+  tracks on the menu about 3 s after A, a track's first note 2 to 3 s
+  after A on it. Not yet on a real NES. [`PLAN.md`](PLAN.md), "Planned:
+  music from Zophar's Domain (NSF)", "Where it stands".
+- **A game being opened, given up with B, still opens.** The console stops
+  asking, but the nesp32 carries on, and when the game's zip has come its
+  tracks are the menu. A search given up with Select does not do this:
+  its results are the menu only once the console has been told they are
+  in.
 - **The rest of the controller during a sound.** Only A is looked at,
   which pauses; Start, Left, Right and B work once it has. They are behind
   the controller's shift register, which is clocked only with the line to
