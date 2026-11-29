@@ -1,5 +1,19 @@
 ; The search screen: a field of up to QUERY_MAX characters and a keyboard
-; to fill it from, in nametable 1 under the header.
+; to fill it from. NESpedia's and the jukebox's (apps/wiki, apps/jukebox),
+; laid out by each ROM's generator through keyboard.py, which writes the
+; numbers and tables below take: KEY_ROWS, KEY_COLUMNS, KEY_STEP, COLUMNS,
+; QUERY_MAX, CURSOR_CHAR, ALT, FIELD_ADDR, STATUS_ADDR, key_row_lo and _hi,
+; key_chars, the key_attr_ and space_attr_ tables, PULSE_ADDR, PULSE_STEPS,
+; pulse_colors, default_query and DEFAULT_LENGTH.
+;
+; The ROM that includes this has, besides: pad_new (the buttons that went
+; down), frame_count; draw_buf, draw_addr and draw_len, which its NMI writes
+; to the PPU; query and query_len; `state`, which is STATE_SEARCH while the
+; keyboard takes keys, and STATE_OPENING or more while draw_buf is wanted
+; for other things; status_texts, its status line's words, COLUMNS a status,
+; with STATUS_HOST for the words in status_buf; and kb_search, what Start
+; does with words in the field. Its link has link_keys, link_typed and
+; link_key_queue (NESpedia's serial_link.inc says what they are).
 ;
 ;   D-pad    move over the keys; held, it repeats
 ;   A        type the key; on the shift key, small letters / capitals
@@ -69,34 +83,6 @@ typed_stale: .res 1             ; the next of what was typed is from before this
 untouched:  .res 1              ; the field is still as it began, empty
 
 .segment "RODATA"
-
-; The status line's texts, COLUMNS wide, centered. A status is its offset
-; into them.
-.macro status_text text
-    .res (COLUMNS - .strlen(text)) / 2, ' '
-    .byte text
-    .res COLUMNS - .strlen(text) - (COLUMNS - .strlen(text)) / 2, ' '
-.endmacro
-
-status_texts:
-STATUS_NONE = * - status_texts
-    .res COLUMNS, ' '
-STATUS_SEARCHING = * - status_texts
-    status_text "SEARCHING..."
-STATUS_LOADING = * - status_texts
-    status_text "LOADING..."
-STATUS_NOT_FOUND = * - status_texts
-    status_text "NO ARTICLE FOUND"
-STATUS_NO_WIFI = * - status_texts
-    status_text "THE NESP32 HAS NO WI-FI"
-STATUS_NO_ANSWER = * - status_texts
-    status_text "NO ANSWER FROM THE NESP32"
-STATUS_FAILED = * - status_texts
-    status_text "THE SEARCH FAILED"
-STATUS_LOST = * - status_texts
-    status_text "THE NESP32 LOST THE ARTICLE"
-STATUS_HOST = $FF               ; the text is in status_buf
-.assert * - status_texts < 256, error, "too many status texts"
 
 row_first: .byte 0, KEY_COLUMNS, 2 * KEY_COLUMNS, 3 * KEY_COLUMNS
 
@@ -192,19 +178,13 @@ row_first: .byte 0, KEY_COLUMNS, 2 * KEY_COLUMNS, 3 * KEY_COLUMNS
     jmp kb_draw
 .endproc
 
-; Search for the field's words, if it has any.
+; Search for the field's words, if it has any: the ROM's kb_search.
 .proc search
     lda #0
     sta untouched
     lda query_len
     beq @done
-    jsr link_search
-    lda #0
-    sta silent
-    lda #STATUS_SEARCHING
-    jsr set_status
-    lda #STATE_LOADING
-    sta state
+    jmp kb_search
 @done:
     rts
 .endproc

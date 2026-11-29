@@ -44,7 +44,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "nes", "lib"))
 
+import keyboard  # noqa: E402
 import logo  # noqa: E402
+from keyboard import (ALT, CURSOR_CHAR, FONT, KEY_STEP, KEYS, PULSE, SHIFT_CHAR,  # noqa: E402,F401
+                      SPACE_TEXT, attribute_cell, glyph)
 from stick import COLUMNS, QUERY_MAX  # noqa: E402
 
 SCREEN_COLUMNS = 32
@@ -70,16 +73,7 @@ FIELD_COLUMN, FIELD_ROW = 1, 12     # QUERY_MAX wide
 BOX_COLOR = 1
 BOX_LEFT, BOX_RIGHT = 5, 8 * 32 - 6             # x of its sides
 BOX_TOP, BOX_BOTTOM = 8 * (FIELD_ROW - 1) + 4, 8 * (FIELD_ROW + 1) + 2    # y of its top and bottom
-CURSOR_CHAR = "_"
 KEY_COLUMN, KEY_ROW = 6, 15         # the first key; the rest are KEY_STEP apart
-KEY_STEP = 2
-KEYS = ("1234567890", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM,.'")
-SPACE_ROW = KEY_ROW + KEY_STEP * len(KEYS)
-SPACE_TEXT = "SPACE"
-SPACE_COLUMN = (SCREEN_COLUMNS - len(SPACE_TEXT)) // 2
-# The shift key is on the space bar's row, under the first column of keys:
-# an arrow, at a code of the font's own that no text uses.
-SHIFT_CHAR = "\x7f"
 STATUS_COLUMN, STATUS_ROW = 2, 24   # COLUMNS wide
 HELP = ((26, "A : TYPE   B : DELETE"), (28, "START : SEARCH"))
 HELP_CART = "START : SEARCH   SELECT : MENU"   # on the cartridge, Select is its menu
@@ -94,7 +88,6 @@ TILE_BLANK = 0x00
 TILE_SPRITE0 = 0x01
 TILE_THUMB = 0x02
 PICTURE_TILES = list(range(0x03, 0x20)) + list(range(0x80, 0xA0))
-ALT = 0x80                          # a font tile in the second colour
 
 BACKDROP = 0x0F
 PALETTES = (
@@ -105,71 +98,22 @@ PALETTES = (
 )
 PALETTE_TEXT, PALETTE_CURSOR, PALETTE_RED, PALETTE_LOGO = 0, 1, 2, 3
 # The cursor's key is shown by giving its 2 x 2 tiles PALETTE_CURSOR, whose
-# colour 1 (the keys' colour) the ROM steps through these, white to
-# blues and back. Every key has such a square to itself.
-PULSE = (0x30, 0x31, 0x21, 0x12, 0x21, 0x31)
+# colour 1 (the keys' colour) the ROM steps through keyboard.PULSE, white
+# to blues and back. Every key has such a square to itself.
 PULSE_ADDRESS = 0x3F00 + 4 * PALETTE_CURSOR + 1
 ATTRIBUTES = 0x27C0                 # nametable 1's
+KEYBOARD = keyboard.Keyboard(KEY_COLUMN, KEY_ROW, FIELD_COLUMN, FIELD_ROW, STATUS_COLUMN,
+                             STATUS_ROW, COLUMNS, QUERY_MAX, DEFAULT_QUERY, PALETTE_CURSOR,
+                             0x2400)
+SPACE_ROW, SPACE_COLUMN = KEYBOARD.space_row, KEYBOARD.space_column
+key_column = KEYBOARD.key_column
+field_text = KEYBOARD.field_text
+key_attribute = KEYBOARD.key_attribute
+shift_attribute = KEYBOARD.shift_attribute
+space_attributes = KEYBOARD.space_attributes
 TITLE_COLOR = logo.CYAN             # of the logo's palette
 SPRITE_PALETTE = (BACKDROP, 0x10, 0x30)     # colour 1 is sprite 0's: as the backdrop, unseen
 
-# A 5 x 7 font, one row per byte, bit 4 leftmost.
-FONT = {
-    " ": "00 00 00 00 00 00 00", "!": "04 04 04 04 04 00 04",
-    '"': "0A 0A 0A 00 00 00 00", "#": "0A 0A 1F 0A 1F 0A 0A",
-    "$": "04 0F 14 0E 05 1E 04", "%": "18 19 02 04 08 13 03",
-    "&": "0C 12 14 08 15 12 0D", "'": "04 04 08 00 00 00 00",
-    "(": "02 04 08 08 08 04 02", ")": "08 04 02 02 02 04 08",
-    "*": "00 04 15 0E 15 04 00", "+": "00 04 04 1F 04 04 00",
-    ",": "00 00 00 00 0C 04 08", "-": "00 00 00 1F 00 00 00",
-    ".": "00 00 00 00 00 0C 0C", "/": "00 01 02 04 08 10 00",
-    "0": "0E 11 13 15 19 11 0E", "1": "04 0C 04 04 04 04 0E",
-    "2": "0E 11 01 02 04 08 1F", "3": "1F 02 04 02 01 11 0E",
-    "4": "02 06 0A 12 1F 02 02", "5": "1F 10 1E 01 01 11 0E",
-    "6": "06 08 10 1E 11 11 0E", "7": "1F 01 02 04 08 08 08",
-    "8": "0E 11 11 0E 11 11 0E", "9": "0E 11 11 0F 01 02 0C",
-    ":": "00 0C 0C 00 0C 0C 00", ";": "00 0C 0C 00 0C 04 08",
-    "<": "02 04 08 10 08 04 02", "=": "00 00 1F 00 1F 00 00",
-    ">": "08 04 02 01 02 04 08", "?": "0E 11 01 02 04 00 04",
-    "@": "0E 11 01 0D 15 15 0E", "A": "0E 11 11 1F 11 11 11",
-    "B": "1E 11 11 1E 11 11 1E", "C": "0E 11 10 10 10 11 0E",
-    "D": "1E 11 11 11 11 11 1E", "E": "1F 10 10 1E 10 10 1F",
-    "F": "1F 10 10 1E 10 10 10", "G": "0E 11 10 17 11 11 0F",
-    "H": "11 11 11 1F 11 11 11", "I": "0E 04 04 04 04 04 0E",
-    "J": "07 02 02 02 02 12 0C", "K": "11 12 14 18 14 12 11",
-    "L": "10 10 10 10 10 10 1F", "M": "11 1B 15 15 11 11 11",
-    "N": "11 19 15 13 11 11 11", "O": "0E 11 11 11 11 11 0E",
-    "P": "1E 11 11 1E 10 10 10", "Q": "0E 11 11 11 15 12 0D",
-    "R": "1E 11 11 1E 14 12 11", "S": "0F 10 10 0E 01 01 1E",
-    "T": "1F 04 04 04 04 04 04", "U": "11 11 11 11 11 11 0E",
-    "V": "11 11 11 11 11 0A 04", "W": "11 11 11 15 15 1B 11",
-    "X": "11 11 0A 04 0A 11 11", "Y": "11 11 0A 04 04 04 04",
-    "Z": "1F 01 02 04 08 10 1F", "[": "0E 08 08 08 08 08 0E",
-    "\\": "00 10 08 04 02 01 00", "]": "0E 02 02 02 02 02 0E",
-    "^": "04 0A 11 00 00 00 00", "_": "00 00 00 00 00 00 1F",
-    "`": "08 04 02 00 00 00 00", "a": "00 00 0E 01 0F 11 0F",
-    "b": "10 10 16 19 11 11 1E", "c": "00 00 0E 10 10 11 0E",
-    "d": "01 01 0D 13 11 11 0F", "e": "00 00 0E 11 1F 10 0E",
-    "f": "06 09 08 1C 08 08 08", "g": "00 00 0F 11 0F 01 0E",
-    "h": "10 10 16 19 11 11 11", "i": "04 00 0C 04 04 04 0E",
-    "j": "02 00 06 02 02 12 0C", "k": "10 10 12 14 18 14 12",
-    "l": "0C 04 04 04 04 04 0E", "m": "00 00 1A 15 15 11 11",
-    "n": "00 00 16 19 11 11 11", "o": "00 00 0E 11 11 11 0E",
-    "p": "00 00 1E 11 1E 10 10", "q": "00 00 0D 13 0F 01 01",
-    "r": "00 00 16 19 10 10 10", "s": "00 00 0E 10 0E 01 1E",
-    "t": "08 08 1C 08 08 09 06", "u": "00 00 11 11 11 13 0D",
-    "v": "00 00 11 11 11 0A 04", "w": "00 00 11 11 15 15 0A",
-    "x": "00 00 11 0A 04 0A 11", "y": "00 00 11 11 0F 01 0E",
-    "z": "00 00 1F 02 04 08 1F", "{": "02 04 04 08 04 04 02",
-    "|": "04 04 04 04 04 04 04", "}": "08 04 04 02 04 04 08",
-    "~": "00 00 08 15 02 00 00", SHIFT_CHAR: "04 0A 11 1B 0A 0A 0E",
-}
-
-
-def glyph(char):
-    """A character as 7 rows of 5 pixels (0 or 1)."""
-    rows = [int(value, 16) for value in FONT.get(char, FONT["?"]).split()]
-    return [[(row >> (4 - x)) & 1 for x in range(5)] for row in rows]
 
 
 def empty_tile():
@@ -301,17 +245,6 @@ def title_pixels():
     return pixels
 
 
-def key_column(index):
-    return KEY_COLUMN + KEY_STEP * index
-
-
-def field_text(query):
-    """The field as the ROM draws it: the text, a cursor if there is room,
-    and spaces."""
-    text = query + (CURSOR_CHAR if len(query) < QUERY_MAX else "")
-    return text.ljust(QUERY_MAX)
-
-
 def box_pixels():
     """The box as a picture of the three rows of tiles it crosses."""
     top = 8 * (FIELD_ROW - 1)
@@ -344,11 +277,7 @@ def build_screen(query=""):
     screen.text(FIELD_COLUMN, PROMPT_ROW, PROMPT_TEXT)
     screen.picture(0, FIELD_ROW - 1, box_pixels())
     screen.text(FIELD_COLUMN, FIELD_ROW, field_text(query))
-    for row, keys in enumerate(KEYS):
-        for index, char in enumerate(keys):
-            screen.put(key_column(index), KEY_ROW + KEY_STEP * row, ord(char) | ALT)
-    screen.put(key_column(0), SPACE_ROW, ord(SHIFT_CHAR) | ALT)
-    screen.text(SPACE_COLUMN, SPACE_ROW, SPACE_TEXT, alt=True)
+    KEYBOARD.place(screen.put, screen.text)
     for row, text in HELP:
         screen.centered(row, text)
     return screen
@@ -396,63 +325,18 @@ def split_delay():
     return SPLIT_LOOPS
 
 
-def attribute_cell(column, row):
-    """(index of the attribute byte, shift of the palette in it) for the
-    2 x 2 square of tiles a tile is in."""
-    return (row // 4) * 8 + column // 4, ((row // 2) % 2) * 4 + ((column // 2) % 2) * 2
-
-
-def key_attribute(row, index):
-    """(attribute byte's index, its value with the key lit) for a key."""
-    byte, shift = attribute_cell(key_column(index), KEY_ROW + KEY_STEP * row)
-    return byte, PALETTE_CURSOR << shift
-
-
-def shift_attribute():
-    """(attribute byte's index, its value with the shift key lit)."""
-    byte, shift = attribute_cell(key_column(0), SPACE_ROW)
-    return byte, PALETTE_CURSOR << shift
-
-
-def space_attributes():
-    """(first attribute byte's index, the values with the space bar lit)."""
-    values = {}
-    for column in range(SPACE_COLUMN, SPACE_COLUMN + len(SPACE_TEXT)):
-        byte, shift = attribute_cell(column, SPACE_ROW)
-        values[byte] = values.get(byte, 0) | PALETTE_CURSOR << shift
-    first = min(values)
-    if sorted(values) != list(range(first, first + len(values))):
-        raise ValueError("the space bar's attribute bytes are not in a row")
-    return first, [values[byte] for byte in sorted(values)]
-
-
-def check_keys_have_squares():
-    """No two keys share a square, and nothing else is in one."""
-    squares = [attribute_cell(key_column(index), KEY_ROW + KEY_STEP * row)
-               for row in range(len(KEYS)) for index in range(len(KEYS[0]))]
-    squares.append(attribute_cell(key_column(0), SPACE_ROW))
-    squares += [attribute_cell(column, SPACE_ROW)
-                for column in range(SPACE_COLUMN, SPACE_COLUMN + len(SPACE_TEXT), 2)]
-    if len(set(squares)) != len(squares):
-        raise ValueError("two keys share an attribute square")
-
-
 def include():
     x, y = sprite0_position()
-    check_keys_have_squares()
     lines = ["; Generated by tools/gen_screen.py. Do not edit.", ""]
 
     def constant(name, value, note=""):
         lines.append("%-16s = %-6s%s" % (name, value, ("  ; " + note) if note else ""))
 
-    constant("COLUMNS", COLUMNS, "characters in a line of the article")
-    constant("QUERY_MAX", QUERY_MAX)
     constant("WINDOW_ROWS", WINDOW_ROWS, "lines under the header")
     constant("RING_ROWS", RING_ROWS)
     constant("TEXT_COLUMN", TEXT_COLUMN)
     constant("TILE_SPRITE0", "$%02X" % TILE_SPRITE0)
     constant("TILE_THUMB", "$%02X" % TILE_THUMB)
-    constant("ALT", "$%02X" % ALT, "a character in the second colour")
     constant("SPRITE0_X", x)
     constant("SPRITE0_Y", y - 1, "a sprite shows a line below its Y")
     constant("SPLIT_DELAY", split_delay(), "loops from the hit to the scroll writes")
@@ -460,48 +344,18 @@ def include():
     constant("THUMB_X", THUMB_X)
     constant("THUMB_TOP", SPLIT_LINE - 1, "its Y at the top of an article")
     constant("THUMB_TRAVEL", THUMB_TRAVEL)
-    constant("FIELD_ADDR", "$%04X" % (0x2400 + 32 * FIELD_ROW + FIELD_COLUMN))
-    constant("STATUS_ADDR", "$%04X" % (0x2400 + 32 * STATUS_ROW + STATUS_COLUMN))
-    constant("KEY_ROWS", len(KEYS), "rows of keys; the space bar is the row after")
-    constant("KEY_COLUMNS", len(KEYS[0]))
-    constant("KEY_STEP", KEY_STEP)
-    constant("SPACE_LENGTH", len(SPACE_TEXT))
-    constant("CURSOR_CHAR", "'%s'" % CURSOR_CHAR)
+    KEYBOARD.constants(constant)
     help_row, help_text = HELP[-1]
     if not len(help_text) <= len(HELP_CART) <= SCREEN_COLUMNS:
         raise ValueError("the cartridge's help must cover the last line of HELP")
     constant("HELP_CART_ADDR", "$%04X" % (0x2400 + 32 * help_row
                                           + (SCREEN_COLUMNS - len(HELP_CART)) // 2))
     constant("HELP_CART_LENGTH", len(HELP_CART))
-    lines += ["", "; The first tile of each row of keys, and of the space bar.",
-              "key_row_lo: .lobytes " + ", ".join(
-                  "$%04X" % (0x2400 + 32 * (KEY_ROW + KEY_STEP * row) + KEY_COLUMN)
-                  for row in range(len(KEYS))) + ", $%04X" % (0x2400 + 32 * SPACE_ROW + SPACE_COLUMN),
-              "key_row_hi: .hibytes " + ", ".join(
-                  "$%04X" % (0x2400 + 32 * (KEY_ROW + KEY_STEP * row) + KEY_COLUMN)
-                  for row in range(len(KEYS))) + ", $%04X" % (0x2400 + 32 * SPACE_ROW + SPACE_COLUMN),
-              "key_chars:  .byte " + ", ".join('"%s"' % keys for keys in KEYS),
-              'space_text: .byte "%s"' % SPACE_TEXT,
-              'help_cart:  .byte "%s"' % HELP_CART,
-              "", "; Lighting a key: the attribute byte its square is in, and what to",
-              "; write there. All other squares of the keyboard are palette 0.",
-              "KEY_ATTR_HI = $%02X" % (ATTRIBUTES >> 8),
-              "key_attr_lo: .byte " + ", ".join(
-                  "$%02X" % ((ATTRIBUTES + key_attribute(row, index)[0]) & 0xFF)
-                  for row in range(len(KEYS)) for index in range(len(KEYS[0]))),
-              "key_attr_on: .byte " + ", ".join(
-                  "$%02X" % key_attribute(row, index)[1]
-                  for row in range(len(KEYS)) for index in range(len(KEYS[0]))),
-              "SHIFT_ATTR = $%04X" % (ATTRIBUTES + shift_attribute()[0]),
-              "SHIFT_ATTR_ON = $%02X" % shift_attribute()[1],
-              "SPACE_ATTR = $%04X" % (ATTRIBUTES + space_attributes()[0]),
-              "SPACE_ATTRS = %d" % len(space_attributes()[1]),
-              "space_attr_on: .byte " + ", ".join("$%02X" % v for v in space_attributes()[1]),
-              "PULSE_ADDR = $%04X" % PULSE_ADDRESS,
-              "PULSE_STEPS = %d" % len(PULSE),
-              "pulse_colors: .byte " + ", ".join("$%02X" % color for color in PULSE),
-              'default_query: .byte "%s"' % DEFAULT_QUERY,
-              "DEFAULT_LENGTH = %d" % len(DEFAULT_QUERY),
+    lines += ["", "; The first tile of each row of keys, and of the space bar."]
+    lines += KEYBOARD.row_tables()
+    lines.append('help_cart:  .byte "%s"' % HELP_CART)
+    lines += KEYBOARD.light_tables(PULSE_ADDRESS)
+    lines += [
               "", "; Where each row of the ring starts in nametable 0.",
               "ring_lo: .lobytes " + ", ".join(
                   "$%04X" % (0x2000 + 32 * row + TEXT_COLUMN) for row in range(RING_ROWS)),
