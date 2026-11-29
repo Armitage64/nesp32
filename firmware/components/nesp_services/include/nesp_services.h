@@ -1281,7 +1281,13 @@ typedef struct {
     /* May be NULL. Set, a frame asked for is not made (NESP_NSF_STOPPED):
      * another task's way to call a long run off. open clears it. */
     const volatile bool *stop;
+    /* May be NULL. Called every NESP_NSF_PACE frames, with pace_ctx: a
+     * task that runs the 6502 for a long while may rest there, so that
+     * the tasks below it get some time. open clears it. */
+    void (*pace)(void *ctx);
+    void *pace_ctx;
 } nesp_nsf_t;
+#define NESP_NSF_PACE 64
 
 bool nesp_nsf_open(nesp_nsf_t *nsf, const uint8_t *file, size_t len);
 bool nesp_nsf_start(nesp_nsf_t *nsf, uint8_t song);
@@ -1372,9 +1378,13 @@ bool nesp_nsf_to_jbs(nesp_nsf_t *nsf, nesp_vgm_t *work, uint8_t song, uint32_t l
  * makes, read as a file is (the hal's track_read), its bytes made a frame
  * at a time into a ring as they are wanted.
  *
- * begin runs the track once to its end, encoding it and keeping nothing,
- * which gives its header: how many frames and bytes it is. Then it begins
- * again for its bytes. make makes another frame of them, if the ring has
+ * begin runs the track once to find its end, which gives its header's
+ * frames, and begins again for its bytes. How many bytes it is, is not
+ * known until they are all made: the header says NESP_NSF_STREAM_UNKNOWN,
+ * and size is as big as that, also after. At the stream's end ready says
+ * there is nothing more to wait for, as at a file's end, and read gives
+ * nothing more. (A count of them first would run the 6502 and
+ * the encoder through the whole track, twice the wait before it plays.) make makes another frame of them, if the ring has
  * room for it; ready says how many of the bytes from an offset are made,
  * and read copies them, as a file's. A read further back than the ring
  * holds (the track played again from its start) begins the making again
@@ -1407,10 +1417,13 @@ typedef struct {
     uint32_t wanted;                /* where in the stream the last read began */
     bool done;
     bool failed;
-    /* NULL, or set before begin, which keeps it and gives it to `nsf`: so
-     * a maker's memory is zeroed before its first begin. */
+    /* NULL, or set before begin, which keeps them and gives them to `nsf`:
+     * so a maker's memory is zeroed before its first begin. */
     const volatile bool *stop;
+    void (*pace)(void *ctx);
+    void *pace_ctx;
 } nesp_nsf_maker_t;
+#define NESP_NSF_STREAM_UNKNOWN 0x7FFFFFFFu   /* a made track's length, until it is all made */
 
 bool nesp_nsf_maker_begin(nesp_nsf_maker_t *maker, const uint8_t *file, size_t len,
                           uint8_t song, uint32_t length, uint32_t fade, const char *title);

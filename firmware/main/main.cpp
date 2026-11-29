@@ -404,7 +404,8 @@ extern "C" void app_main(void)
             link_stats(&stats);
             ESP_LOGI(TAG, "%s console, %lu hunts; %lu requests, %lu again, %lu noise; "
                      "reply %lu us, slowest %lu; "
-                     "stack left: link %lu, fetch %lu, conn %lu, make %lu; free: %u internal, %u PSRAM; "
+                     "stack left: link %lu, fetch %lu, conn %lu, make %lu; "
+                     "free: %u internal (largest %u), %u PSRAM; "
                      "keyboard %s",
                      stats.region == NESP_REGION_PAL ? "PAL" : "NTSC",
                      (unsigned long)stats.hunts,
@@ -414,6 +415,7 @@ extern "C" void app_main(void)
                      (unsigned long)link_stack_left(), (unsigned long)fetch_stack_left(),
                      (unsigned long)conn_stack_left(), (unsigned long)make_stack_left(),
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                     (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                      (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), keyboard_said());
         }
         if (now - watch_at >= WATCH_MS) {

@@ -315,6 +315,19 @@ the rest. Starting the nesp32 again frees it; so does Reset.
   long a game's track takes to begin on an ESP32 is not measured.
   [`PLAN.md`](PLAN.md), "Planned: music from Zophar's Domain (NSF)",
   phase 7.
+- **Mega Man II's tracks all have one name.** Seen on hardware
+  2026-11-29: a game's tracks on the menu, every row the same. Not looked
+  into. Its zip is one of those with no playlist, where the names come
+  from the game's page (the second of Zophar's two Mega Man 2s had none
+  when it was looked at), so the reading of that page is the first
+  suspect; `tools/zophar_probe.py "mega man 2" --all` shows what the
+  firmware's code makes of it.
+- **A game's track playing has no title, status line or clock.** Seen on
+  hardware 2026-11-29, on the MiSTer with a StickC Plus2: the lines where
+  a track's game, name and clock go disappear while it plays. The files'
+  tracks show them. Not looked into.
+- See also nesp32's [`docs/TODO.md`](../../docs/TODO.md): HTTPS fails on a
+  StickS3 with a Bluetooth keyboard paired, so the search does too.
 - **The rest of the controller during a sound.** Only A is looked at,
   which pauses; Start, Left, Right and B work once it has. They are behind
   the controller's shift register, which is clocked only with the line to

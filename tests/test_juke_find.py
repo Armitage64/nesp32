@@ -238,6 +238,18 @@ def test_the_tracks_play_one_after_another_and_round_again(finder):
     assert finder.stick.make_begins <= 5                # a track at a time, read ahead
 
 
+def test_a_game_of_one_track_goes_round_and_plays_it_again(finder):
+    """The track is read again once it is all made, and its length known:
+    its header still says it is not, and it is opened all the same."""
+    found(finder)
+    opened(finder, data=zip_of([("Tune.nsf", TUNE),
+                                ("Tune.m3u", playlist("Tune.nsf::NSF,1,First,0:00:02,,0:00:01"))]))
+    finder.choose(0)
+    once = stream_of(made_track(0))
+    assert finder.pull(3 * len(once))[:3 * len(once)] == once * 3
+    assert finder.stick.make_begins == 1                # made again from its start, not begun
+
+
 def test_a_track_waits_for_its_first_pass(finder):
     found(finder)
     opened(finder)

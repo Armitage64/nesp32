@@ -17,9 +17,14 @@
  * so a pass that is no longer wanted ends within a frame; and stop then
  * takes the mutex, which it has once this task has let go of the file.
  *
- * The task runs at the idle task's priority, on Wi-Fi's core: a first pass
- * gives up no time of its own, and the idle task shares the core with it
- * (its watchdog would bite otherwise). Everything else comes first.
+ * The task runs on Wi-Fi's core, a priority above its idle task, below
+ * every other task: everything else comes first, and it has the rest of
+ * the core. A first pass is a run of the 6502 through a whole song, a
+ * second and more, so the 6502 calls back every NESP_NSF_PACE frames
+ * (pace), and every REST_EVERY_US the task rests a tick, for the idle
+ * task, whose watchdog would bite otherwise. At the idle task's own
+ * priority it shared the core with it half and half: on a StickC Plus2 a
+ * track took 7 to 11 s to begin.
  */
 #include "make.h"
 
@@ -28,12 +33,15 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #define MAKE_STACK 6144
-#define MAKE_PRIORITY tskIDLE_PRIORITY
+#define MAKE_PRIORITY (tskIDLE_PRIORITY + 1)
+#define REST_EVERY_US 200000        /* run this long, then rest a tick */
+#define INTERNAL_SPARE (32 * 1024)  /* the chip's own RAM left free, or the 6502 is in PSRAM */
 #define MAKE_CORE 0                 /* with Wi-Fi; the link has core 1 */
 #define IDLE_WAIT_MS 50             /* asleep with the ring full, at most */
 
@@ -57,6 +65,18 @@ static volatile bool stopping;      /* under lock to set; read by the 6502 */
 static SemaphoreHandle_t mutex;
 static nesp_nsf_maker_t *maker;     /* made once, at the first order; under mutex */
 static TaskHandle_t task;
+static int64_t rested_at;           /* the task's alone */
+
+/* The 6502, every NESP_NSF_PACE frames: a tick's rest, now and again. */
+static void pace(void *ctx)
+{
+    (void)ctx;
+    int64_t now = esp_timer_get_time();
+    if (now - rested_at >= REST_EVERY_US) {
+        vTaskDelay(1);
+        rested_at = esp_timer_get_time();
+    }
+}
 
 /* Is the track this task is on still the one wanted, and READY? */
 static bool wanted(uint32_t mine)
@@ -73,6 +93,7 @@ static void make_task(void *arg)
     uint32_t mine = 0;
     for (;;) {
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(IDLE_WAIT_MS));
+        rested_at = esp_timer_get_time();   /* it has rested: waiting */
         static order_t order;       /* a quarter of a kilobyte, off the stack */
         portENTER_CRITICAL(&lock);
         bool have = ordered;
@@ -127,9 +148,14 @@ bool make_begin(void *ctx, const uint8_t *file, size_t len, uint8_t song, uint32
     }
     if (maker == NULL) {
         /* The 6502's memory is read and written all the time: the chip's
-         * own, where there is room. Zeroed, as begin wants it first. */
-        nesp_nsf_maker_t *made = heap_caps_calloc(1, sizeof(*made),
-                                                  MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+         * own, where there is room for it and INTERNAL_SPARE besides, which
+         * a TLS connection and Bluetooth want (on a StickS3 with a keyboard
+         * paired there is not); otherwise PSRAM. Zeroed, as begin wants it
+         * first. It is given back when the making stops. */
+        nesp_nsf_maker_t *made = NULL;
+        if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >= sizeof(*made) + INTERNAL_SPARE) {
+            made = heap_caps_calloc(1, sizeof(*made), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        }
         if (made == NULL) {
             made = heap_caps_calloc(1, sizeof(*made), MALLOC_CAP_SPIRAM);
         }
@@ -137,6 +163,7 @@ bool make_begin(void *ctx, const uint8_t *file, size_t len, uint8_t song, uint32
             return false;
         }
         made->stop = &stopping;
+        made->pace = pace;
         xSemaphoreTake(mutex, portMAX_DELAY);       /* the task has never had it */
         maker = made;
         xSemaphoreGive(mutex);
@@ -176,9 +203,14 @@ void make_stop(void *ctx)
     stopping = true;
     portEXIT_CRITICAL(&lock);
     /* Once this is had the task has let go of the file, and will not take
-     * it up again: every frame it makes, it looks at the serial first. */
+     * it up again: every frame it makes, it looks at the serial first. The
+     * maker goes back too: 21 KB, which nothing else then has the use of
+     * until the next track of a game (another program, or the files). */
     xSemaphoreTake(mutex, portMAX_DELAY);
+    nesp_nsf_maker_t *gone = maker;
+    maker = NULL;
     xSemaphoreGive(mutex);
+    heap_caps_free(gone);
 }
 
 uint8_t make_state(void *ctx)

@@ -631,6 +631,18 @@ def test_a_track_made_as_it_plays_is_the_file_made_whole(chunk, again):
     assert nesp.nsf_made(data, 0, 900, 120, "Test - Busy", chunk, again) == (whole, "ok")
 
 
+def test_a_track_s_length_is_not_known_until_it_is_all_made():
+    """The maker runs the song once for its end, which is its frames, and
+    does not count its bytes first: its header says the stream's length
+    is not known, and the stream is the same."""
+    data = make(init=HOLD + ["RTS"], play=BUSY)
+    whole, _ = nesp.nsf_to_jbs(data, 0, 900, 120, "Test - Busy")
+    raw, why = nesp.nsf_made(data, 0, 900, 120, "Test - Busy", raw=True)
+    assert why == "ok" and len(raw) == len(whole)
+    assert struct.unpack_from("<I", raw, 20)[0] == nesp.NSF_STREAM_UNKNOWN
+    assert raw[:20] == whole[:20] and raw[24:] == whole[24:]
+
+
 def test_a_track_that_cannot_be_played_cannot_be_made():
     assert nesp.nsf_made(make(init=["JMP $8000"]), 0, 60, 0, "T") == (None, "slow")
     assert nesp.nsf_made(make(chips=1), 0, 60, 0, "T") == (None, "chips")

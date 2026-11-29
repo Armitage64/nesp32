@@ -33,6 +33,22 @@ on it. Each program in `apps/` keeps its own list in its README.
   keyboard being called off; and a keyboard other than the MX Keys S,
   whose report may be laid out otherwise
   ([the firmware](../firmware/README.md), "A Bluetooth keyboard").
+- **HTTPS fails on a StickS3 with a Bluetooth keyboard paired.** Seen
+  2026-11-29 in NESpedia and in the jukebox's search: every fetch fails,
+  and with the keyboard unpaired they work again. The chip's own RAM: 70
+  KB free after boot with Bluetooth off, 27 KB with a keyboard paired (its
+  radio's controller, which cannot be anywhere else), and mbedTLS took all
+  of a handshake's 40 KB or so from it. Changed the same day, not yet tried
+  on a StickS3: mbedTLS's memory from PSRAM
+  (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`, `firmware/sdkconfig.defaults.esp32s3`),
+  and the report line says the largest free block too. A StickS3 build
+  directory from before keeps the old choice in its `sdkconfig`: delete
+  it. To see on the board: fetches with the keyboard paired, and whether
+  the link's slowest reply, a search's time in NESpedia and the jukebox,
+  and NESradio's buffer differ from before. If the chip's own RAM is still
+  short, Wi-Fi's and lwIP's buffers can go to PSRAM too
+  (`CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`), measured against a netplay
+  session's latency first. The StickC Plus2 has no Bluetooth keyboard.
 - The Bluetooth keyboard's 10 s or so to type again once a program that
   uses it starts: see where the time goes in the log, and whether
   NimBLE's GATT caching (so that esp_hid need not read the keyboard's

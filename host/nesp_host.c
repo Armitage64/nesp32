@@ -1924,10 +1924,11 @@ uint32_t host_nsf_frames_of(int64_t ms) { return nesp_nsf_frames_of(ms); }
  * then `chunk` bytes at a time, made as they are wanted. With `again` not
  * 0, the reading goes back to the stream's start once it is that far in,
  * as a track played again does, and the file is read from there. Returns
- * its length; 0, with why, if it could not be made. */
+ * its length; 0, with why, if it could not be made. Its header's stream
+ * length is the one known at the end, or with `raw` the maker's own. */
 size_t host_nsf_made(const uint8_t *file, size_t len, uint8_t song, uint32_t length,
                      uint32_t fade, const char *title, size_t chunk, uint32_t again,
-                     uint8_t *out, size_t max, uint8_t *why)
+                     uint8_t *out, size_t max, uint8_t *why, bool raw)
 {
     nesp_nsf_maker_t *maker = calloc(1, sizeof(*maker));
     size_t made = 0;
@@ -1936,16 +1937,14 @@ size_t host_nsf_made(const uint8_t *file, size_t len, uint8_t song, uint32_t len
         return 0;
     }
     if (nesp_nsf_maker_begin(maker, file, len, song, length, fade, title)) {
-        uint32_t size = nesp_nsf_maker_size(maker);
         bool gone_back = again == 0;
         made = nesp_nsf_maker_read(maker, 0, out, max);
-        while (made < size && made < max) {
+        while (made < max) {
             if (!gone_back && made - maker->head_len >= again) {
                 gone_back = true;
                 made = maker->head_len;
             }
-            size_t want = chunk < size - made ? chunk : size - made;
-            size_t ready = nesp_nsf_maker_ready(maker, (uint32_t)made, want);
+            size_t ready = nesp_nsf_maker_ready(maker, (uint32_t)made, chunk);
             if (ready == 0) {
                 if (!nesp_nsf_maker_make(maker) && maker->failed) {
                     made = 0;
@@ -1953,8 +1952,20 @@ size_t host_nsf_made(const uint8_t *file, size_t len, uint8_t song, uint32_t len
                 }
                 continue;
             }
-            made += nesp_nsf_maker_read(maker, (uint32_t)made, out + made,
-                                        ready < max - made ? ready : max - made);
+            size_t got = nesp_nsf_maker_read(maker, (uint32_t)made, out + made,
+                                             ready < max - made ? ready : max - made);
+            if (got == 0) {
+                break;                  /* its end, as a file's */
+            }
+            made += got;
+        }
+        if (!raw && made >= maker->head_len) {
+            /* The maker's header gives the length as unknown, which it is
+             * until the end; with it, the file is nesp_nsf_to_jbs's. */
+            uint32_t stream = (uint32_t)(made - maker->head_len);
+            for (int at = 0; at < 4; at++) {
+                out[20 + at] = (uint8_t)(stream >> (8 * at));
+            }
         }
     }
     *why = maker->nsf.why;

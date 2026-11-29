@@ -172,7 +172,8 @@ def library():
         lib.host_nsf_made.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint8,
                                       ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p,
                                       ctypes.c_size_t, ctypes.c_uint32, ctypes.c_char_p,
-                                      ctypes.c_size_t, ctypes.POINTER(ctypes.c_uint8)]
+                                      ctypes.c_size_t, ctypes.POINTER(ctypes.c_uint8),
+                                      ctypes.c_bool]
         lib.host_inflate.restype = ctypes.c_size_t
         lib.host_inflate.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
                                      ctypes.c_size_t]
@@ -1458,6 +1459,7 @@ def vgm_to_jbs(data, name=None, room=1 << 20):
 # names apps/jukebox/tools/nsf.py gives them).
 NSF_WHY = ("ok", "not_nsf", "chips", "load", "song", "slow", "opcode", "many", "stopped")
 MAKE_STATES = ("idle", "busy", "ready", "failed")
+NSF_STREAM_UNKNOWN = 0x7FFFFFFF  # a made track's length in its header (nsf.c)
 
 
 def nsf_frames(data, song, frames, room=1 << 22):
@@ -1490,15 +1492,17 @@ def nsf_to_jbs(data, song, length, fade, title, room=1 << 20):
     return (out.raw[:made], "ok") if made else (None, NSF_WHY[why.value])
 
 
-def nsf_made(data, song, length, fade, title, chunk=48, again=0, room=1 << 20):
+def nsf_made(data, song, length, fade, title, chunk=48, again=0, room=1 << 20, raw=False):
     """A track's .jbs file as the firmware makes it as it plays, read
     `chunk` bytes at a time (and with `again`, from the start again once
-    that far into its stream), as (bytes, "ok") or (None, why)."""
+    that far into its stream), as (bytes, "ok") or (None, why). Its
+    header's stream length is the one known at its end, or with `raw` what
+    the maker's header says: NSF_STREAM_UNKNOWN."""
     out = ctypes.create_string_buffer(room)
     why = ctypes.c_uint8()
     title = title.encode("utf-8") if isinstance(title, str) else title
     made = library().host_nsf_made(bytes(data), len(data), song, length, fade, title, chunk,
-                                   again, out, room, ctypes.byref(why))
+                                   again, out, room, ctypes.byref(why), raw)
     return (out.raw[:made], "ok") if made else (None, NSF_WHY[why.value])
 
 

@@ -1104,6 +1104,29 @@ search cannot do:
    MiSTer with SNAC, each told apart in the README. The time the 6502
    takes on each board, and how long from A on a game to its first note.
 
+   **Begun 2026-11-29.** Both boards flashed with phases 1 to 6. First
+   figures, the StickC Plus2 on the MiSTer with SNAC, Contra Force's
+   music, counted in seconds by hand: about 3 s from A on a game to its
+   tracks on the menu (its page and zip, over HTTPS), and 7 to 11 s from A
+   on a track to its first note, longer for a longer track. That was two
+   runs of the song through the 6502 before the first byte (one for its
+   end, one to count its bytes), by a task at the idle task's priority,
+   which shared its core with it half and half. Changed the same day, not
+   yet tried on a board:
+   - one run: a made track's header gives its frames, from the run for
+     its end, and its length as not known (`NESP_NSF_STREAM_UNKNOWN`);
+     JUKE finds its end as a file's, a read that brings nothing. On a
+     computer that is a third of what the two runs took;
+   - the task a priority above the idle task, resting a tick every 200 ms
+     (the 6502 calls back every 64 frames), for the idle task's watchdog;
+   - the 6502's 21 KB given back when the making stops (a hello, another
+     game), and in PSRAM unless 32 KB of the chip's own RAM would be left.
+
+   Found on hardware, in the README's "Not done": Mega Man II's tracks
+   all of one name, and no title, status line or clock while a game's
+   track plays. On a StickS3 with a Bluetooth keyboard paired every HTTPS
+   fetch failed, the search's too: nesp32's `docs/TODO.md`.
+
 ### Not settled yet
 
 - Whether Zophar's minds being asked by a few hundred consoles. Its

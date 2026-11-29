@@ -476,6 +476,13 @@ static uint32_t le32(const uint8_t *at)
     return (uint32_t)at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
 }
 
+static void put_le32(uint8_t *at, uint32_t value)
+{
+    for (int index = 0; index < 4; index++) {
+        at[index] = (uint8_t)(value >> (8 * index));
+    }
+}
+
 /* The chunks of an NSFe, the first of each name. False: not one. */
 static bool nsfe_chunks(const uint8_t *file, size_t len, chunk_t *chunks)
 {
@@ -658,6 +665,9 @@ bool nesp_nsf_frame(nesp_nsf_t *nsf)
     if (nsf->stop != NULL && *nsf->stop) {
         nsf->why = NESP_NSF_STOPPED;
         return false;
+    }
+    if (nsf->pace != NULL && nsf->frame_index % NESP_NSF_PACE == 0) {
+        nsf->pace(nsf->pace_ctx);
     }
     if (nsf->frame_index != 0) {
         nsf->frame_count = 0;       /* the first frame keeps INIT's */
@@ -1216,8 +1226,12 @@ bool nesp_nsf_maker_begin(nesp_nsf_maker_t *maker, const uint8_t *file, size_t l
                           uint8_t song, uint32_t length, uint32_t fade, const char *title)
 {
     const volatile bool *stop = maker->stop;
+    void (*pace)(void *) = maker->pace;
+    void *pace_ctx = maker->pace_ctx;
     memset(maker, 0, sizeof(*maker));
     maker->stop = stop;
+    maker->pace = pace;
+    maker->pace_ctx = pace_ctx;
     maker->file = file;
     maker->file_len = len;
     maker->song = song;
@@ -1226,6 +1240,8 @@ bool nesp_nsf_maker_begin(nesp_nsf_maker_t *maker, const uint8_t *file, size_t l
     snprintf(maker->title, sizeof(maker->title), "%s", title != NULL ? title : "");
     bool opened = nesp_nsf_open(&maker->nsf, file, len);
     maker->nsf.stop = stop;
+    maker->nsf.pace = pace;
+    maker->nsf.pace_ctx = pace_ctx;
     if (!opened
         || !nesp_nsf_track_end(&maker->nsf, song, length, fade, &maker->end)) {
         return false;
@@ -1233,26 +1249,22 @@ bool nesp_nsf_maker_begin(nesp_nsf_maker_t *maker, const uint8_t *file, size_t l
     if (maker->end == 0) {
         maker->end = 1;
     }
-    /* The first time through, for the header: the stream counted, and
-     * nothing kept. */
+    /* The header: what nesp_jbs_end writes, with the stream's length not
+     * yet known. The encoder has put the title after it, and holds what
+     * follows (the track's first control) for the making. */
     if (!maker_start(maker)) {
-        return false;
-    }
-    while (maker->index < maker->end) {
-        if (!maker_frame(maker)) {
-            return false;
-        }
-        nesp_jbs_take(&maker->jbs, NULL, SIZE_MAX);
-    }
-    size_t made;
-    if (!nesp_jbs_end(&maker->jbs, &made)) {
         return false;
     }
     maker->head_len = (uint16_t)maker->jbs.stream_at;
     memcpy(maker->head, maker->out, maker->head_len);
-    maker->stream_len = le32(maker->head + 20);
-    /* And again, for its bytes. */
-    return maker_start(maker);
+    memcpy(maker->head, "JBS\x1a", 4);
+    maker->head[4] = 1;
+    put_le32(maker->head + 8, maker->end);
+    put_le32(maker->head + 12, 0xFFFFFFFFu);     /* no loop */
+    put_le32(maker->head + 16, 0);
+    put_le32(maker->head + 20, NESP_NSF_STREAM_UNKNOWN);
+    maker->stream_len = NESP_NSF_STREAM_UNKNOWN;
+    return true;
 }
 
 bool nesp_nsf_maker_make(nesp_nsf_maker_t *maker)
@@ -1266,6 +1278,7 @@ bool nesp_nsf_maker_make(nesp_nsf_maker_t *maker)
     }
     if (!maker_frame(maker)) {
         maker->failed = true;
+        maker->stream_len = maker->made;    /* what there is of it is all */
         return false;
     }
     for (;;) {
@@ -1277,12 +1290,19 @@ bool nesp_nsf_maker_make(nesp_nsf_maker_t *maker)
         maker->made += (uint32_t)got;
     }
     maker->done = maker->index == maker->end;
+    if (maker->done) {
+        maker->stream_len = maker->made;    /* now it is known */
+    }
     return true;
 }
 
+/* As big as the header says, which is the length not known, also once it
+ * is: JUKE reads the header again each time the track plays, and a file
+ * smaller than its header says is one that cannot be read. Its end is a
+ * read that brings nothing. */
 uint32_t nesp_nsf_maker_size(const nesp_nsf_maker_t *maker)
 {
-    return maker->head_len + maker->stream_len;
+    return maker->head_len + NESP_NSF_STREAM_UNKNOWN;
 }
 
 size_t nesp_nsf_maker_ready(nesp_nsf_maker_t *maker, uint32_t offset, size_t len)
