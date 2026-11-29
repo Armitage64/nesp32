@@ -815,9 +815,10 @@ of the zips looked at had one.
   has no copy of, so that the tests run what a nesp32 does. The
   User-Agent names nesp32 and its address, as TUNER's does, so that
   Zophar's can tell what is asking.
-- **The playlist** (`store.c` and the hal): today it is the files,
-  listed at start. The hal gains a second playlist, the game's tracks,
-  which JUKE plays while a game is open, and goes back to the files when
+- **The playlist** (`juke.c`; planned for `store.c` and the hal, and
+  done otherwise in phase 5): today it is the files,
+  listed at start. JUKE gains a second playlist, the game's tracks,
+  which it plays while a game is open, and goes back to the files when
   the console goes back to them. JUKE reads every track's header, for
   the menu's names as well as to play it, and a track's real header is
   its first pass's. So a track that is not playing has a header made
@@ -832,7 +833,7 @@ JUKE gains, as WIKI has:
 | `OP` | Name | Request | Reply |
 |---|---|---|---|
 | `$05` | SEARCH | `ID`, then the words: 1 to 30 characters | `STATE`, `ID`, and with an error 28 characters for the screen |
-| `$06` | OPEN | `INDEX` of a result | `STATE`, and with an error 28 characters |
+| `$06` | OPEN | `ID`, `INDEX` of a result | `STATE`, `ID`, and with an error 28 characters |
 | `$07` | BACK | | `STATE` |
 
 SEARCH is both "search for this" and "how is it going", as WIKI's is:
@@ -1012,6 +1013,47 @@ search cannot do:
    Super Mario Bros. 3's 60).
 5. **SEARCH, OPEN and BACK**, in `proto/nesp.toml`, `docs/PROTOCOL.md`
    and this app's `docs/PROTOCOL.md`, tested over the line.
+
+   **Done on a computer, 2026-11-28; built for both Sticks, not run on
+   one.** What differs from the plan above:
+   - The three lists are JUKE's, not the hal's: `juke.c` holds the
+     search (`nesp_zophar_t`) and the opened game (its NSF and tracks), and
+     reads a track of the list the menu is, a file through the hal's
+     `track_*` or a game's through the hal's `make_*`. A game's track that
+     is not playing has a header made in `juke.c` from its playlist. So the
+     lists, and what is made of them, are the same code on a computer and
+     on a nesp32, and only the making on the other core is the
+     firmware's.
+   - The hal makes one track at a time (`make_begin`, `make_stop`,
+     `make_state`, `make_size`, `make_ready`, `make_read`). In the firmware
+     that is `firmware/main/make.c`: a task at the idle task's priority on
+     Wi-Fi's core, a mutex round the maker and a spinlock round the order.
+     A pass no longer wanted is called off within a frame of the 6502's
+     (nesp_nsf_t's `stop`, new), so a press of Next does not wait for the
+     last track's first pass.
+   - OPEN has an id, as SEARCH has, so that the same game can be asked
+     for again after it failed (a 503). The game opened last, opened again
+     from the same results, is not fetched again.
+   - LIST's state says the list in bits 4 and 5 (`LIST_BITS`); BACK's
+     reply is the list. Moving to another list stops the music.
+   - Nothing found is FAILED, `NOTHING FOUND`, and the menu stays.
+
+   Tested (`tests/test_juke_find.py`, 26 tests): a search and its results
+   as the menu, asked again as "how is it going", nothing found, no Wi-Fi,
+   a 503; a game opened as its tracks, with a playlist and without, a VRC6
+   NSF refused; a game's tracks played, the stream as `nsf.c` makes each
+   whole, one after another and round again, with the first pass held and
+   made a frame at a time; Next and Previous; a song that cannot be
+   played passed over; BACK through the lists back to the files' track;
+   the game opened again with no fetch, another opened in its place and
+   the last let go; a hello letting go of everything.
+
+   With JUKE now calling them, `nsf.c`, `zip.c` and `zophar.c` are
+   linked into the firmware: the StickS3's image is 1.64 MB of its 2 MB
+   slot (1.61 before) and the StickC Plus2's 1.26 MB (1.24).
+
+   Not done: the firmware's `make.c` has not run on a board, so how long
+   a first pass takes on an ESP32 is still phase 7's to measure.
 6. **The console's search and menus**, tested on py65 against the
    service, as NESpedia's are.
 7. **On hardware**: a StickS3 and a StickC Plus2, a real NES and the

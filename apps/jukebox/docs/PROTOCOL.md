@@ -166,6 +166,27 @@ bytes as the first of the new epoch. The nesp32 begins a new epoch for
 whatever should be heard at once: another track, play after stop, the
 music after a sound. The first reply after a hello is taken the same way.
 
+### Music from Zophar's Domain
+
+nesp32's JUKE answers SEARCH, OPEN and BACK (its `docs/PROTOCOL.md`,
+JUKE), tested over the service from a computer. The ROM does not send
+them yet: its search screen and menus are phase 6 of
+[`PLAN.md`](../PLAN.md). When it does, its hello says `JUKE` version 3,
+and a firmware that answers SEARCH with NO_OP is `UPDATE NESP32`.
+
+| When | Request |
+|---|---|
+| Start on the search screen, and every few frames until it has ended | JUKE SEARCH: an id, one more than the last search's, and the words. `SEARCHING`; then the results are the menu, or the reply's 28 characters are on the screen |
+| A on a result, and every few frames until it has ended | JUKE OPEN: an id, one more than the last open's, and the result's row. `LOADING`; then the game's tracks are the menu, or its 28 characters are on the screen, over the results |
+| B in the results, or in a game's tracks | JUKE BACK, sent again unchanged until it is answered: the reply is the list the menu is now |
+
+The menu is whichever list LIST's state says (bits 4 and 5): the files,
+the results (a game a row, its year and who made it on the line under
+it), or a game's tracks. CHOOSE plays a row of the files or of a game's
+tracks; in the results, A is OPEN. A game's track plays as a file's does,
+after a wait of a second or two while the nesp32 runs the song through
+once for its length; the screen says `LOADING` then, as for the prefill.
+
 ### What the reply's state does
 
 | State | The ROM |

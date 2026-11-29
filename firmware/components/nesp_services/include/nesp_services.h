@@ -97,6 +97,14 @@ typedef struct {
     void (*head)(void *ctx, uint32_t id, uint16_t status, const char *type, uint32_t length);
 } nesp_sink_t;
 
+/* How the hal's making of a track of an NSF stands (make_state). */
+enum {
+    NESP_MAKE_IDLE,                 /* none begun, or stopped */
+    NESP_MAKE_BUSY,                 /* its first pass */
+    NESP_MAKE_READY,                /* its bytes can be read */
+    NESP_MAKE_FAILED,               /* it cannot be played */
+};
+
 typedef struct {
     void *ctx;
     uint8_t (*board)(void *ctx);                    /* NESP_BOARD_* */
@@ -169,6 +177,23 @@ typedef struct {
      * file has are being made, as a track of an NSF's is (nsf.c), and the
      * rest will be. */
     size_t (*track_ready)(void *ctx, uint16_t track, uint32_t offset, size_t len);
+    /* May be NULL: a firmware that cannot. A track of an NSF made as it
+     * plays (nsf.c's maker), the jukebox's from Zophar's: by another task,
+     * so that its 6502 never lengthens a reply. There is one. begin starts
+     * on a track in place of any other, and the file must stay where it is
+     * until stop has returned, which may wait a frame of the 6502's for the
+     * other task to let go of it. state says how it is going (NESP_MAKE_*):
+     * the first pass, which gives the header, takes a while. Once READY,
+     * size, ready and read are the track's as track_size, track_ready and
+     * track_read are a file's. From the link's task's tick only, but for
+     * stop, which a hello also calls. */
+    bool (*make_begin)(void *ctx, const uint8_t *file, size_t len, uint8_t song,
+                       uint32_t length, uint32_t fade, const char *title);
+    void (*make_stop)(void *ctx);
+    uint8_t (*make_state)(void *ctx);
+    uint32_t (*make_size)(void *ctx);
+    size_t (*make_ready)(void *ctx, uint32_t offset, size_t len);
+    size_t (*make_read)(void *ctx, uint32_t offset, uint8_t *out, size_t len);
     /* A line of the nesp32's screen that is the application's to fill:
      * row 0 or 1. An empty text gives it back. */
     void (*show)(void *ctx, uint8_t row, const char *text);
@@ -740,6 +765,7 @@ void nesp_dac_levels(uint8_t *level);
 
 /* JUKE: the jukebox's playlist as a stream of bytes (juke.c). */
 struct nesp_juke_pal;
+struct nesp_juke_find;
 #define NESP_JUKE_PENDING 128
 #define NESP_JUKE_INTRO (2 * (3 + NESP_JUKE_TITLE_MAX) + 2 + 5)
 #define NESP_JUKE_NAME 64
@@ -808,6 +834,12 @@ typedef struct {
     uint32_t underruns;             /* frames the console had nothing to play */
     uint8_t underruns_seen;
     bool underruns_known;
+    /* The console's menu is one of three lists (NESP_LIST_*): the files,
+     * a search's results, an opened game's tracks. The search and the game
+     * are in `find` (juke.c), made at the first search; NULL: none. */
+    uint8_t list;
+    uint16_t files_index;           /* the files' track, while another list is shown */
+    struct nesp_juke_find *find;
 } nesp_juke_t;
 
 /* PEER: two consoles playing one game, each with a nesp32 (peer.c). What
@@ -1206,6 +1238,7 @@ enum {
     NESP_NSF_SLOW,                  /* INIT or PLAY did not return */
     NESP_NSF_OPCODE,                /* an instruction no NES's 6502 runs as documented */
     NESP_NSF_MANY,                  /* a call wrote more than `writes` holds */
+    NESP_NSF_STOPPED,               /* `stop` was set */
 };
 #define NESP_NSF_VRC6 0x01
 #define NESP_NSF_VRC7 0x02
@@ -1245,6 +1278,9 @@ typedef struct {
     /* A track's frame, with its fade (nesp_nsf_to_jbs). */
     uint8_t shaped[NESP_VGM_FRAME_WRITES + 4][2];
     uint16_t shaped_count;
+    /* May be NULL. Set, a frame asked for is not made (NESP_NSF_STOPPED):
+     * another task's way to call a long run off. open clears it. */
+    const volatile bool *stop;
 } nesp_nsf_t;
 
 bool nesp_nsf_open(nesp_nsf_t *nsf, const uint8_t *file, size_t len);
@@ -1371,6 +1407,9 @@ typedef struct {
     uint32_t wanted;                /* where in the stream the last read began */
     bool done;
     bool failed;
+    /* NULL, or set before begin, which keeps it and gives it to `nsf`: so
+     * a maker's memory is zeroed before its first begin. */
+    const volatile bool *stop;
 } nesp_nsf_maker_t;
 
 bool nesp_nsf_maker_begin(nesp_nsf_maker_t *maker, const uint8_t *file, size_t len,

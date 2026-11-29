@@ -91,6 +91,18 @@ typedef struct {
     uint32_t make_frames;
     bool make_held;
     uint32_t made_frames;
+    /* The hal's one track of an NSF's made as it plays (make_*), the
+     * jukebox's from Zophar's: its first pass done when it is first looked
+     * at, unless the making is held, and then its frames as above. */
+    nesp_nsf_maker_t *maker;
+    uint8_t make_state;
+    const uint8_t *make_file;
+    size_t make_len;
+    uint8_t make_song;
+    uint32_t make_length, make_fade;
+    char make_title[256];
+    uint32_t make_begins;
+    uint32_t make_stops;
     /* Zophar's, as the jukebox will have it; begun by host_zophar_init. */
     nesp_zophar_t zophar;
     bool answering;                 /* in a feed: a file read now would hold up the reply */
@@ -389,6 +401,95 @@ static size_t hal_track_ready(void *ctx, uint16_t track, uint32_t offset, size_t
     }
     return ready != 0 ? ready : nesp_nsf_maker_ready(maker, offset, len);
 }
+
+/* --- the one track of an NSF's made as it plays (make_*) ---------------------- */
+
+static bool hal_make_begin(void *ctx, const uint8_t *file, size_t len, uint8_t song,
+                           uint32_t length, uint32_t fade, const char *title)
+{
+    host_t *host = ctx;
+    if (host->answering) {
+        abort();                    /* tick's alone */
+    }
+    if (host->maker == NULL) {
+        host->maker = calloc(1, sizeof(*host->maker));
+        if (host->maker == NULL) {
+            return false;
+        }
+    }
+    host->make_file = file;
+    host->make_len = len;
+    host->make_song = song;
+    host->make_length = length;
+    host->make_fade = fade;
+    snprintf(host->make_title, sizeof(host->make_title), "%s", title);
+    host->make_state = NESP_MAKE_BUSY;
+    host->make_begins++;
+    return true;
+}
+
+static void hal_make_stop(void *ctx)
+{
+    host_t *host = ctx;
+    host->make_state = NESP_MAKE_IDLE;      /* also from a hello, which lets the game go */
+    host->make_file = NULL;
+    host->make_stops++;
+}
+
+static uint8_t hal_make_state(void *ctx)
+{
+    host_t *host = ctx;
+    if (host->make_state == NESP_MAKE_BUSY && !host->make_held) {
+        host->make_state = nesp_nsf_maker_begin(host->maker, host->make_file, host->make_len,
+                                                host->make_song, host->make_length,
+                                                host->make_fade, host->make_title)
+                               ? NESP_MAKE_READY : NESP_MAKE_FAILED;
+    }
+    return host->make_state;
+}
+
+static uint32_t hal_make_size(void *ctx)
+{
+    host_t *host = ctx;
+    return host->make_state == NESP_MAKE_READY ? nesp_nsf_maker_size(host->maker) : 0;
+}
+
+static size_t hal_make_ready(void *ctx, uint32_t offset, size_t len)
+{
+    host_t *host = ctx;
+    if (host->answering) {
+        abort();
+    }
+    if (host->make_state != NESP_MAKE_READY) {
+        return 0;
+    }
+    size_t ready = nesp_nsf_maker_ready(host->maker, offset, len);
+    for (uint32_t made = 0; !host->make_held && (host->make_frames == 0 || made < host->make_frames);
+         made++) {
+        if (!nesp_nsf_maker_make(host->maker)) {
+            break;
+        }
+        host->made_frames++;
+    }
+    return ready != 0 ? ready : nesp_nsf_maker_ready(host->maker, offset, len);
+}
+
+static size_t hal_make_read(void *ctx, uint32_t offset, uint8_t *out, size_t len)
+{
+    host_t *host = ctx;
+    if (host->answering) {
+        abort();
+    }
+    host->track_reads++;
+    if (host->make_state != NESP_MAKE_READY) {
+        return 0;
+    }
+    return nesp_nsf_maker_read(host->maker, offset, out, len);
+}
+
+uint32_t host_make_begins(const host_t *host) { return host->make_begins; }
+uint32_t host_make_stops(const host_t *host) { return host->make_stops; }
+uint8_t host_make_state(const host_t *host) { return host->make_state; }
 
 /* A nesp32 reads its flash here, which takes a while: a service that did so
  * on the way to a reply would be late with it, and that is caught. */
@@ -830,6 +931,12 @@ host_t *host_new(void)
     host->hal.track_size = hal_track_size;
     host->hal.track_read = hal_track_read;
     host->hal.track_ready = hal_track_ready;
+    host->hal.make_begin = hal_make_begin;
+    host->hal.make_stop = hal_make_stop;
+    host->hal.make_state = hal_make_state;
+    host->hal.make_size = hal_make_size;
+    host->hal.make_ready = hal_make_ready;
+    host->hal.make_read = hal_make_read;
     host->hal.show = hal_show;
     host->hal.watch = hal_watch;
     host->hal.peer_state = hal_peer_state;
@@ -883,6 +990,7 @@ void host_free(host_t *host)
         free(host->tracks[index].maker);
     }
     nesp_zophar_free(&host->zophar);
+    free(host->maker);
     for (uint16_t index = 0; index < host->file_count; index++) {
         free(host->files[index].data);
     }
@@ -1169,7 +1277,7 @@ bool host_track_add_nsf(host_t *host, const uint8_t *data, size_t len, uint8_t s
         return false;
     }
     uint8_t *copy = malloc(len != 0 ? len : 1);
-    nesp_nsf_maker_t *maker = malloc(sizeof(*maker));
+    nesp_nsf_maker_t *maker = calloc(1, sizeof(*maker));
     if (copy == NULL || maker == NULL) {
         free(copy);
         free(maker);
@@ -1821,7 +1929,7 @@ size_t host_nsf_made(const uint8_t *file, size_t len, uint8_t song, uint32_t len
                      uint32_t fade, const char *title, size_t chunk, uint32_t again,
                      uint8_t *out, size_t max, uint8_t *why)
 {
-    nesp_nsf_maker_t *maker = malloc(sizeof(*maker));
+    nesp_nsf_maker_t *maker = calloc(1, sizeof(*maker));
     size_t made = 0;
     *why = NESP_NSF_OK;
     if (maker == NULL) {

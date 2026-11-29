@@ -55,6 +55,17 @@
  * (nsf.c): the hal's track_ready says how much of it there is yet, and
  * tick reads that and comes back soon for the rest. Its header is whole
  * from the start, so it is a file to everything else here.
+ *
+ * The menu is one of three lists: the files; the results of a search of
+ * Zophar's Domain (zophar.c), a game a row; and an opened game's tracks,
+ * which are its NSF's songs. SEARCH and OPEN are each both "do this" and
+ * "how is it going", as WIKI's SEARCH is: sent again unchanged until they
+ * have ended. Their results move the menu on to the next list, and BACK
+ * moves it back; each move stops the music. LIST and CHOOSE are of the
+ * list the menu is. A game's tracks are made as they play, by the hal on
+ * another task (make_*), one at a time: the one playing. The others have
+ * a header made here from the playlist, for their names. What is found
+ * and opened is not kept: a hello lets it go.
  */
 #include <stdio.h>
 #include <string.h>
@@ -103,6 +114,184 @@ enum {
 /* A sound's rates, in CPU cycles a bit; the console is told the index. */
 static const uint8_t periods[NESP_JUKE_SOUND_RATES] = {21, 16, 14, 12, 10, 8, 7};
 
+/* --- the tracks of the list the menu is ------------------------------------------ */
+
+#define NONE 0xFFFF
+enum { DOING_NONE, DOING_SEARCH, DOING_OPEN };
+
+/* A search of Zophar's and the game opened from it (juke.c's alone). */
+struct nesp_juke_find {
+    nesp_zophar_t zophar;
+    bool ready;                     /* zophar's own memory was had */
+    /* The last SEARCH and OPEN as the console sent them, and how each
+     * stands. `doing` is which of the two zophar's state is of. */
+    bool searched;
+    uint8_t search_id;
+    uint8_t words_len;
+    char words[NESP_JUKE_WORDS_MAX];
+    uint8_t search_state;           /* NESP_FIND_* */
+    char search_why[NESP_ZOPHAR_WHY];
+    uint32_t searches;              /* counts those begun */
+    bool open_asked;
+    uint8_t open_id;
+    uint16_t open_index;
+    uint8_t open_state;
+    char open_why[NESP_ZOPHAR_WHY];
+    uint8_t doing;
+    uint16_t results;               /* the results, once they are in */
+    uint16_t results_index;         /* the menu's place in them */
+    /* The game opened: its NSF, its tracks and its name, and which result
+     * of which search it is. */
+    uint8_t *nsf;
+    size_t nsf_len;
+    nesp_nsf_track_t *tracks;
+    uint16_t track_count;
+    char game[NESP_ZOPHAR_NAME];
+    uint16_t game_result;
+    uint32_t game_search;
+    uint16_t making;                /* the track the hal is making, or NONE */
+    /* The header of a track not being made, and which it is of (or NONE). */
+    uint8_t head[JBS_HEADER + 1 + TITLE_FILE_MAX + 1];
+    uint16_t head_len;
+    uint16_t head_of;
+};
+
+static bool game_listed(const nesp_juke_t *juke)
+{
+    return juke->list == NESP_LIST_GAME && juke->find != NULL && juke->find->nsf != NULL;
+}
+
+/* "game - track": the game's name, and the track's own or its number, as
+ * nes-jukebox's tools/nsf2jbs.py has it. */
+static void game_title(const nesp_juke_t *juke, uint16_t index, char *out, size_t max)
+{
+    const struct nesp_juke_find *find = juke->find;
+    const nesp_nsf_track_t *track = &find->tracks[index];
+    char own[24];
+    const char *name = track->title;
+    if (name[0] == 0) {
+        snprintf(own, sizeof(own), "Track %u", (unsigned)track->song + 1u);
+        name = own;
+    }
+    snprintf(out, max, find->game[0] != 0 ? "%s - %s" : "%s%s", find->game, name);
+}
+
+static uint32_t length_frames(int64_t ms, int64_t otherwise)
+{
+    return nesp_nsf_frames_of(ms >= 0 ? ms : otherwise);
+}
+
+/* The track being made is this one, and its bytes can be read. */
+static bool is_made(const nesp_juke_t *juke, uint16_t index)
+{
+    return juke->find->making == index
+           && juke->hal->make_state(juke->hal->ctx) == NESP_MAKE_READY;
+}
+
+/* A game's track that is not being made: a header from its playlist, with
+ * its title and its length and fade, and a stream of a byte, which is
+ * never read. */
+static bool game_head(nesp_juke_t *juke, uint16_t index)
+{
+    struct nesp_juke_find *find = juke->find;
+    if (index >= find->track_count) {
+        return false;
+    }
+    if (find->head_of != index) {
+        char title[TITLE_FILE_MAX + 1];
+        const nesp_nsf_track_t *track = &find->tracks[index];
+        game_title(juke, index, title, sizeof(title));
+        size_t len = strlen(title);
+        uint32_t frames = length_frames(track->length_ms, NESP_NSF_LIMIT_MS)
+                          + length_frames(track->fade_ms, NESP_NSF_FADE_MS);
+        uint8_t *head = find->head;
+        memset(head, 0, JBS_HEADER);
+        memcpy(head, "JBS\x1a\x01", 5);
+        for (int at = 0; at < 4; at++) {
+            head[8 + at] = (uint8_t)(frames >> (8 * at));
+            head[12 + at] = 0xFF;   /* no loop */
+        }
+        head[20] = 1;               /* the stream's length */
+        head[JBS_HEADER] = (uint8_t)len;
+        memcpy(head + JBS_HEADER + 1, title, len);
+        head[JBS_HEADER + 1 + len] = OP_CONTROL;
+        find->head_len = (uint16_t)(JBS_HEADER + 1 + len + 1);
+        find->head_of = index;
+    }
+    return true;
+}
+
+static uint16_t track_count(const nesp_juke_t *juke)
+{
+    if (juke->list == NESP_LIST_FILES) {
+        return juke->hal->tracks(juke->hal->ctx);
+    }
+    return game_listed(juke) ? juke->find->track_count : 0;
+}
+
+static uint32_t track_size(nesp_juke_t *juke, uint16_t index)
+{
+    const nesp_hal_t *hal = juke->hal;
+    if (!game_listed(juke)) {
+        return hal->track_size(hal->ctx, index);
+    }
+    if (is_made(juke, index)) {
+        return hal->make_size(hal->ctx);
+    }
+    return game_head(juke, index) ? juke->find->head_len : 0;
+}
+
+static size_t track_read(nesp_juke_t *juke, uint16_t index, uint32_t offset, uint8_t *out,
+                         size_t len)
+{
+    const nesp_hal_t *hal = juke->hal;
+    if (!game_listed(juke)) {
+        return hal->track_read(hal->ctx, index, offset, out, len);
+    }
+    if (is_made(juke, index)) {
+        return hal->make_read(hal->ctx, offset, out, len);
+    }
+    if (!game_head(juke, index) || offset >= juke->find->head_len) {
+        return 0;
+    }
+    if (len > juke->find->head_len - offset) {
+        len = juke->find->head_len - offset;
+    }
+    memcpy(out, juke->find->head + offset, len);
+    return len;
+}
+
+/* How many of a track's bytes from an offset are there now. */
+static size_t track_ready(nesp_juke_t *juke, uint16_t index, uint32_t offset, size_t len)
+{
+    const nesp_hal_t *hal = juke->hal;
+    if (!game_listed(juke)) {
+        return hal->track_ready != NULL ? hal->track_ready(hal->ctx, index, offset, len) : len;
+    }
+    return is_made(juke, index) ? hal->make_ready(hal->ctx, offset, len) : 0;
+}
+
+/* The game's track about to be played is the one being made, or begins
+ * to be: how that stands (NESP_MAKE_*). */
+static uint8_t make_track(nesp_juke_t *juke)
+{
+    struct nesp_juke_find *find = juke->find;
+    const nesp_hal_t *hal = juke->hal;
+    if (find->making != juke->index) {
+        char title[TITLE_FILE_MAX + 1];
+        const nesp_nsf_track_t *track = &find->tracks[juke->index];
+        game_title(juke, juke->index, title, sizeof(title));
+        find->making = juke->index;
+        if (!hal->make_begin(hal->ctx, find->nsf, find->nsf_len, track->song,
+                             length_frames(track->length_ms, NESP_NSF_LIMIT_MS),
+                             length_frames(track->fade_ms, NESP_NSF_FADE_MS), title)) {
+            find->making = NONE;
+            return NESP_MAKE_FAILED;
+        }
+    }
+    return hal->make_state(hal->ctx);
+}
+
 typedef struct {
     bool sound;
     uint8_t rate;               /* a sound's, as an index into periods */
@@ -132,9 +321,8 @@ static uint32_t made_baud(uint8_t period)
 static bool look(nesp_juke_t *juke, uint16_t index, track_t *track)
 {
     uint8_t head[JBS_HEADER + 1 + TITLE_FILE_MAX];
-    const nesp_hal_t *hal = juke->hal;
-    size_t got = hal->track_read(hal->ctx, index, 0, head, sizeof(head));
-    uint32_t size = hal->track_size(hal->ctx, index);
+    size_t got = track_read(juke, index, 0, head, sizeof(head));
+    uint32_t size = track_size(juke, index);
     memset(track, 0, sizeof(*track));
 
     if (got > JBS_HEADER && memcmp(head, "JBS\x1a", 4) == 0 && head[4] == 1) {
@@ -467,7 +655,6 @@ static void resample_restart(struct nesp_juke_pal *pal)
 static size_t resample_read(nesp_juke_t *juke, uint32_t *at, uint8_t *out, size_t max)
 {
     struct nesp_juke_pal *pal = juke->pal;
-    const nesp_hal_t *hal = juke->hal;
     size_t made = 0;
     while (made < max) {
         float value;
@@ -488,8 +675,7 @@ static size_t resample_read(nesp_juke_t *juke, uint32_t *at, uint8_t *out, size_
             size_t got = 0;
             if (*at < juke->sound_end) {
                 size_t want = juke->sound_end - *at;
-                got = hal->track_read(hal->ctx, juke->index, *at, pal->in,
-                                      want < PAL_IN ? want : PAL_IN);
+                got = track_read(juke, juke->index, *at, pal->in, want < PAL_IN ? want : PAL_IN);
             }
             if (got == 0) {
                 if (pal->tail == 2 * pal->resample.reach) {
@@ -592,7 +778,6 @@ static uint32_t file_samples(const nesp_juke_t *juke, uint32_t sent)
 static size_t sound_read(void *ctx, uint8_t *out, size_t max)
 {
     nesp_juke_t *juke = ctx;
-    const nesp_hal_t *hal = juke->hal;
     if (juke->sound != S_PLAYING) {
         juke->sound_from = juke->sound_at;
         juke->sound_fresh = true;
@@ -614,7 +799,7 @@ static size_t sound_read(void *ctx, uint8_t *out, size_t max)
             if (want > max) {
                 want = max;
             }
-            got = hal->track_read(hal->ctx, juke->index, juke->sound_at, out, want);
+            got = track_read(juke, juke->index, juke->sound_at, out, want);
             juke->sound_at += (uint32_t)got;
         }
         if (got != 0) {
@@ -725,15 +910,23 @@ static bool open_track(nesp_juke_t *juke)
 /* More of the stream into pending. True if there is more to do yet. */
 static bool fill(nesp_juke_t *juke)
 {
-    const nesp_hal_t *hal = juke->hal;
     uint8_t reads = 0;
     while (reads < READS && juke->pending_len < FILL) {
         switch (juke->phase) {
-        case OPEN:
+        case OPEN: {
+            /* A game's track is made first: its header is its first pass's. */
+            uint8_t making = game_listed(juke) ? make_track(juke) : NESP_MAKE_READY;
+            if (making == NESP_MAKE_BUSY) {
+                return true;
+            }
             reads++;
-            if (open_track(juke)) {
+            if (making == NESP_MAKE_READY && open_track(juke)) {
                 juke->failed = 0;
             } else if (++juke->failed >= juke->count) {
+                if (game_listed(juke)) {
+                    stop(juke);     /* the files may still play */
+                    return false;
+                }
                 juke->state = NESP_PLAYER_NO_TRACKS;    /* not one of them can be read */
                 juke->show = true;
                 return false;
@@ -741,6 +934,7 @@ static bool fill(nesp_juke_t *juke)
                 advance(juke);
             }
             break;
+        }
         case INTRO: {
             uint8_t count = (uint8_t)(juke->intro_len - juke->intro_at);
             if (count > sizeof(juke->pending) - juke->pending_len) {
@@ -767,16 +961,14 @@ static bool fill(nesp_juke_t *juke)
             if (want > CHUNK) {
                 want = CHUNK;
             }
-            if (hal->track_ready != NULL) {
-                /* A track being made: what there is of it, and then more soon. */
-                size_t ready = hal->track_ready(hal->ctx, juke->index, juke->data_at, want);
-                if (ready == 0) {
-                    return true;
-                }
-                want = ready;
+            /* A track being made: what there is of it, and then more soon. */
+            size_t ready = track_ready(juke, juke->index, juke->data_at, want);
+            if (ready == 0) {
+                return true;
             }
-            size_t got = hal->track_read(hal->ctx, juke->index, juke->data_at,
-                                         juke->pending + juke->pending_len, want);
+            want = ready;
+            size_t got = track_read(juke, juke->index, juke->data_at,
+                                    juke->pending + juke->pending_len, want);
             reads++;
             juke->pending_len = (uint8_t)(juke->pending_len + got);
             juke->data_at += (uint32_t)got;
@@ -823,6 +1015,291 @@ static void show(nesp_juke_t *juke, uint32_t now)
     juke->hal->show(juke->hal->ctx, 1, "");
 }
 
+/* --- the search, and a game opened ------------------------------------------------ */
+
+/* Words for the screen, as Zophar's are: a line of it, padded. */
+static void set_why(char *out, const char *why)
+{
+    snprintf(out, NESP_ZOPHAR_WHY, "%s", why);
+}
+
+/* The menu is another list: what was playing stops, and the menu is at
+ * its first row, or where it was in the files. */
+static void show_list(nesp_juke_t *juke, uint8_t list)
+{
+    if (juke->list == NESP_LIST_FILES && list != NESP_LIST_FILES) {
+        juke->files_index = juke->index;
+    }
+    juke->list = list;
+    juke->index = 0;
+    if (list == NESP_LIST_FILES) {
+        juke->index = juke->files_index;
+    } else if (list == NESP_LIST_RESULTS) {
+        juke->index = juke->find->results_index;
+    }
+    juke->count = track_count(juke);
+    if (juke->index >= juke->count) {
+        juke->index = 0;
+    }
+    juke->list_want = juke->list_index = NESP_JUKE_LIST_NONE;
+    juke->named = NONE;
+    juke->name[0] = 0;
+    if (juke->sound == S_ARMED) {
+        nesp_raw_drop(juke->raw);
+    }
+    stop(juke);
+    if (list == NESP_LIST_FILES && juke->count == 0) {
+        juke->state = NESP_PLAYER_NO_TRACKS;
+    }
+}
+
+/* The game opened is let go of: the hal first, which may be reading it. */
+static void drop_game(nesp_juke_t *juke)
+{
+    struct nesp_juke_find *find = juke->find;
+    const nesp_hal_t *hal = juke->hal;
+    if (find->making != NONE) {
+        hal->make_stop(hal->ctx);
+        find->making = NONE;
+    }
+    if (find->nsf != NULL) {
+        hal->release(hal->ctx, find->nsf);
+    }
+    if (find->tracks != NULL) {
+        hal->release(hal->ctx, find->tracks);
+    }
+    find->nsf = NULL;
+    find->tracks = NULL;
+    find->track_count = 0;
+    find->game_search = NONE;
+    find->head_of = NONE;
+}
+
+/* What zophar.c has done about the last SEARCH or OPEN. A game opened is
+ * taken in tick, which may wait for the hal to let go of the last. True:
+ * something is under way, to be looked at again soon. */
+static bool follow(nesp_juke_t *juke, bool in_tick)
+{
+    struct nesp_juke_find *find = juke->find;
+    if (find->doing == DOING_NONE) {
+        return false;
+    }
+    nesp_zophar_tick(&find->zophar);
+    char why[NESP_ZOPHAR_WHY];
+    uint8_t state = nesp_zophar_state(&find->zophar, why);
+    if (state == NESP_ZOPHAR_FAILED) {
+        if (find->doing == DOING_SEARCH) {
+            find->search_state = NESP_FIND_FAILED;
+            set_why(find->search_why, why);
+        } else {
+            find->open_state = NESP_FIND_FAILED;
+            set_why(find->open_why, why);
+        }
+        find->doing = DOING_NONE;
+    } else if (find->doing == DOING_SEARCH && state == NESP_ZOPHAR_FOUND) {
+        find->doing = DOING_NONE;
+        find->results = nesp_zophar_games(&find->zophar);
+        if (find->results > NESP_JUKE_LIST_MAX) {
+            find->results = NESP_JUKE_LIST_MAX;
+        }
+        if (find->results == 0) {
+            find->search_state = NESP_FIND_FAILED;
+            set_why(find->search_why, "NOTHING FOUND");
+        } else {
+            find->search_state = NESP_FIND_DONE;
+            find->results_index = 0;
+            show_list(juke, NESP_LIST_RESULTS);
+        }
+    } else if (find->doing == DOING_OPEN && state == NESP_ZOPHAR_OPENED && in_tick) {
+        uint8_t *nsf;
+        size_t nsf_len;
+        nesp_nsf_track_t *tracks;
+        uint16_t count;
+        find->doing = DOING_NONE;
+        nesp_zophar_game_t game;
+        if (!nesp_zophar_take(&find->zophar, &nsf, &nsf_len, &tracks, &count)) {
+            find->open_state = NESP_FIND_FAILED;
+            set_why(find->open_why, "NOT ENOUGH MEMORY");
+            return false;
+        }
+        drop_game(juke);
+        find->nsf = nsf;
+        find->nsf_len = nsf_len;
+        find->tracks = tracks;
+        find->track_count = count > NESP_JUKE_LIST_MAX ? NESP_JUKE_LIST_MAX : count;
+        find->game[0] = 0;
+        if (nesp_zophar_game(&find->zophar, find->open_index, &game)) {
+            snprintf(find->game, sizeof(find->game), "%s", game.title);
+        }
+        find->game_result = find->open_index;
+        find->game_search = find->searches;
+        find->open_state = NESP_FIND_DONE;
+        show_list(juke, NESP_LIST_GAME);
+    }
+    return find->doing != DOING_NONE;
+}
+
+/* The room for a search, made at the first: false if there is none. */
+static bool find_ready(nesp_juke_t *juke)
+{
+    const nesp_hal_t *hal = juke->hal;
+    if (juke->find == NULL) {
+        juke->find = hal->alloc(hal->ctx, sizeof(*juke->find));
+        if (juke->find == NULL) {
+            return false;
+        }
+        memset(juke->find, 0, sizeof(*juke->find));
+        juke->find->making = NONE;
+        juke->find->game_search = NONE;
+        juke->find->head_of = NONE;
+    }
+    if (!juke->find->ready) {
+        juke->find->ready = nesp_zophar_init(&juke->find->zophar, hal);
+    }
+    return juke->find->ready;
+}
+
+static void find_free(nesp_juke_t *juke)
+{
+    if (juke->find == NULL) {
+        return;
+    }
+    drop_game(juke);
+    if (juke->find->ready) {
+        nesp_zophar_free(&juke->find->zophar);
+    }
+    juke->hal->release(juke->hal->ctx, juke->find);
+    juke->find = NULL;
+}
+
+/* A reply to SEARCH or OPEN: how it stands, the id, and why if it failed. */
+static void find_reply(nesp_reply_t *reply, uint8_t state, uint8_t id, const char *why)
+{
+    reply->data[0] = state;
+    reply->data[1] = id;
+    reply->len = 2;
+    if (state == NESP_FIND_FAILED && reply->max >= 2 + NESP_JUKE_WHY) {
+        size_t len = strlen(why);
+        memset(reply->data + 2, ' ', NESP_JUKE_WHY);
+        memcpy(reply->data + 2, why, len < NESP_JUKE_WHY ? len : NESP_JUKE_WHY);
+        reply->len = 2 + NESP_JUKE_WHY;
+    }
+    reply->once = true;             /* the same request again is a new question */
+}
+
+/* SEARCH: Zophar's asked for the words, or how that is going. */
+static void search(nesp_juke_t *juke, const nesp_request_t *request, nesp_reply_t *reply)
+{
+    if (request->len < 2 || request->len > 1 + NESP_JUKE_WORDS_MAX) {
+        reply->status = NESP_ST_BAD_ARG;
+        return;
+    }
+    uint8_t id = request->data[0];
+    const char *words = (const char *)request->data + 1;
+    uint8_t len = (uint8_t)(request->len - 1);
+    if (!find_ready(juke)) {
+        find_reply(reply, NESP_FIND_FAILED, id, "NOT ENOUGH MEMORY");
+        return;
+    }
+    struct nesp_juke_find *find = juke->find;
+    if (!find->searched || id != find->search_id || len != find->words_len
+        || memcmp(words, find->words, len) != 0) {
+        find->searched = true;
+        find->search_id = id;
+        find->words_len = len;
+        memcpy(find->words, words, len);
+        find->searches++;
+        find->open_asked = false;
+        find->search_state = NESP_FIND_BUSY;
+        find->doing = DOING_SEARCH;
+        nesp_zophar_search(&find->zophar, words, len);
+    }
+    follow(juke, false);
+    find_reply(reply, find->search_state, id, find->search_why);
+}
+
+/* OPEN: a game of the results opened, or how that is going. The game
+ * already open is opened again with no fetch. */
+static void open_game(nesp_juke_t *juke, const nesp_request_t *request, nesp_reply_t *reply)
+{
+    if (request->len != 2) {
+        reply->status = NESP_ST_BAD_ARG;
+        return;
+    }
+    uint8_t id = request->data[0];
+    uint8_t index = request->data[1];
+    struct nesp_juke_find *find = juke->find;
+    if (find == NULL || find->search_state != NESP_FIND_DONE || index >= find->results) {
+        find_reply(reply, NESP_FIND_FAILED, id, "NO SUCH GAME");
+        return;
+    }
+    if (!find->open_asked || id != find->open_id || index != find->open_index) {
+        find->open_asked = true;
+        find->open_id = id;
+        find->open_index = index;
+        find->results_index = index;
+        if (find->nsf != NULL && find->game_search == find->searches
+            && find->game_result == index) {
+            find->open_state = NESP_FIND_DONE;
+            find->doing = DOING_NONE;
+            show_list(juke, NESP_LIST_GAME);
+        } else {
+            find->open_state = NESP_FIND_BUSY;
+            find->doing = DOING_OPEN;
+            nesp_zophar_open(&find->zophar, index);
+        }
+    }
+    follow(juke, false);
+    find_reply(reply, find->open_state, id, find->open_why);
+}
+
+/* BACK: the list before this one. A game's tracks go back to the results,
+ * and the results to the files; the files stay. */
+static void back(nesp_juke_t *juke, const nesp_request_t *request, nesp_reply_t *reply)
+{
+    if (request->len != 0) {
+        reply->status = NESP_ST_BAD_ARG;
+        return;
+    }
+    if (juke->list == NESP_LIST_GAME) {
+        show_list(juke, juke->find != NULL && juke->find->search_state == NESP_FIND_DONE
+                            ? NESP_LIST_RESULTS : NESP_LIST_FILES);
+    } else if (juke->list == NESP_LIST_RESULTS) {
+        show_list(juke, NESP_LIST_FILES);
+    }
+    reply->data[0] = juke->list;
+    reply->len = 1;
+}
+
+/* The names of a row of a list held in memory: a result's game and its
+ * year and maker, or a game's track. */
+static void held_names(nesp_juke_t *juke, uint16_t index)
+{
+    struct nesp_juke_find *find = juke->find;
+    char second[NESP_NSF_TITLE + NESP_ZOPHAR_MAKER];
+    const char *first = "";
+    nesp_zophar_game_t game;
+    second[0] = 0;
+    if (juke->list == NESP_LIST_RESULTS) {
+        if (nesp_zophar_game(&find->zophar, index, &game)) {
+            first = game.title;
+            snprintf(second, sizeof(second), game.year[0] != 0 && game.maker[0] != 0
+                                                 ? "%s %s" : "%s%s", game.year, game.maker);
+        }
+    } else if (index < find->track_count) {
+        first = find->game;
+        if (find->tracks[index].title[0] != 0) {
+            snprintf(second, sizeof(second), "%s", find->tracks[index].title);
+        } else {
+            snprintf(second, sizeof(second), "Track %u", (unsigned)find->tracks[index].song + 1u);
+        }
+    }
+    juke->list_game_len = screen_name(juke->list_game, (const uint8_t *)first, strlen(first));
+    juke->list_track_len = screen_name(juke->list_track, (const uint8_t *)second,
+                                       strlen(second));
+    juke->list_index = index;
+}
+
 /* The names of the track the console asked for, from its file. */
 static void read_names(nesp_juke_t *juke)
 {
@@ -865,9 +1342,13 @@ static bool tick(void *ctx, uint32_t now)
         read_names(juke);
         soon = true;
     }
+    if (juke->find != NULL) {
+        soon = follow(juke, true) || soon;
+    }
     if (juke->state == NESP_PLAYER_PLAYING) {
         soon = fill(juke) || soon;
-    } else if (juke->state != NESP_PLAYER_NO_TRACKS && juke->named != juke->index) {
+    } else if (juke->state != NESP_PLAYER_NO_TRACKS && juke->list != NESP_LIST_RESULTS
+               && juke->named != juke->index) {
         /* Stopped: the name of the track that Play will start. */
         track_t track;
         if (look(juke, juke->index, &track)) {
@@ -998,6 +1479,9 @@ static void sound(nesp_juke_t *juke, const nesp_request_t *request, nesp_reply_t
 /* How many tracks the console's menu has. */
 static uint8_t listed(const nesp_juke_t *juke)
 {
+    if (juke->list == NESP_LIST_RESULTS) {
+        return (uint8_t)juke->find->results;
+    }
     if (juke->state == NESP_PLAYER_NO_TRACKS) {
         return 0;
     }
@@ -1005,7 +1489,8 @@ static uint8_t listed(const nesp_juke_t *juke)
 }
 
 /* LIST: how many tracks there are and the one play would start, and the
- * names of the one asked for if tick has read them. */
+ * names of the one asked for if tick has read them: at once for a list
+ * held in memory. Its state says which list it is. */
 static void name(nesp_juke_t *juke, const nesp_request_t *request, nesp_reply_t *reply)
 {
     if (request->len != 1) {
@@ -1014,15 +1499,18 @@ static void name(nesp_juke_t *juke, const nesp_request_t *request, nesp_reply_t 
     }
     uint8_t index = request->data[0];
     uint8_t count = listed(juke);
-    reply->data[0] = juke->state;
+    uint16_t current = juke->list == NESP_LIST_RESULTS ? juke->find->results_index : juke->index;
+    reply->data[0] = (uint8_t)(juke->state | juke->list);
     reply->data[1] = count;
-    reply->data[2] = juke->index < count ? (uint8_t)juke->index : 0;
+    reply->data[2] = current < count ? (uint8_t)current : 0;
     reply->len = 3;
     reply->once = true;             /* asked again, the names may be there */
     if (index >= count) {
         return;
     }
-    if (juke->list_index != index) {
+    if (juke->list != NESP_LIST_FILES) {
+        held_names(juke, index);
+    } else if (juke->list_index != index) {
         juke->list_want = index;    /* for tick to read */
         return;
     }
@@ -1084,6 +1572,15 @@ static void handle(void *ctx, const nesp_request_t *request, nesp_reply_t *reply
     case NESP_JUKE_CHOOSE:
         choose(juke, request, reply);
         break;
+    case NESP_JUKE_SEARCH:
+        search(juke, request, reply);
+        break;
+    case NESP_JUKE_OPEN:
+        open_game(juke, request, reply);
+        break;
+    case NESP_JUKE_BACK:
+        back(juke, request, reply);
+        break;
     default:
         reply->status = NESP_ST_NO_OP;
         break;
@@ -1117,6 +1614,11 @@ static bool event(void *ctx, uint8_t code, uint8_t arg)
 static void activate(void *ctx)
 {
     nesp_juke_t *juke = ctx;
+    find_free(juke);                /* nothing found or opened is kept */
+    if (juke->list != NESP_LIST_FILES) {
+        juke->index = juke->files_index;
+    }
+    juke->list = NESP_LIST_FILES;
     juke->count = juke->hal->tracks(juke->hal->ctx);
     if (juke->index >= juke->count) {
         juke->index = 0;
@@ -1137,6 +1639,7 @@ static void deactivate(void *ctx)
     nesp_juke_t *juke = ctx;
     juke->state = NESP_PLAYER_STOPPED;
     rewind_track(juke);
+    find_free(juke);
     if (juke->pal != NULL) {
         juke->hal->release(juke->hal->ctx, juke->pal);
         juke->pal = NULL;

@@ -655,6 +655,10 @@ bool nesp_nsf_begin(nesp_nsf_t *nsf, uint8_t song)
 
 bool nesp_nsf_frame(nesp_nsf_t *nsf)
 {
+    if (nsf->stop != NULL && *nsf->stop) {
+        nsf->why = NESP_NSF_STOPPED;
+        return false;
+    }
     if (nsf->frame_index != 0) {
         nsf->frame_count = 0;       /* the first frame keeps INIT's */
     }
@@ -1211,14 +1215,18 @@ static bool maker_frame(nesp_nsf_maker_t *maker)
 bool nesp_nsf_maker_begin(nesp_nsf_maker_t *maker, const uint8_t *file, size_t len,
                           uint8_t song, uint32_t length, uint32_t fade, const char *title)
 {
+    const volatile bool *stop = maker->stop;
     memset(maker, 0, sizeof(*maker));
+    maker->stop = stop;
     maker->file = file;
     maker->file_len = len;
     maker->song = song;
     maker->length = length;
     maker->fade = fade;
     snprintf(maker->title, sizeof(maker->title), "%s", title != NULL ? title : "");
-    if (!nesp_nsf_open(&maker->nsf, file, len)
+    bool opened = nesp_nsf_open(&maker->nsf, file, len);
+    maker->nsf.stop = stop;
+    if (!opened
         || !nesp_nsf_track_end(&maker->nsf, song, length, fade, &maker->end)) {
         return false;
     }

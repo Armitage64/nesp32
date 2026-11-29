@@ -254,9 +254,11 @@ def library():
         lib.host_juke_set.argtypes = [ctypes.c_void_p, ctypes.c_uint8, ctypes.c_bool]
         for name in ("host_track_reads", "host_juke_resent", "host_juke_underruns",
                      "host_tuner_held", "host_tuner_dropped", "host_tuner_dry",
-                     "host_tuner_page"):
+                     "host_tuner_page", "host_make_begins", "host_make_stops"):
             getattr(lib, name).restype = ctypes.c_uint32
             getattr(lib, name).argtypes = [ctypes.c_void_p]
+        lib.host_make_state.restype = ctypes.c_uint8
+        lib.host_make_state.argtypes = [ctypes.c_void_p]
         lib.host_tuner_turn.restype = None
         lib.host_tuner_turn.argtypes = [ctypes.c_void_p]
         lib.host_watched.restype = ctypes.c_char_p
@@ -1098,6 +1100,20 @@ class Stick:
     def track_reads(self):
         return self._lib.host_track_reads(self._host)
 
+    @property
+    def make_begins(self):
+        """Tracks of NSFs the hal was asked to make (make_begin)."""
+        return self._lib.host_make_begins(self._host)
+
+    @property
+    def make_stops(self):
+        return self._lib.host_make_stops(self._host)
+
+    @property
+    def make_state(self):
+        """The hal's making, as one of MAKE_STATES."""
+        return MAKE_STATES[self._lib.host_make_state(self._host)]
+
     def shown(self, row):
         """A line of the nesp32's screen that the application wrote."""
         return self._lib.host_shown(self._host, row).decode("ascii")
@@ -1440,7 +1456,8 @@ def vgm_to_jbs(data, name=None, room=1 << 20):
 
 # Why an NSF's song cannot be played, as nsf.c's NESP_NSF_* number them (the
 # names apps/jukebox/tools/nsf.py gives them).
-NSF_WHY = ("ok", "not_nsf", "chips", "load", "song", "slow", "opcode", "many")
+NSF_WHY = ("ok", "not_nsf", "chips", "load", "song", "slow", "opcode", "many", "stopped")
+MAKE_STATES = ("idle", "busy", "ready", "failed")
 
 
 def nsf_frames(data, song, frames, room=1 << 22):
