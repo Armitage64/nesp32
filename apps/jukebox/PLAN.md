@@ -1111,8 +1111,11 @@ search cannot do:
    on a track to its first note, longer for a longer track. That was two
    runs of the song through the 6502 before the first byte (one for its
    end, one to count its bytes), by a task at the idle task's priority,
-   which shared its core with it half and half. Changed the same day, not
-   yet tried on a board:
+   which shared its core with it half and half. Changed the same day, and
+   tried on the same StickC Plus2, MiSTer and game: a track now begins 2
+   to 3 s after A, where it took 7 to 11. The log said the page and the
+   zip took about 1.0 and 1.55 s to fetch, and the 6502's 21 KB came from
+   the chip's own RAM, which had 69 KB still free. The changes:
    - one run: a made track's header gives its frames, from the run for
      its end, and its length as not known (`NESP_NSF_STREAM_UNKNOWN`);
      JUKE finds its end as a file's, a read that brings nothing. On a
