@@ -85,6 +85,11 @@ def top_lines(machine):
             machine.screen_text(gen_ui.TITLE_COLUMN, gen_ui.TITLE_ROW, gen_ui.TITLE_MAX).strip())
 
 
+def palettes(machine):
+    """The first two background palettes as the PPU has them, from $3F01."""
+    return list(machine.vram[0x3F01:0x3F08])
+
+
 def searching(machine):
     return machine.byte("screen") == 1
 
@@ -153,6 +158,7 @@ def opened(machine, row=0, data=None):
 def test_the_files_menu_begins_with_search_and_a_there_is_the_search_screen(machine):
     open_search(machine)
     assert machine.byte("ppu_base") == 0x92     # nametable 2, the second tiles, NMI on
+    assert palettes(machine)[:3] == list(gen_ui.SEARCH_PALETTES[0])    # NESpedia's colours
     # No Bluetooth keyboard: the field is filled for Start.
     assert field(machine) == gen_ui.KEYBOARD.field_text(gen_ui.SEARCH_DEFAULT)
     assert requests(machine, p.NESP_JUKE_CHOOSE) == []
@@ -205,6 +211,8 @@ def test_b_with_the_field_empty_is_the_menu_again(machine):
     # As after any change of list: at the track play would start.
     assert list_rows(machine)[:3] == ["  SEARCH", "> First", "  Second"]
     assert machine.byte("ppu_base") == 0x80
+    assert palettes(machine) == [color for palette in gen_ui.PALETTES[:2]   # the player's
+                                 for color in (gen_ui.BACKDROP,) + tuple(palette)][1:]
 
 
 # --- a game -----------------------------------------------------------------------------

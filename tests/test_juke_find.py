@@ -140,6 +140,21 @@ def test_a_search_asks_zophars_and_its_results_are_the_menu(finder):
         ("AD&D Heroes of the Lance", "1991 SSI"), ("Ninja Jajamaru-kun ? Caf?", "1985 Jaleco")]
 
 
+def test_a_game_listed_again_under_its_name_is_numbered(finder):
+    """Zophar's has Metroid twice, the NES's and the Famicom Disk System's,
+    alike in every column."""
+    long = "A" * 30
+    games = [("metroid", "Metroid", "", "1986", "Nintendo R&D1"),
+             ("metroid-1986", "Metroid", "", "1986", "Nintendo R&D1"),
+             ("other", "Other", "", "1990", "X"),
+             ("metroid-3", "Metroid", "", "1986", "Nintendo R&D1"),
+             ("long", long, "", "", ""), ("long-2", long, "", "", "")]
+    assert found(finder, games=games)[0] == DONE
+    assert [finder.names(index)[0] for index in range(6)] == [
+        "Metroid", "Metroid (2)", "Other", "Metroid (3)", long[:28], long[:24] + " (2)"]
+    assert finder.names(1)[1] == "1986 Nintendo R&D1"
+
+
 def test_a_search_asked_again_is_only_how_it_is_going(finder):
     finder.search(1, "mario")
     fetches = finder.stick.fetches

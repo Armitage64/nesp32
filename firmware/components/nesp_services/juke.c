@@ -1280,9 +1280,29 @@ static void held_names(nesp_juke_t *juke, uint16_t index)
     const char *first = "";
     nesp_zophar_game_t game;
     second[0] = 0;
+    char numbered[NESP_ZOPHAR_NAME];
     if (juke->list == NESP_LIST_RESULTS) {
         if (nesp_zophar_game(&find->zophar, index, &game)) {
             first = game.title;
+            /* Zophar's has some games twice under one name, with the same
+             * year and maker (Metroid: the NES's and the Famicom Disk
+             * System's): the second is "Metroid (2)", which still fits
+             * the screen's line. */
+            unsigned same = 0;
+            nesp_zophar_game_t other;
+            for (uint16_t at = 0; at < index; at++) {
+                if (nesp_zophar_game(&find->zophar, at, &other)
+                    && strcmp(other.title, game.title) == 0) {
+                    same++;
+                }
+            }
+            if (same != 0) {
+                char suffix[8];
+                int suffix_len = snprintf(suffix, sizeof(suffix), " (%u)", same + 1);
+                int keep = NESP_JUKE_TITLE_MAX - suffix_len;
+                snprintf(numbered, sizeof(numbered), "%.*s%s", keep, game.title, suffix);
+                first = numbered;
+            }
             snprintf(second, sizeof(second), game.year[0] != 0 && game.maker[0] != 0
                                                  ? "%s %s" : "%s%s", game.year, game.maker);
         }

@@ -120,6 +120,7 @@ sound_vector: .res 2            ; the routine for the rate
 state:       .res 1             ; STATE_*: the keyboard's, or a search with the nesp32
 screen:      .res 1             ; SCREEN_*
 spoke:       .res 1             ; the search screen's frame has had its exchange
+colors_due:  .res 1             ; the search screen's palettes are to be put up
 poll_wait:   .res 1             ; frames until SEARCH or OPEN is asked again
 silent:      .res 1             ; SEARCHes in a row with no reply
 search_id:   .res 1
@@ -1267,12 +1268,16 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
 
 ; From the files' SEARCH row, or back from the results: the keyboard, with
 ; the words it had. What was typed while it was not up is dropped. With no
-; keyboard to type with, an empty field is DEFAULT_QUERY's.
+; keyboard to type with, an empty field is DEFAULT_QUERY's. The screen
+; itself comes up with its palettes, NESpedia's, in the next frame.
 .proc enter_search
     lda #SCREEN_SEARCH
     sta screen
-    lda #SEARCH_PPUCTRL
-    sta ppu_base
+    lda #1
+    sta colors_due
+    lda kb_dirty                ; whatever of it was staged and not drawn as the
+    ora #DIRTY_FIELD | DIRTY_STATUS ; menu came up is drawn again
+    sta kb_dirty
     lda #STATE_SEARCH
     sta state
     lda #1
@@ -1284,24 +1289,50 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     rts
 .endproc
 
-; Back to the menu: the files', or the results'. The pulse's palette is
-; the yellow bars' again.
+; Back to the menu: the files', or the results'. The player's palettes
+; go back in the same vblank as the menu comes up.
 .proc leave_search
     lda #SCREEN_MENU
     sta screen
-    lda #PPUCTRL_NMI
-    sta ppu_base
     lda #0
     sta draw_len
-    lda #SEARCH_CURSOR_COLOR
-    sta draw_buf
-    lda #<PULSE_ADDR
-    sta draw_addr
-    lda #>PULSE_ADDR
-    sta draw_addr + 1
-    lda #1
-    sta draw_len
+    sta colors_due
+    ldx #PALETTES_LENGTH - 1
+@color:
+    lda ui_palette + 1,x
+    sta draw_buf,x
+    dex
+    bpl @color
+    lda #PPUCTRL_NMI
+    jsr stage_colors
     jmp menu_again
+.endproc
+
+; draw_buf's palettes to $3F01, and the screen to be PPUCTRL A, both in the
+; next vblank: the NMI writes the one and then sets the other.
+.proc stage_colors
+    sta ppu_base
+    lda #<PALETTES_ADDR
+    sta draw_addr
+    lda #>PALETTES_ADDR
+    sta draw_addr + 1
+    lda #PALETTES_LENGTH
+    sta draw_len
+    rts
+.endproc
+
+; The search screen comes up, with NESpedia's palettes for its keyboard.
+.proc search_colors
+    lda #0
+    sta colors_due
+    ldx #PALETTES_LENGTH - 1
+@color:
+    lda search_palettes,x
+    sta draw_buf,x
+    dex
+    bpl @color
+    lda #SEARCH_PPUCTRL
+    jmp stage_colors
 .endproc
 
 ; Start with words in the field (keyboard.inc): the search goes to the
@@ -1339,6 +1370,11 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     beq @no_quit
     jmp quit
 @no_quit:
+    lda colors_due              ; the screen comes up: nothing else is staged
+    beq @up
+    jsr search_colors
+    jmp @out
+@up:
     lda presses
     sta pad_new                 ; what keyboard.inc reads
     lda state

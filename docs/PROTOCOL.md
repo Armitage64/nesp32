@@ -1075,7 +1075,7 @@ bits 4 and 5 (`LIST_BITS`, `$30`), which no other reply's state has:
 | `LIST` | Name | The menu's rows |
 |---|---|---|
 | `$00` | FILES | the nesp32's own tracks, as above. As after every hello |
-| `$10` | RESULTS | a search's results, a game a row: `GAME` its name, `TRACK` its year and who made it (`1990 Nintendo`). CHOOSE does nothing here, and nothing plays |
+| `$10` | RESULTS | a search's results, a game a row: `GAME` its name, `TRACK` its year and who made it (`1990 Nintendo`). A name a result before had too is numbered, `Metroid (2)`: Zophar's has some games twice, alike in every column (Metroid's second is the Famicom Disk System's). CHOOSE does nothing here, and nothing plays |
 | `$20` | GAME | an opened game's tracks: `GAME` its name, `TRACK` the track's (`Track 3` where it has none), and they play as the files do |
 
 The names of a result or a game's track are held in memory, and LIST

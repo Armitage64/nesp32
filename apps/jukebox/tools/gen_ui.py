@@ -360,7 +360,14 @@ SEARCH_QUERY_MAX = 30               # nesp32's JUKE_WORDS_MAX
 SEARCH_DEFAULT = "MARIO"            # the field where there is no keyboard to type with
 SEARCH_HELP = ((26, "A : TYPE   B : DELETE, BACK"), (28, "START : SEARCH"))
 SEARCH_HELP_CART = "START : SEARCH   SELECT : MENU"
-PALETTE_CURSOR = 1                  # the yellow bars', whose colour 1 pulses here
+PALETTE_CURSOR = 1                  # the key under the cursor's; its colour 1 pulses
+# The search screen's first two palettes are NESpedia's, as its keyboard is
+# (and Weather's has the same colours): white text, the keys and the box
+# blue, the lit key pulsing from white through the logo's blues. The ROM
+# writes them in place of the player's when the screen comes up, and puts
+# the player's back when it goes. The other two, the logo's, are the same.
+SEARCH_PALETTES = ((0x21, 0x10, 0x30),     # 0: text white, the keys and the box blue
+                   (0x30, 0x10, 0x30))     # 1: the key under the cursor
 # A box round the field, one pixel thick, in the keys' colour, as
 # NESpedia's: the field fills the screen but for a column each side.
 BOX_LEFT, BOX_RIGHT = 5, 8 * 32 - 6
@@ -457,12 +464,16 @@ def search_include():
     constant("SEARCH_HELP_CART_ADDR", "$%04X" % (SEARCH_NAMETABLE + 32 * help_row
                                                  + (SCREEN_COLUMNS - len(SEARCH_HELP_CART)) // 2))
     constant("SEARCH_HELP_CART_LENGTH", len(SEARCH_HELP_CART))
-    constant("SEARCH_CURSOR_COLOR", "$%02X" % PALETTES[PALETTE_CURSOR][0],
-             "the pulse's colour, as the player has it")
+    constant("PALETTES_ADDR", "$3F01", "the first two palettes, less the backdrop")
+    constant("PALETTES_LENGTH", 4 * len(SEARCH_PALETTES) - 1)
     lines += ["", '.segment "RODATA"', "; The first tile of each row of keys, and of the space bar."]
     lines += KEYBOARD.row_tables()
     lines.append('search_help_cart: .byte "%s"' % SEARCH_HELP_CART)
     lines += KEYBOARD.light_tables(0x3F00 + 4 * PALETTE_CURSOR + 1)
+    colors = []
+    for palette in SEARCH_PALETTES:
+        colors += [BACKDROP] + list(palette)
+    lines.append("search_palettes: .byte " + ", ".join("$%02X" % c for c in colors[1:]))
     return "\n".join(lines) + "\n"
 
 
@@ -694,7 +705,7 @@ def main(argv=None):
     write_if_changed(os.path.join(args.out_dir, "search.inc"),
                      search_include().encode("ascii"))
     if args.search_preview:
-        palettes = [list(colors) for colors in PALETTES]
+        palettes = list(SEARCH_PALETTES) + list(PALETTES[len(SEARCH_PALETTES):])
         write_png(args.search_preview,
                   render(chr_bytes[SEARCH_TILES:], build_search(SEARCH_DEFAULT).nametable(),
                          palettes))
