@@ -998,6 +998,44 @@ static bool m3u_line(const uint8_t *at, const uint8_t *end, nesp_nsf_track_t *tr
     return true;
 }
 
+/* What every one of two or more titles begins with, to its last " - ",
+ * where each has more after it, taken off them all: the game and who made
+ * its music, which some playlists put ahead of every track's name ("Mega
+ * Man II - Ogeretsu Kun, Manami Matsumae, Yoshihiro Sakaguchi -
+ * Introduction"), as m3u.py does. */
+static void drop_common_lead(nesp_nsf_track_t *tracks, size_t count)
+{
+    if (count < 2) {
+        return;
+    }
+    size_t common = strlen(tracks[0].title);
+    for (size_t index = 1; index < count; index++) {
+        size_t same = 0;
+        while (same < common && tracks[index].title[same] == tracks[0].title[same]) {
+            same++;
+        }
+        common = same;
+    }
+    size_t lead = 0;
+    for (size_t at = 0; at + 3 <= common; at++) {
+        if (memcmp(tracks[0].title + at, " - ", 3) == 0) {
+            lead = at + 3;
+        }
+    }
+    if (lead == 0) {
+        return;
+    }
+    for (size_t index = 0; index < count; index++) {
+        if (strlen(tracks[index].title) <= lead) {
+            return;
+        }
+    }
+    for (size_t index = 0; index < count; index++) {
+        char *title = tracks[index].title;
+        memmove(title, title + lead, strlen(title) - lead + 1);
+    }
+}
+
 size_t nesp_m3u_tracks(const uint8_t *text, size_t len, nesp_nsf_track_t *tracks, size_t max)
 {
     size_t count = 0;
@@ -1016,6 +1054,7 @@ size_t nesp_m3u_tracks(const uint8_t *text, size_t len, nesp_nsf_track_t *tracks
         }
         at = line_end + 1;
     }
+    drop_common_lead(tracks, count < max ? count : max);
     return count;
 }
 

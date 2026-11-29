@@ -20,11 +20,18 @@ over.
 
 nesp32's nsf.c reads them the same way, and the tests hold the two to the
 same tracks.
+
+Where every title begins the same up to a " - ", that is the game's and
+its composers' names, and is taken off: Zophar's playlist for Mega Man 2
+puts "Mega Man II - Ogeretsu Kun, Manami Matsumae, Yoshihiro Sakaguchi - "
+ahead of each name, which with a title cut to TITLE_MAX bytes left none.
 """
 
+import dataclasses
+import os
 from dataclasses import dataclass
 
-TITLE_MAX = 63          # bytes of a title kept
+TITLE_MAX = 127         # bytes of a title kept
 SPACE = " \t"            # what is taken off the ends of a field: these alone
 DIGITS = "0123456789"
 
@@ -113,4 +120,23 @@ def parse(text):
             length_ms=time_ms(fields[2]) if len(fields) > 2 else None,
             fade_ms=time_ms(fields[4]) if len(fields) > 4 else None,
         ))
+    lead = _common_lead([track.title for track in tracks])
+    if lead:
+        tracks = [dataclasses.replace(track, title=track.title[len(lead):]) for track in tracks]
     return tracks
+
+
+def _common_lead(titles):
+    """What every one of two or more titles begins with, to its last " - ",
+    where each has more after it: the game and who made its music, which
+    some playlists put ahead of every track's name ("Mega Man II - Ogeretsu
+    Kun, Manami Matsumae, Yoshihiro Sakaguchi - Introduction"). "" if
+    none."""
+    if len(titles) < 2:
+        return ""
+    common = os.path.commonprefix(titles)
+    cut = common.rfind(" - ")
+    if cut < 0:
+        return ""
+    lead = common[:cut + 3]
+    return lead if all(len(title) > len(lead) for title in titles) else ""

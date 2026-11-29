@@ -467,12 +467,39 @@ def same_tracks(text):
     (b"x.nsf::NSF,2,Escaped \\ ,.5,,1:2:3:4", (1, b"Escaped", None, None)),
     (b"x.nsf::NSF,2,T,1234567,,", (1, b"T", None, None)),
     (b"x.nsf::NSF,2,T,0:00:00,,0", (1, b"T", 0, 0)),
-    (b"x.nsf::NSF,2," + b"L" * 100, (1, b"L" * 63, None, None)),
+    (b"x.nsf::NSF,2," + b"L" * 200, (1, b"L" * 127, None, None)),
     (b"x.nsf::NSF,2,\xe9t\xe9,1:00", (1, b"\xe9t\xe9", 60000, None)),
     (b"x.nsf::NSF,2,Back\\", (1, b"Back", None, None)),
 ])
 def test_a_playlists_line_is_read_as_the_python_reads_it(line, track):
     assert same_tracks(line) == [track]
+
+
+MM2 = (b"Mega Man 2 [RockMan 2 - Dr. Wily no Nazo] (1988-12-24)(Capcom).nsf::NSF,%d,"
+       b"Mega Man II - Ogeretsu Kun\\, Manami Matsumae\\, Yoshihiro Sakaguchi - %s,0:00:40,,0:00:01")
+
+
+@pytest.mark.parametrize("names, want", [
+    # Zophar's Mega Man 2: the game and its composers ahead of every name,
+    # longer than a title once was.
+    ([b"Introduction", b"Title Screen", b"Password Screen"],
+     [b"Introduction", b"Title Screen", b"Password Screen"]),
+])
+def test_what_every_title_begins_with_to_a_dash_is_taken_off(names, want):
+    text = b"\n".join(MM2 % (index + 1, name) for index, name in enumerate(names))
+    assert [title for _, title, _, _ in same_tracks(text)] == want
+
+
+@pytest.mark.parametrize("titles", [
+    [b"Stage 1 - Jungle", b"Stage 2 - Base"],       # alike, but not to a " - "
+    [b"Game - A", b"Game - "],                      # one would be left with nothing
+    [b"Game - A", b"Other - B"],
+    [b"Game - Only"],                               # one track: nothing to tell apart
+])
+def test_titles_that_are_not_so_are_kept_whole(titles):
+    text = b"\n".join(b"x.nsf::NSF,%d,%s" % (index + 1, title)
+                      for index, title in enumerate(titles))
+    assert [title for _, title, _, _ in same_tracks(text)] == [t.strip() for t in titles]
 
 
 @pytest.mark.parametrize("line", [b"# x.nsf::NSF,1,Comment", b"x.nsf::GBS,1,Other", b"x.nsf:NSF,1",

@@ -1125,9 +1125,15 @@ search cannot do:
    - the 6502's 21 KB given back when the making stops (a hello, another
      game), and in PSRAM unless 32 KB of the chip's own RAM would be left.
 
-   Found on hardware, in the README's "Not done": Mega Man II's tracks
-   all of one name, and no title, status line or clock while a game's
-   track plays. On a StickS3 with a Bluetooth keyboard paired every HTTPS
+   Found on hardware: Mega Man II's tracks all of one name. Its playlist's
+   titles are "Mega Man II - Ogeretsu Kun\, Manami Matsumae\, Yoshihiro
+   Sakaguchi - Introduction", longer than the 63 bytes a title was given,
+   so each was cut before its own name. Now a title is 127 bytes, and what
+   every title of a playlist begins with, to a " - ", is taken off (in
+   `m3u.py` and `nsf.c` alike); `tools/zophar_probe.py "mega man 2"` reads
+   them "Introduction", "Title Screen" and so on. Also found: no title,
+   status line or clock while a game's track played, which was not seen
+   again after the changes above (its cause not found). On a StickS3 with a Bluetooth keyboard paired every HTTPS
    fetch failed, the search's too, for want of the chip's own RAM (27 KB
    free); with mbedTLS's memory in PSRAM, tried the same day on a StickS3
    with an MX Keys S connected: a search (its results in 1.15 s), a game's

@@ -1595,7 +1595,7 @@ def nsf_frames_of(ms):
 
 
 class _NsfTrack(ctypes.Structure):
-    _fields_ = [("song", ctypes.c_uint8), ("title", ctypes.c_char * 64),
+    _fields_ = [("song", ctypes.c_uint8), ("title", ctypes.c_char * 128),
                 ("length_ms", ctypes.c_int64), ("fade_ms", ctypes.c_int64)]
 
 

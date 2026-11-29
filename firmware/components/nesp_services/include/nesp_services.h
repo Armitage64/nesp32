@@ -1337,7 +1337,7 @@ bool nesp_apu_level_audible(const nesp_apu_level_t *level);
 /* A track: a song of an NSF's with its name, length and fade, from the
  * .m3u beside it or from an NSFe's own chunks (apps/jukebox/tools/m3u.py
  * and nsf.py). A length or fade of -1 is one not given. */
-#define NESP_NSF_TITLE 64           /* a title's bytes, and its zero */
+#define NESP_NSF_TITLE 128          /* a title's bytes, and its zero: m3u.py's TITLE_MAX + 1 */
 typedef struct {
     uint8_t song;                   /* 0 is the NSF's first */
     char title[NESP_NSF_TITLE];
