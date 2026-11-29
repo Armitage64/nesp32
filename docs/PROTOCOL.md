@@ -1102,7 +1102,9 @@ reply is held for a repeat.
 - SEARCH asks Zophar's Domain for its NES games
   (`https://www.zophar.net/music/search?search=<words>&search_consoleid=1`),
   with a User-Agent that names nesp32 and its address. The results are as
-  many as 255. None is FAILED, `NOTHING FOUND`, and the menu stays.
+  many as 255. They are the menu once a SEARCH is answered DONE, not when
+  they come: a console that gave the search up and asks no more keeps its
+  menu. None is FAILED, `NOTHING FOUND`, and the menu stays.
 - OPEN fetches the game's page, for the link to its NSF's zip and the
   names of its songs, then the zip, and reads the NSF and its `.m3u`. The
   tracks are the playlist's, in its order; or an NSFe's own; or every song

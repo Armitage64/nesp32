@@ -1078,8 +1078,9 @@ search cannot do:
    - The files' menu's first row is `SEARCH`. The results and a game's
      tracks are the same menu, of whichever list LIST says. SEARCH and OPEN
      are asked every eighth frame until they have ended; BACK is sent
-     until answered, as BUTTON is. B with the field empty is the files'
-     menu again. The hello says version 3.
+     until answered, as BUTTON is. Select on the search screen is the
+     files' menu again (at first B with the field empty was; changed
+     2026-11-29). The hello says version 3.
    - What differs from the plan: the cursor's lines carry a result's year
      and maker, rather than a second line under each row, which the menu
      has no room for; and an OPEN that failed puts its words where the

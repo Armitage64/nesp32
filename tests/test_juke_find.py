@@ -167,6 +167,17 @@ def test_a_search_asked_again_is_only_how_it_is_going(finder):
     assert finder.stick.fetches == fetches + 1
 
 
+def test_results_a_console_gave_up_on_are_not_the_menu_until_it_asks(finder):
+    """The console asked, then left the search screen with Select: the
+    results come, and its menu stays the files until it asks again."""
+    finder.search(1, "mario")
+    answer(finder.stick, search_page(GAMES))
+    finder.wait(50)
+    assert finder.menu() == (FILES, 3, 0)
+    assert finder.search(1, "mario") == (DONE, 1, None)
+    assert finder.menu() == (RESULTS, 4, 0)
+
+
 def test_a_search_that_finds_nothing_says_so_and_the_menu_stays(finder):
     assert found(finder, games=[]) == (FAILED, 1, "NOTHING FOUND")
     assert finder.menu() == (FILES, 3, 0)

@@ -1075,9 +1075,11 @@ static void drop_game(nesp_juke_t *juke)
     find->head_of = NONE;
 }
 
-/* What zophar.c has done about the last SEARCH or OPEN. A game opened is
- * taken in tick, which may wait for the hal to let go of the last. True:
- * something is under way, to be looked at again soon. */
+/* What zophar.c has done about the last SEARCH or OPEN. Results found are
+ * the menu once a SEARCH asks, so that the console hears it in the same
+ * reply. A game opened is taken in tick, which may wait for the hal to let
+ * go of the last. True: something is under way, to be looked at again
+ * soon. */
 static bool follow(nesp_juke_t *juke, bool in_tick)
 {
     struct nesp_juke_find *find = juke->find;
@@ -1096,7 +1098,9 @@ static bool follow(nesp_juke_t *juke, bool in_tick)
             set_why(find->open_why, why);
         }
         find->doing = DOING_NONE;
-    } else if (find->doing == DOING_SEARCH && state == NESP_ZOPHAR_FOUND) {
+    } else if (find->doing == DOING_SEARCH && state == NESP_ZOPHAR_FOUND && !in_tick) {
+        /* Only on the way to a SEARCH's reply: a console that gave the
+         * search up, and asks no more, keeps the menu it is on. */
         find->doing = DOING_NONE;
         find->results = nesp_zophar_games(&find->zophar);
         if (find->results > NESP_JUKE_LIST_MAX) {
@@ -1136,7 +1140,9 @@ static bool follow(nesp_juke_t *juke, bool in_tick)
         find->open_state = NESP_FIND_DONE;
         show_list(juke, NESP_LIST_GAME);
     }
-    return find->doing != DOING_NONE;
+    /* Results waiting for the console's SEARCH need no more ticks. */
+    return find->doing != DOING_NONE
+           && !(find->doing == DOING_SEARCH && state == NESP_ZOPHAR_FOUND);
 }
 
 /* The room for a search, made at the first: false if there is none. */

@@ -135,8 +135,10 @@ colours, which it puts up in place of the player's while it is shown. A
 opens a game: the nesp32 fetches its NSF, and its tracks are the menu,
 which play as the files do, after a second or two while the nesp32 runs
 the song through once for its length. B goes back a list: from a game to
-the results, from the results to the search screen, which keeps the words,
-and from there, with the field empty, to the files. What went wrong is
+the results, and from the results to the search screen, which keeps the
+words; there, Select is the files again, and gives up a search under way.
+On the files' menu the cursor on `SEARCH` shows `SEARCH BY GAME` where a
+track's name goes. What went wrong is
 said in the nesp32's own words: on the search screen's status line
 (`NOTHING FOUND`, `THE NESP32 HAS NO WI-FI`, `UPDATE NESP32` for a firmware
 from before the search), or, for a game, where the cursor's names go
@@ -148,9 +150,9 @@ lets go of it. Tested on py65 against nesp32's own firmware code
 |---|---|---|---|
 | **D-pad** | over the keys | the game before or after, a page | the track before or after, a page |
 | **A** | type the key; on the arrow, small letters or capitals | open the game | play the track |
-| **B** | delete a character; with none, back to the files | back to the search screen | back to the results |
+| **B** | delete a character | back to the search screen | back to the results |
 | **Start** | search | open the game | play the track |
-| **Select** | on nesp32's cartridge, back to its menu | the same | the same |
+| **Select** | back to the files, also on nesp32's cartridge; a search under way is given up | on nesp32's cartridge, back to its menu | the same |
 
 The search screen is in nametable 2, with tiles of its own in the CHR's
 second 4 KB, which the player's screen leaves empty; `tools/gen_ui.py

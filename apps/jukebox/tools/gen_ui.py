@@ -355,15 +355,16 @@ def build_screens():
 SEARCH_NAMETABLE = 0x2800
 SEARCH_TILES = 0x1000
 SEARCH_PROMPT_COLUMN, SEARCH_PROMPT_ROW = 1, 10
-SEARCH_PROMPT = "SEARCH ZOPHAR'S DOMAIN"
+SEARCH_PROMPT = "SEARCH BY GAME"
 SEARCH_FIELD_COLUMN, SEARCH_FIELD_ROW = 1, 12
 SEARCH_KEY_COLUMN, SEARCH_KEY_ROW = 6, 15
 SEARCH_STATUS_COLUMN, SEARCH_STATUS_ROW = 2, 24
 SEARCH_COLUMNS = 28                 # nesp32's JUKE_WHY: its words for the screen
 SEARCH_QUERY_MAX = 30               # nesp32's JUKE_WORDS_MAX
 SEARCH_DEFAULT = "MARIO"            # the field where there is no keyboard to type with
-SEARCH_HELP = ((26, "A : TYPE   B : DELETE, BACK"), (28, "START : SEARCH"))
-SEARCH_HELP_CART = "START : SEARCH   SELECT : MENU"
+# Select is the menu again, on the cartridge too: there it is the
+# cartridge's menu from everywhere else.
+SEARCH_HELP = ((26, "A : TYPE   B : DELETE"), (28, "START : SEARCH   SELECT : BACK"))
 PALETTE_CURSOR = 1                  # the key under the cursor's; its colour 1 pulses
 # The search screen's first two palettes are NESpedia's, as its keyboard is
 # (and Weather's has the same colours): white text, the keys and the box
@@ -462,17 +463,10 @@ def search_include():
     constant("SEARCH_NAMETABLE", "$%04X" % SEARCH_NAMETABLE)
     constant("SEARCH_PPUCTRL", "$%02X" % (0x80 | 0x10 | (SEARCH_NAMETABLE - 0x2000) // 0x400),
              "NMI on, its nametable, the second tiles")
-    help_row, help_text = SEARCH_HELP[-1]
-    if not len(help_text) <= len(SEARCH_HELP_CART) <= SCREEN_COLUMNS:
-        raise ValueError("the cartridge's help must cover the last line of SEARCH_HELP")
-    constant("SEARCH_HELP_CART_ADDR", "$%04X" % (SEARCH_NAMETABLE + 32 * help_row
-                                                 + (SCREEN_COLUMNS - len(SEARCH_HELP_CART)) // 2))
-    constant("SEARCH_HELP_CART_LENGTH", len(SEARCH_HELP_CART))
     constant("PALETTES_ADDR", "$3F01", "the first two palettes, less the backdrop")
     constant("PALETTES_LENGTH", 4 * len(SEARCH_PALETTES) - 1)
     lines += ["", '.segment "RODATA"', "; The first tile of each row of keys, and of the space bar."]
     lines += KEYBOARD.row_tables()
-    lines.append('search_help_cart: .byte "%s"' % SEARCH_HELP_CART)
     lines += KEYBOARD.light_tables(0x3F00 + 4 * PALETTE_CURSOR + 1)
     colors = []
     for palette in SEARCH_PALETTES:

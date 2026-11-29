@@ -19,7 +19,7 @@ import gen_ui
 from conftest import NESP32
 from link_harness import LinkConsole
 from linked import files, press, short_track, wait_for
-from nes_harness import PAD_A, PAD_B, PAD_DOWN, PAD_START, PAD_UP
+from nes_harness import PAD_A, PAD_B, PAD_DOWN, PAD_SELECT, PAD_START, PAD_UP
 
 sys.path.insert(0, os.path.join(NESP32, "tests"))
 from test_zophar import GAMES, SITE, ZIP_HOST, answer, game_page, nsf_file, search_page, zip_of  # noqa: E402
@@ -201,18 +201,50 @@ def test_a_nesp32_with_no_wi_fi_says_so(machine):
     wait_for(machine, lambda: search_status(machine) == "THE NESP32 HAS NO WI-FI", limit=60)
 
 
-def test_b_with_the_field_empty_is_the_menu_again(machine):
+def test_b_deletes_and_never_leaves(machine):
     open_search(machine)
-    for _ in range(len(gen_ui.SEARCH_DEFAULT)):
+    for _ in range(len(gen_ui.SEARCH_DEFAULT) + 2):
         tap(machine, PAD_B)
+    machine.run(20)
     assert field(machine) == gen_ui.KEYBOARD.field_text("") and searching(machine)
-    tap(machine, PAD_B)
+
+
+def test_select_is_the_menu_again_with_the_words_kept(machine):
+    open_search(machine)
+    tap(machine, PAD_SELECT)
     wait_for(machine, lambda: settled(machine), limit=60)
     # As after any change of list: at the track play would start.
     assert list_rows(machine)[:3] == ["  SEARCH", "> First", "  Second"]
     assert machine.byte("ppu_base") == 0x80
     assert palettes(machine) == [color for palette in gen_ui.PALETTES[:2]   # the player's
                                  for color in (gen_ui.BACKDROP,) + tuple(palette)][1:]
+    tap(machine, PAD_UP)
+    tap(machine, PAD_A)
+    wait_for(machine, lambda: searching(machine) and not machine.byte("draw_len"), limit=60)
+    assert field(machine) == gen_ui.KEYBOARD.field_text(gen_ui.SEARCH_DEFAULT)
+
+
+def test_select_during_a_search_gives_it_up_and_its_results_do_not_follow(machine):
+    open_search(machine)
+    tap(machine, PAD_START)
+    wait_for(machine, lambda: machine.stick.fetch_wants_head, limit=30)
+    tap(machine, PAD_SELECT)
+    wait_for(machine, lambda: settled(machine), limit=60)
+    answer(machine.stick, search_page(GAMES))       # they come after all
+    machine.run(60)
+    assert settled(machine) and machine.byte("menu_list") == p.NESP_LIST_FILES
+    assert list_rows(machine)[:3] == ["  SEARCH", "> First", "  Second"]
+
+
+def test_on_the_cartridge_select_on_the_search_screen_is_back_too(link_rom):
+    tracks = [("Game - First", short_track())]
+    machine = LinkConsole(*link_rom, tracks=files(tracks))
+    machine.run(2)                                  # no cartridge's stub here: on_cart by hand
+    machine.memory[machine.labels["on_cart"]] = 1
+    wait_for(machine, lambda: machine.byte("greeted") and settled(machine), limit=120)
+    open_search(machine)
+    tap(machine, PAD_SELECT)
+    wait_for(machine, lambda: settled(machine), limit=60)     # the menu, not the cartridge's
 
 
 # --- a game -----------------------------------------------------------------------------

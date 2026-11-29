@@ -691,7 +691,7 @@ def test_the_menu_lists_the_tracks_with_the_cursors_game_and_name_over_it(menu):
     menu_is_up(machine)
     assert list_rows(machine) == names(0, 8, 0)    # SEARCH, which says what it is
     assert (game_line(machine).strip(), title_line(machine).strip()) == (
-        "", "SEARCH ZOPHAR'S DOMAIN")
+        "", "SEARCH BY GAME")
     assert machine.byte("link_state") == LINK_STOPPED and choose_requests(machine) == []
 
 

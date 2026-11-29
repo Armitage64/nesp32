@@ -56,7 +56,8 @@
 ; search screen (nes/lib/keyboard.inc, NESpedia's keyboard), for a search of
 ; Zophar's Domain, which the nesp32 makes (JUKE SEARCH). Start sends the
 ; words, and they go again every eighth frame until the nesp32 says how it
-; ended; B with the field empty is the menu again. The search's results are
+; ended; Select is the menu again, and gives up a search under way. The
+; search's results are
 ; then the menu, a game a row: A opens one (JUKE OPEN, likewise asked again
 ; until it has ended), and its tracks are the menu, which play as the
 ; files do. B is the list before (JUKE BACK): from a game's tracks the
@@ -199,7 +200,7 @@ STATUS_HOST = $FF               ; the text is in status_buf
 .assert * - status_texts < 256, error, "too many status texts"
 search_row_text: .byte "SEARCH"
 SEARCH_ROW_LENGTH = * - search_row_text
-search_title: .byte "SEARCH ZOPHAR'S DOMAIN"
+search_title: .byte "SEARCH BY GAME"
 SEARCH_TITLE_LENGTH = * - search_title
 .assert SEARCH_TITLE_LENGTH <= TITLE_MAX, error, "the search's title is too wide"
 .assert QUERY_MAX = NESP_JUKE_WORDS_MAX, error, "the field is a search's words"
@@ -248,17 +249,6 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     cmp #CART_STUB_FIRST
     bne @alone
     inc on_cart
-    lda #>SEARCH_HELP_CART_ADDR ; on the cartridge, the search's help says Select
-    sta PPUADDR                 ; is its menu (rendering is still off)
-    lda #<SEARCH_HELP_CART_ADDR
-    sta PPUADDR
-    ldx #0
-@help:
-    lda search_help_cart,x
-    sta PPUDATA
-    inx
-    cpx #SEARCH_HELP_CART_LENGTH
-    bne @help
 @alone:
     rts
 .endproc
@@ -1391,12 +1381,18 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     ldx #0
     stx pad_new
     sta presses
-    and #PAD_SELECT
-    beq @no_quit
-    lda on_cart
-    beq @no_quit
-    jmp quit
-@no_quit:
+    and #PAD_SELECT             ; Select: the menu, here also on the cartridge,
+    beq @no_back                ; and a search under way given up
+    lda #STATE_SEARCH
+    sta state
+    lda #1
+    sta typed_stale
+    lda #SEARCH_NONE
+    jsr set_status
+    lda #0
+    sta pad_new
+    jmp leave_search
+@no_back:
     lda colors_due              ; the screen comes up: nothing else is staged
     beq @up
     jsr search_colors
@@ -1407,15 +1403,6 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     lda state
     cmp #STATE_LOADING
     beq @loading
-    lda presses                 ; B with nothing to delete: the menu
-    and #PAD_B
-    beq @keys
-    lda query_len
-    bne @keys
-    lda #0
-    sta pad_new
-    jmp leave_search
-@keys:
     jsr kb_frame
     jmp @out
 @loading:

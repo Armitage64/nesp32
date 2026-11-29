@@ -185,9 +185,11 @@ LIST reply of another list than the menu shows is the menu again. On the
 files' menu the first row is `SEARCH`, which the nesp32 does not count:
 the ROM's rows are the nesp32's numbers plus one there. A result's row is
 its game's name, and the cursor's lines are the game's name and its year
-and maker; a game's track's row is its name. B with the search's field
-empty is the files' menu, which needs no request: the nesp32 is on the
-files from BACK already.
+and maker; a game's track's row is its name. Select on the search screen
+is the files' menu, which needs no request: the nesp32 is on the files
+from BACK already, and stays on them though a search given up so finds
+its results, since they are its menu only once a SEARCH has been told
+DONE.
 
 A game's track plays as a file's does, after a wait of a second or two
 while the nesp32 runs the song through once for its length: the stream
