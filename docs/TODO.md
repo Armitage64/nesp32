@@ -34,8 +34,9 @@ on it. Each program in `apps/` keeps its own list in its README.
   whose report may be laid out otherwise
   ([the firmware](../firmware/README.md), "A Bluetooth keyboard").
 - **One slow reply early after a nesp32 starts.** Seen 2026-11-29 on
-  both boards, after every boot: the log's slowest reply 6.4 to 7.4 ms
-  within the first seconds, and never more than about 0.2 ms after. A
+  both boards, after most boots: the log's slowest reply 3.5 to 7.4 ms
+  within the first seconds (once on a StickC Plus2 0.74 ms), and never
+  more than about 0.2 ms after. A
   console gives the nesp32 a few milliseconds, so a reply that slow is
   missed and asked again. Not looked into: a hello while Wi-Fi is still
   joining is a guess.
