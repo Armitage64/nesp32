@@ -326,8 +326,6 @@ the rest. Starting the nesp32 again frees it; so does Reset.
   hardware 2026-11-29, on the MiSTer with a StickC Plus2: the lines where
   a track's game, name and clock go disappear while it plays. The files'
   tracks show them. Not looked into.
-- See also nesp32's [`docs/TODO.md`](../../docs/TODO.md): HTTPS fails on a
-  StickS3 with a Bluetooth keyboard paired, so the search does too.
 - **The rest of the controller during a sound.** Only A is looked at,
   which pauses; Start, Left, Right and B work once it has. They are behind
   the controller's shift register, which is clocked only with the line to
