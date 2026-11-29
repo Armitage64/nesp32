@@ -121,7 +121,7 @@ def open_search(machine):
     """Up from the first track to SEARCH, and A."""
     tap(machine, PAD_UP)
     wait_for(machine, lambda: settled(machine), limit=60)
-    assert list_rows(machine)[0] == "> SEARCH"
+    assert list_rows(machine)[0] == "> [SEARCH]"
     tap(machine, PAD_A)
     wait_for(machine, lambda: searching(machine) and not machine.byte("draw_len")
              and field(machine).startswith(gen_ui.SEARCH_DEFAULT), limit=120)
@@ -214,7 +214,7 @@ def test_select_is_the_menu_again_with_the_words_kept(machine):
     tap(machine, PAD_SELECT)
     wait_for(machine, lambda: settled(machine), limit=60)
     # As after any change of list: at the track play would start.
-    assert list_rows(machine)[:3] == ["  SEARCH", "> First", "  Second"]
+    assert list_rows(machine)[:3] == ["  [SEARCH]", "> First", "  Second"]
     assert machine.byte("ppu_base") == 0x80
     assert palettes(machine) == [color for palette in gen_ui.PALETTES[:2]   # the player's
                                  for color in (gen_ui.BACKDROP,) + tuple(palette)][1:]
@@ -233,7 +233,7 @@ def test_select_during_a_search_gives_it_up_and_its_results_do_not_follow(machin
     answer(machine.stick, search_page(GAMES))       # they come after all
     machine.run(60)
     assert settled(machine) and machine.byte("menu_list") == p.NESP_LIST_FILES
-    assert list_rows(machine)[:3] == ["  SEARCH", "> First", "  Second"]
+    assert list_rows(machine)[:3] == ["  [SEARCH]", "> First", "  Second"]
 
 
 def test_on_the_cartridge_select_on_the_search_screen_is_back_too(link_rom):

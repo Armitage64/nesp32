@@ -198,7 +198,7 @@ SEARCH_SILENT = * - status_texts
     status_text "NO ANSWER FROM THE NESP32"
 STATUS_HOST = $FF               ; the text is in status_buf
 .assert * - status_texts < 256, error, "too many status texts"
-search_row_text: .byte "SEARCH"
+search_row_text: .byte "[SEARCH]"
 SEARCH_ROW_LENGTH = * - search_row_text
 search_title: .byte "SEARCH BY GAME"
 SEARCH_TITLE_LENGTH = * - search_title

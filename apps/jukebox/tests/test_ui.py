@@ -559,7 +559,7 @@ def test_a_nesp32_that_stops_brings_the_menu_back_and_start_plays_again(link_rom
     machine.stick.set_juke(loops=LOOPS)
     wait_for(machine, lambda: machine.byte("playing") == 0, limit=20)
     menu_is_up(machine)
-    assert list_rows(machine)[:4] == ["  SEARCH", "> First track", "  Second track", ""]
+    assert list_rows(machine)[:4] == ["  [SEARCH]", "> First track", "  Second track", ""]
     assert time_line(machine).strip("\x00") == "" and status_line(machine) == ""
     played = len(machine.played_frames())
     press(machine, PAD_START)
@@ -591,7 +591,7 @@ def test_down_and_a_on_the_menu_play_the_second_track(link_rom, demo):
     menu_is_up(machine)
     press(machine, PAD_DOWN)
     menu_is_up(machine)
-    assert list_rows(machine)[:3] == ["  SEARCH", "  First track", "> Second track"]
+    assert list_rows(machine)[:3] == ["  [SEARCH]", "  First track", "> Second track"]
     assert title_line(machine).strip() == "Second track"     # the cursor's, over the menu
     press(machine, PAD_A)
     machine.run_until_played(40)
@@ -672,7 +672,7 @@ def tap(machine, buttons):
 def names(first, last, cursor):
     """The menu's rows first to last, by their place in it: the first is
     SEARCH, and row n is track n - 1."""
-    return [("> " if n == cursor else "  ") + ("Track %02d" % (n - 1) if n else "SEARCH")
+    return [("> " if n == cursor else "  ") + ("Track %02d" % (n - 1) if n else "[SEARCH]")
             for n in range(first, last)]
 
 
@@ -734,7 +734,7 @@ def test_b_while_music_plays_is_the_menu_at_its_track(link_rom, demo):
     tap(machine, PAD_B)
     assert button_requests(machine) == [p.NESP_PRESS_STOP]
     menu_is_up(machine)
-    assert list_rows(machine)[:4] == ["  SEARCH", "> First track", "  Second track", ""]
+    assert list_rows(machine)[:4] == ["  [SEARCH]", "> First track", "  Second track", ""]
     assert foot_line(machine) == FOOT["ALONE"] and machine.memory[0x4015] == 0
     assert not machine.byte("playing")
     tap(machine, PAD_DOWN)
@@ -748,7 +748,7 @@ def test_with_no_music_the_menu_is_empty_and_a_chooses_nothing(link_rom):
     machine = LinkConsole(*link_rom)
     machine.run(30)
     assert status_line(machine) == "NO MUSIC FOUND"
-    assert list_rows(machine) == ["> SEARCH"] + [""] * 7     # the search, still
+    assert list_rows(machine) == ["> [SEARCH]"] + [""] * 7     # the search, still
     assert foot_line(machine) == FOOT["SEARCH"]
     tap(machine, PAD_DOWN)
     tap(machine, PAD_UP)
