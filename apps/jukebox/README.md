@@ -122,7 +122,7 @@ is answered and done once, however noisy the line.
 
 ### Music from Zophar's Domain
 
-The files' menu begins with a row of its own, `SEARCH`. A there is the
+The files' menu begins with a row of its own, `[SEARCH INTERNET]`. A there is the
 search screen: NESpedia's keyboard, shared with it (nesp32's
 `nes/lib/keyboard.inc`), and a Bluetooth keyboard paired with the nesp32
 types as it does there. Start, or Enter, has the nesp32 search Zophar's
@@ -137,7 +137,7 @@ which play as the files do, after a second or two while the nesp32 runs
 the song through once for its length. B goes back a list: from a game to
 the results, and from the results to the search screen, which keeps the
 words; there, Select is the files again, and gives up a search under way.
-On the files' menu the cursor on `SEARCH` shows `SEARCH BY GAME` where a
+On the files' menu the cursor on `[SEARCH INTERNET]` shows `SEARCH BY GAME` where a
 track's name goes. What went wrong is
 said in the nesp32's own words: on the search screen's status line
 (`NOTHING FOUND`, `THE NESP32 HAS NO WI-FI`, `UPDATE NESP32` for a firmware

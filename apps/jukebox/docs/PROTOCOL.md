@@ -182,7 +182,7 @@ answers SEARCH with NO_OP is from before them: the search screen says
 
 The menu is whichever list LIST's state says, in its bits 4 and 5, and a
 LIST reply of another list than the menu shows is the menu again. On the
-files' menu the first row is `SEARCH`, which the nesp32 does not count:
+files' menu the first row is `[SEARCH INTERNET]`, which the nesp32 does not count:
 the ROM's rows are the nesp32's numbers plus one there. A result's row is
 its game's name, and the cursor's lines are the game's name and its year
 and maker; a game's track's row is its name. Select on the search screen
