@@ -322,6 +322,13 @@ the rest. Starting the nesp32 again frees it; so does Reset.
   neither has been worked out further than on paper.
 - A long run with nesp32's firmware, and sound at 7748 and 13559 samples a
   second on hardware.
+- **A nesp32's clock out by more than 1% at 20338 or 23244 samples a
+  second.** Their routines follow each byte's start bit a cycle at a time,
+  which keeps up with a line that is out by less than a cycle a byte: 1.3%
+  at 23244, and on py65 they lost the sound at 1.3% either way. They lock
+  on over the lead 2 cycles at a time, and on py65 played whole from 1%
+  slow to 1% fast wherever they began. A nesp32's UART is far nearer than
+  that; how near is not measured.
 - **A gap in a sound at 20338 or 23244 samples a second.** Their routines
   track each start bit from the one before and go by the clock, so they
   read a gap as bytes of mark, which they play at the DAC's middle, and
