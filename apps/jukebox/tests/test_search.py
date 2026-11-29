@@ -285,3 +285,38 @@ def test_the_search_screen_s_writes_end_inside_vblank(machine):
     open_search(machine)
     machine.run(60)                                 # the cursor's colour pulses
     assert 0 < max(machine.ppu_write_offsets) < PPU_WRITE_BUDGET
+
+
+def foot(machine):
+    return machine.screen_text(gen_ui.FOOT_COLUMN, gen_ui.HELP_ROW, gen_ui.FOOT_WIDTH).strip()
+
+
+def test_the_foot_says_what_a_does_on_the_row_the_cursor_is_on(machine):
+    feet = dict(gen_ui.FOOT_TEXT)
+    wait_for(machine, lambda: foot(machine) == feet["ALONE"], limit=30)   # at a track
+    tap(machine, PAD_UP)
+    wait_for(machine, lambda: settled(machine) and foot(machine) == feet["SEARCH"], limit=60)
+    tap(machine, PAD_DOWN)
+    wait_for(machine, lambda: settled(machine) and foot(machine) == feet["ALONE"], limit=60)
+    tap(machine, PAD_UP)
+    tap(machine, PAD_A)
+    wait_for(machine, lambda: searching(machine), limit=60)
+    tap(machine, PAD_START)
+    wait_for(machine, lambda: machine.stick.fetch_wants_head, limit=30)
+    answer(machine.stick, search_page(GAMES))
+    wait_for(machine, lambda: settled(machine) and foot(machine) == feet["OPEN"], limit=120)
+    opened(machine)
+    wait_for(machine, lambda: settled(machine) and machine.byte("menu_list") == p.NESP_LIST_GAME
+             and foot(machine) == feet["GAME"], limit=120)
+
+
+def test_on_the_cartridge_the_files_feet_say_select_is_its_menu(link_rom):
+    tracks = [("Game - First", short_track())]
+    machine = LinkConsole(*link_rom, tracks=files(tracks))
+    machine.run(2)                                  # no cartridge's stub here: on_cart by hand
+    machine.memory[machine.labels["on_cart"]] = 1
+    wait_for(machine, lambda: machine.byte("greeted") and settled(machine), limit=120)
+    feet = dict(gen_ui.FOOT_TEXT)
+    wait_for(machine, lambda: foot(machine) == feet["CART"], limit=30)
+    tap(machine, PAD_UP)
+    wait_for(machine, lambda: foot(machine) == feet["SEARCH_CART"], limit=60)

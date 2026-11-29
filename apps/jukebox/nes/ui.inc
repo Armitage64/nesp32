@@ -167,10 +167,10 @@ LINE_COUNT = * - line_bit
 .ifdef LINK
 ; Where each foot's text is in foot_text, by FOOT_*.
 foot_place:
-.repeat 4, index
+.repeat FOOT_COUNT, index
     .byte index * FOOT_WIDTH
 .endrepeat
-.assert FOOT_ALONE = 0 && FOOT_CART = 1 && FOOT_PLAIN = 2 && FOOT_BACK = 3, error, "foot_place"
+.assert FOOT_COUNT * FOOT_WIDTH <= 256, error, "foot_place's offsets are bytes"
 .endif
 
 .segment "CODE"

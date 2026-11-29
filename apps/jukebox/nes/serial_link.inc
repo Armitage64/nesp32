@@ -681,15 +681,42 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     rts
 .endproc
 
-; The foot: on the menu, A chooses, and on the cartridge Select is its
-; menu; in the player, A plays and pauses, and B is the menu again but
-; while sampled sound plays, when it cannot be read. B never leaves the
+; The foot: on the menu, what A does on the row the cursor is on, and B
+; where there is a list before this one. On the files' menu: at SEARCH,
+; search, and at a track, play; on the cartridge, also that Select is its
+; menu. In the results, A opens a game; in a game's tracks, plays one. In
+; the player, A plays and pauses, and B is the menu again but while
+; sampled sound plays, when it cannot be read. B never leaves the
 ; program, so that B pressed again and again cannot.
 .proc pick_foot
     lda view
     bne @player
-    lda #FOOT_CART
+    lda menu_list
+    cmp #NESP_LIST_RESULTS
+    bne @not_results
+    lda #FOOT_OPEN
+    jmp @set
+@not_results:
+    cmp #NESP_LIST_GAME
+    bne @files
+    lda #FOOT_GAME
+    jmp @set
+@files:
     ldx on_cart
+    lda menu_extra              ; the cursor on SEARCH
+    beq @track
+    lda menu_new
+    bne @track                  ; the menu still coming: where it was
+    lda menu_cursor
+    bne @track
+    lda #FOOT_SEARCH_CART
+    cpx #0
+    bne @set
+    lda #FOOT_SEARCH
+    jmp @set
+@track:
+    lda #FOOT_CART
+    cpx #0
     bne @set
     lda #FOOT_ALONE
     jmp @set

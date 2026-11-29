@@ -122,7 +122,7 @@ def play(rom, frames, nmis, **kwargs):
 def test_the_screen_is_the_one_the_generator_laid_out(rom, link_rom):
     link, standalone = gen_ui.build_screens()
     for paths, screen, help_text in ((rom, standalone, gen_ui.HELP_STANDALONE),
-                                     (link_rom, link, "A : PLAY")):
+                                     (link_rom, link, "A : SEARCH")):    # no music: at SEARCH
         machine = Console(*paths) if paths is rom else LinkConsole(*paths)
         machine.run(1)
         # Nothing has been drawn over it yet but the status line.
@@ -749,7 +749,7 @@ def test_with_no_music_the_menu_is_empty_and_a_chooses_nothing(link_rom):
     machine.run(30)
     assert status_line(machine) == "NO MUSIC FOUND"
     assert list_rows(machine) == ["> SEARCH"] + [""] * 7     # the search, still
-    assert foot_line(machine) == FOOT["ALONE"]
+    assert foot_line(machine) == FOOT["SEARCH"]
     tap(machine, PAD_DOWN)
     tap(machine, PAD_UP)
     machine.run(10)

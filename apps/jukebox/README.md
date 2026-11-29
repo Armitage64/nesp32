@@ -94,8 +94,11 @@ The link ROM begins with a menu of the nesp32's tracks, a row each where
 the bars go, and the game and name of the one the cursor is on above it.
 It is the menu whenever the music is stopped, with the cursor on the
 track it was at. The foot of the screen says what the buttons do: on the
-menu `A : PLAY`, and on the cartridge `SELECT : MENU`; with the music
-playing, a picture each for play and pause, and `B : BACK`.
+menu, what A does on the row the cursor is on (`A : SEARCH` on the first,
+`A : PLAY` on a track; `A : OPEN   B : BACK` in a search's results,
+`A : PLAY   B : BACK` in a game's tracks), and on the files' menu on the
+cartridge `SELECT : MENU`; with the music playing, a picture each for play
+and pause, and `B : BACK`.
 
 Controller 1:
 

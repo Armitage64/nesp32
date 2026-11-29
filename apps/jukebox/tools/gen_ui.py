@@ -60,16 +60,20 @@ BASELINE_ROW = BAR_ROW + BAR_ROWS
 HELP_ROW = 26
 HELP_STANDALONE = "START=PAUSE"
 # The link ROM's foot, which it writes, by its FOOT_* numbers; NPR's is the
-# same. PLAY and PAUSE are pictures, in tiles of their own (ICONS), and
+# same. On the menus it says what A does on the row the cursor is on. PLAY and PAUSE are pictures, in tiles of their own (ICONS), and
 # stand for them here. B is read only with the NMI on, so not while
 # sampled sound plays: then the foot says nothing of it. Select, which is
 # the cartridge's menu from anywhere, is on the menu's foot alone.
 PLAY, PAUSE = "\x01", "\x02"
 A_HELP = "A : " + PLAY + "/" + PAUSE
-FOOT_TEXT = (("ALONE", "A : PLAY"),                 # the menu of a ROM built by itself
-             ("CART", "A : PLAY   SELECT : MENU"),  # the menu, on the cartridge
+FOOT_TEXT = (("ALONE", "A : PLAY"),                 # the files' menu, at a track, by itself
+             ("CART", "A : PLAY   SELECT : MENU"),  # the same on the cartridge
              ("PLAIN", A_HELP),                     # sampled sound playing
-             ("BACK", A_HELP + "   B : BACK"))      # music, or a sound paused
+             ("BACK", A_HELP + "   B : BACK"),      # music, or a sound paused
+             ("SEARCH", "A : SEARCH"),              # the files' menu, at SEARCH, by itself
+             ("SEARCH_CART", "A : SEARCH   SELECT : MENU"),     # the same on the cartridge
+             ("OPEN", "A : OPEN   B : BACK"),       # a search's results
+             ("GAME", "A : PLAY   B : BACK"))       # an opened game's tracks
 FOOT_WIDTH = max(len(text) for _, text in FOOT_TEXT)
 FOOT_COLUMN = (SCREEN_COLUMNS - FOOT_WIDTH) // 2
 # The pictures, in the font's cell: 5 x 7 from the second column.
@@ -587,6 +591,7 @@ def ui_include(screen):
         "LIST_NAME = %d             ; the track's name, after the cursor" % len(CURSOR),
     ]
     lines += ["FOOT_%s = %d" % (name, index) for index, (name, _) in enumerate(FOOT_TEXT)]
+    lines.append("FOOT_COUNT = %d" % len(FOOT_TEXT))
     lines += [
         "GAME_ADDR = $%04X" % address(GAME_COLUMN, GAME_ROW),
         "TITLE_ADDR = $%04X" % address(TITLE_COLUMN, TITLE_ROW),
