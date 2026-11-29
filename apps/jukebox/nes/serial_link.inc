@@ -52,6 +52,17 @@
 ; and the nesp32 says the music is paused, so the stream is asked for until
 ; it says otherwise; then the sound is, and goes on from where it was left.
 ;
+; The files' menu begins with a row of its own, SEARCH: A there is the
+; search screen (nes/lib/keyboard.inc, NESpedia's keyboard), for a search of
+; Zophar's Domain, which the nesp32 makes (JUKE SEARCH). Start sends the
+; words, and they go again every eighth frame until the nesp32 says how it
+; ended; B with the field empty is the menu again. The search's results are
+; then the menu, a game a row: A opens one (JUKE OPEN, likewise asked again
+; until it has ended), and its tracks are the menu, which play as the
+; files do. B is the list before (JUKE BACK): from a game's tracks the
+; results, and from the results the search screen. Which list the menu is,
+; the nesp32 says in every LIST reply.
+;
 ; The nesp32 knows this ROM by its hello, which goes out before anything
 ; else and again whenever the nesp32 says it has no such service in use: it
 ; was switched off and on, and has forgotten the hello.
@@ -59,17 +70,18 @@
 OUT0_MARK = $01
 
 NESP_RX_MASK = $3F              ; replies of up to 63 bytes
-NESP_TX_MAX  = 10               ; the hello, with its three services
+NESP_TX_MAX  = 1 + NESP_JUKE_WORDS_MAX   ; a search: its id and its words
 NESP_CRC_TABLE = 1              ; 35 cycles a byte: a reply is checked and in the
                                 ; ring well inside the frame it arrived in
 .define NESP_APP "JUKE"
-NESP_APP_VERSION = 2
+NESP_APP_VERSION = 3              ; 3: the search of Zophar's Domain
 
 NESP_KEY_PAD = 1                ; the Bluetooth keyboard's keys as the controller's buttons
 .include "nesp.inc"
 .include "pcm_rates.inc"
+.include "search.inc"               ; the search screen's layout (tools/gen_ui.py)
 
-.assert NESP_TX_MAX = NESP_HELLO_FIXED + 3, error, "the hello names three services"
+.assert NESP_TX_MAX >= NESP_HELLO_FIXED + 3, error, "the hello names three services"
 
 ; JUKE STREAM's reply (nesp32's docs/PROTOCOL.md): the state of the music,
 ; the epoch its bytes belong to, and the bytes.
@@ -103,6 +115,30 @@ credit:      .res 1             ; bytes of room this frame's request says there 
 rx_count:    .res 1             ; bytes of the stream in the reply
 sound_vector: .res 2            ; the routine for the rate
 
+.segment "ZEROPAGE"
+; The search (nes/lib/keyboard.inc takes state, query and status_buf).
+state:       .res 1             ; STATE_*: the keyboard's, or a search with the nesp32
+screen:      .res 1             ; SCREEN_*
+spoke:       .res 1             ; the search screen's frame has had its exchange
+poll_wait:   .res 1             ; frames until SEARCH or OPEN is asked again
+silent:      .res 1             ; SEARCHes in a row with no reply
+search_id:   .res 1
+open_id:     .res 1
+open_row:    .res 1             ; the result being opened
+kbd_asked:   .res 1             ; whether a keyboard is paired has been asked
+back_pending: .res 1            ; B asked for the list before this one
+back_sending: .res 1            ; BACK is out and unanswered: the frames it has left
+menu_list:   .res 1             ; NESP_LIST_*: which list the menu is
+menu_extra:  .res 1             ; 1 on the files' menu, whose first row is SEARCH
+query_len:   .res 1
+presses:     .res 1             ; the main loop's copy of pad_new
+list_left:   .res 1             ; ask_list's and show_name's: characters still to copy,
+list_line:   .res 1             ; the line they go on,
+list_from:   .res 1             ; and where they come from in the reply
+.segment "LOWRAM"
+query:       .res QUERY_MAX
+status_buf:  .res COLUMNS       ; the nesp32's words for a search that failed
+
 .segment "BSS"
 greeted:     .res 1             ; the nesp32 has answered this ROM's hello
 link_epoch:  .res 1             ; the epoch of what the ring holds
@@ -120,10 +156,6 @@ menu_cursor: .res 1             ; the one A plays
 menu_top:    .res 1             ; the one on its first row
 paint_rows:  .res 1             ; a bit for each of its rows still to draw, first row lowest
 list_asked:  .res 1             ; the track a LIST asked about
-presses:     .res 1             ; the main loop's copy of pad_new
-list_left:   .res 1             ; ask_list's and show_name's: characters still to copy,
-list_line:   .res 1             ; the line they go on,
-list_from:   .res 1             ; and where they come from in the reply
 on_cart:     .res 1             ; this is on nesp32's cartridge, which has a menu
 keys_ok:     .res 1             ; the hello had KBD: what is typed is asked for
 key_at:      .res 1             ; ask_keys's: the next key of its reply
@@ -132,6 +164,50 @@ KEYS_ROOM = 2 * CREDIT_MAX      ; while the ring has less room than this
 
 VIEW_MENU   = 0
 VIEW_PLAYER = 1
+
+SCREEN_MENU   = 0               ; the menu and the player, nametable 0
+SCREEN_SEARCH = 1               ; the keyboard, nametable 2
+STATE_SEARCH  = 0               ; the keyboard takes keys
+STATE_LOADING = 1               ; a search is with the nesp32
+STATE_OPENING = 2               ; NESpedia's: past here draw_buf is wanted
+POLL_MASK  = $07                ; SEARCH and OPEN every eighth frame
+SILENT_MAX = 225                ; SEARCHes with no reply before giving up: 30 s
+; JUKE SEARCH's and OPEN's replies: how it stands, the id, and why it failed.
+FIND_STATE = nesp_reply
+FIND_ID    = nesp_reply + 1
+FIND_WHY   = nesp_reply + 2
+
+; The search screen's status line (keyboard.inc), COLUMNS wide, centered.
+.macro status_text text
+    .res (COLUMNS - .strlen(text)) / 2, ' '
+    .byte text
+    .res COLUMNS - .strlen(text) - (COLUMNS - .strlen(text)) / 2, ' '
+.endmacro
+
+.segment "RODATA"
+status_texts:
+SEARCH_NONE = * - status_texts
+    .res COLUMNS, ' '
+SEARCH_BUSY = * - status_texts
+    status_text "SEARCHING..."
+SEARCH_UPDATE = * - status_texts
+    status_text "UPDATE NESP32"
+SEARCH_SILENT = * - status_texts
+    status_text "NO ANSWER FROM THE NESP32"
+STATUS_HOST = $FF               ; the text is in status_buf
+.assert * - status_texts < 256, error, "too many status texts"
+search_row_text: .byte "SEARCH"
+SEARCH_ROW_LENGTH = * - search_row_text
+search_title: .byte "SEARCH ZOPHAR'S DOMAIN"
+SEARCH_TITLE_LENGTH = * - search_title
+.assert SEARCH_TITLE_LENGTH <= TITLE_MAX, error, "the search's title is too wide"
+.assert QUERY_MAX = NESP_JUKE_WORDS_MAX, error, "the field is a search's words"
+.assert COLUMNS = NESP_JUKE_WHY, error, "the status line is the nesp32's words"
+
+.include "keyboard.inc"
+
+link_typed = nesp_reply + 1     ; KBD KEYS's characters (link_keys)
+link_key_queue = nesp_key_queue
 
 ; The cartridge's reset stub (nesp32's nes/cart/gen_cart.py) is at the same
 ; place in every program's bank: an `inc` of itself, which resets the
@@ -166,10 +242,22 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     sta JOY1
     lda #$FF                    ; no view yet: the first is the menu
     sta view
+    jsr kb_init
     lda CART_STUB
     cmp #CART_STUB_FIRST
     bne @alone
     inc on_cart
+    lda #>SEARCH_HELP_CART_ADDR ; on the cartridge, the search's help says Select
+    sta PPUADDR                 ; is its menu (rendering is still off)
+    lda #<SEARCH_HELP_CART_ADDR
+    sta PPUADDR
+    ldx #0
+@help:
+    lda search_help_cart,x
+    sta PPUDATA
+    inx
+    cpx #SEARCH_HELP_CART_LENGTH
+    bne @help
 @alone:
     rts
 .endproc
@@ -191,6 +279,10 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
 ; new frame at once; one that ended inside its frame, good or not, leaves
 ; the next for the next NMI.
 .proc link_service
+    lda screen
+    beq @menu
+    jmp search_frame
+@menu:
     jsr menu_frame
     lda greeted
     bne @greeted
@@ -201,6 +293,32 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     jsr nesp_again              ; the same request, byte for byte: done once
     jmp button_answer           ; however often it is heard
 @no_resend:
+    lda back_sending
+    beq @no_back_resend
+    jsr nesp_again              ; BACK too
+    jmp back_answer
+@no_back_resend:
+    lda back_pending
+    beq @no_back
+    lda #0
+    sta back_pending
+    lda #BUTTON_TRIES
+    sta back_sending
+    lda #NESP_SVC_JUKE
+    ldx #NESP_JUKE_BACK
+    ldy #0
+    jsr nesp_call
+    jmp back_answer
+@no_back:
+    lda opening
+    beq @no_open
+    lda poll_wait
+    beq @open
+    dec poll_wait
+    jmp @no_open
+@open:
+    jmp ask_open
+@no_open:
     lda choose_pending
     beq @no_choice
     sec
@@ -287,6 +405,9 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     dex
 @greeted:
     stx keys_ok
+    lda #0                      ; a keyboard may have been paired since
+    sta kbd_asked
+    sta opening                 ; and the nesp32 has forgotten what was found
     lda #1
     sta greeted
     sta link_fresh              ; whatever the ring holds, the nesp32 knows nothing of it
@@ -413,14 +534,54 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     beq @done
     jmp link_button
 @menu:
-    lda menu_new                ; B: nothing to go back to
+    lda opening                 ; a game being opened: B gives it up
+    beq @not_opening
+    lda presses
+    and #PAD_B
+    beq @done
+    lda #0
+    sta opening
+    rts
+@not_opening:
+    lda menu_new
     bne @done
+    lda presses                 ; B: the list before, but from the files'
+    and #PAD_B
+    beq @not_back
+    lda menu_list
+    cmp #NESP_LIST_FILES
+    beq @done
+    lda #1
+    sta back_pending
+    rts
+@not_back:
     lda menu_count
     beq @done                   ; nothing to choose
     lda presses
     and #PAD_A | PAD_START
     beq @move
-    ldx menu_cursor
+    lda menu_extra              ; the files' first row is the search
+    beq @row
+    lda menu_cursor
+    bne @track
+    jmp enter_search
+@row:
+    lda menu_list               ; a result is opened
+    cmp #NESP_LIST_RESULTS
+    bne @track
+    lda menu_cursor
+    sta open_row
+    inc open_id
+    lda #1
+    sta opening
+    lda #0
+    sta poll_wait
+    rts
+@track:
+    lda menu_cursor             ; a track is played: CHOOSE's index, plus one
+    sec
+    sbc menu_extra
+    tax
     inx
     stx choose_pending
     rts
@@ -580,6 +741,55 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     adc menu_top
     cmp menu_count
     bcs @blank
+    ora #0                      ; a track's or a result's row: its names come
+    bne @done                   ; with ask_list's reply
+    lda menu_extra
+    beq @done
+    jmp search_row
+.endproc
+
+; Row X is the files' first, SEARCH, which needs no names: drawn now, and
+; with the cursor on it, its words where a track's game and name go.
+.proc search_row
+    jsr row_place
+    ldy #LIST_WIDTH - 1
+    lda #' '
+@clear:
+    sta row_buf,y
+    dey
+    bpl @clear
+    ldy #SEARCH_ROW_LENGTH - 1
+@text:
+    lda search_row_text,y
+    sta row_buf + LIST_NAME,y
+    dey
+    bpl @text
+    inc row_dirty
+    lda menu_cursor
+    bne @done
+    ldy #LIST_NAME - 1
+@cursor:
+    lda list_cursor,y
+    sta row_buf,y
+    dey
+    bpl @cursor
+    ldx #TITLE_MAX - 1
+    lda #' '
+@blank:
+    sta game_buf,x
+    sta title_buf,x
+    dex
+    bpl @blank
+    ldx #SEARCH_TITLE_LENGTH - 1
+@title:
+    lda search_title,x
+    sta title_buf + (TITLE_MAX - SEARCH_TITLE_LENGTH) / 2,x
+    dex
+    bpl @title
+    lda #PENDING_GAME | PENDING_TITLE
+    ora text_pending
+    sta text_pending
+@done:
     rts
 .endproc
 
@@ -623,6 +833,11 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     adc menu_top
     cmp menu_count
     bcs @none
+    cmp #0                      ; the SEARCH row has no names to ask for;
+    bne @want                   ; X, the row, is row_place's
+    ldy menu_extra
+    bne @none
+@want:
     clc
     rts
 @none:
@@ -636,6 +851,8 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
 ; cursor's are where a track's game and name go.
 .proc ask_list
     sta list_asked
+    sec                         ; the nesp32's numbers have no SEARCH row
+    sbc menu_extra
     sta nesp_request
     lda #NESP_SVC_JUKE
     ldx #NESP_JUKE_LIST
@@ -652,16 +869,36 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     cmp #3
     bcc @heard                  ; not a reply to this at all
     jsr take_state
+    lda nesp_reply              ; which list the menu is
+    and #NESP_LIST_BITS
+    tax
     lda menu_new
     beq @known
-    lda LIST_COUNT              ; the menu has come
+    stx menu_list               ; the menu has come
+    ldy #0
+    cpx #NESP_LIST_FILES
+    bne @extra
+    iny
+@extra:
+    sty menu_extra
+    jsr listed_count
     sta menu_count
     lda LIST_CURRENT
-    cmp menu_count
+    cmp LIST_COUNT
     bcc @current
-    lda #0
+    lda #0                      ; none: the first row
+    beq @set_cursor
 @current:
+    clc
+    adc menu_extra
+    bcs @cursor_first
+@set_cursor:
     sta menu_cursor
+    jmp @placed
+@cursor_first:
+    lda #0
+    beq @set_cursor
+@placed:
     lda #0
     sta menu_new
     sta menu_top
@@ -671,9 +908,12 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
 @heard:
     jmp link_heard
 @known:
-    lda LIST_COUNT
+    cpx menu_list
+    bne @other                  ; another list now
+    jsr listed_count
     cmp menu_count
     beq @same
+@other:
     jsr menu_again              ; the nesp32 has other tracks now
     jmp link_heard
 @same:
@@ -681,6 +921,8 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     cmp #LIST_HEAD
     bcc @heard                  ; no names yet: asked again next frame
     lda LIST_INDEX
+    clc
+    adc menu_extra
     cmp list_asked
     bne @heard
     jsr row_track               ; and the row still wants them
@@ -704,6 +946,13 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     dey
     bpl @cursor
 @name:
+    lda menu_list               ; a result's row is its game's name
+    cmp #NESP_LIST_RESULTS
+    bne @track_name
+    ldx #LIST_HEAD
+    lda LIST_GAME
+    jmp @length
+@track_name:
     lda LIST_GAME               ; where the track's name is, and how long
     clc
     adc #LIST_HEAD
@@ -713,6 +962,8 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     sbc LIST_GAME
     sbc #LIST_HEAD              ; carry is set
     bcc @drawn
+@length:
+    cmp #0
     beq @drawn
     tay
     cpy #LIST_WIDTH - LIST_NAME
@@ -751,6 +1002,18 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     sbc #LIST_HEAD              ; carry is set
     jsr show_name
     jmp link_heard
+.endproc
+
+; The menu's rows of the list the LIST reply counts: its count, and on the
+; files' a row more for SEARCH, as many as 255.
+.proc listed_count
+    lda LIST_COUNT
+    clc
+    adc menu_extra
+    bcc @fits
+    lda #255
+@fits:
+    rts
 .endproc
 
 ; A name from the reply, from nesp_reply + Y and A long, centered on the
@@ -898,6 +1161,7 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
     lda #0
     sta greeted
     sta button_sending
+    sta back_sending
     jmp link_heard
 .endproc
 
@@ -913,6 +1177,345 @@ row_bit: .byte $01, $02, $04, $08, $10, $20, $40, $80
 @silent:
     dec button_sending
     jmp link_silent
+.endproc
+
+; BACK's reply: the list the menu is now. From the results it is the
+; search screen, with the words that found them; otherwise the menu of it.
+.proc back_answer
+    bcs @silent
+    cmp #NESP_ST_OK
+    bne @refused
+    lda #0
+    sta back_sending
+    lda nesp_reply_len
+    beq @heard
+    lda nesp_reply
+    cmp #NESP_LIST_FILES
+    bne @menu
+    lda menu_list
+    cmp #NESP_LIST_RESULTS
+    bne @menu
+    jsr menu_again
+    jsr enter_search
+    jmp link_heard
+@menu:
+    jsr menu_again
+@heard:
+    jmp link_heard
+@refused:
+    jmp link_refused
+@silent:
+    dec back_sending
+    jmp link_silent
+.endproc
+
+; JUKE OPEN: the result the cursor was on, opened, or how that is going.
+; Done, its tracks are the menu; failed, the nesp32's words are where the
+; cursor's names go, until the cursor moves.
+.proc ask_open
+    lda #POLL_MASK
+    sta poll_wait
+    lda open_id
+    sta nesp_request
+    lda open_row
+    sta nesp_request + 1
+    lda #NESP_SVC_JUKE
+    ldx #NESP_JUKE_OPEN
+    ldy #2
+    jsr nesp_call
+    bcc @came
+    jmp link_silent
+@came:
+    cmp #NESP_ST_OK
+    beq @ok
+    jmp link_refused
+@ok:
+    lda nesp_reply_len
+    cmp #2
+    bcc @heard
+    lda FIND_ID
+    cmp open_id
+    bne @heard                  ; an older one's
+    lda FIND_STATE
+    cmp #NESP_FIND_BUSY
+    beq @heard
+    lda #0
+    sta opening
+    lda FIND_STATE
+    cmp #NESP_FIND_DONE
+    bne @failed
+    jsr menu_again
+@heard:
+    jmp link_heard
+@failed:
+    ldy #NESP_JUKE_WHY          ; its words, less the spaces after them
+@trim:
+    lda FIND_WHY - 1,y
+    cmp #' '
+    bne @trimmed
+    dey
+    bne @trim
+@trimmed:
+    tya
+    ldx #LINE_TITLE
+    ldy #FIND_WHY - nesp_reply
+    jsr show_name
+    jmp link_heard
+.endproc
+
+; --- the search screen -----------------------------------------------------------
+
+; From the files' SEARCH row, or back from the results: the keyboard, with
+; the words it had. What was typed while it was not up is dropped. With no
+; keyboard to type with, an empty field is DEFAULT_QUERY's.
+.proc enter_search
+    lda #SCREEN_SEARCH
+    sta screen
+    lda #SEARCH_PPUCTRL
+    sta ppu_base
+    lda #STATE_SEARCH
+    sta state
+    lda #1
+    sta typed_stale
+    lda keys_ok
+    bne @done
+    jmp kb_default
+@done:
+    rts
+.endproc
+
+; Back to the menu: the files', or the results'. The pulse's palette is
+; the yellow bars' again.
+.proc leave_search
+    lda #SCREEN_MENU
+    sta screen
+    lda #PPUCTRL_NMI
+    sta ppu_base
+    lda #0
+    sta draw_len
+    lda #SEARCH_CURSOR_COLOR
+    sta draw_buf
+    lda #<PULSE_ADDR
+    sta draw_addr
+    lda #>PULSE_ADDR
+    sta draw_addr + 1
+    lda #1
+    sta draw_len
+    jmp menu_again
+.endproc
+
+; Start with words in the field (keyboard.inc): the search goes to the
+; nesp32 with the next frame, and again every eighth until it has ended.
+.proc kb_search
+    inc search_id
+    lda #0
+    sta silent
+    sta poll_wait
+    lda #STATE_LOADING
+    sta state
+    lda #SEARCH_BUSY
+    jmp set_status
+.endproc
+
+; A frame of the search screen: the keyboard, or a search with the nesp32,
+; and the frame's one exchange: a hello if the nesp32 needs one, what was
+; typed on a Bluetooth keyboard (keyboard.inc's link_keys), or SEARCH.
+.proc search_frame
+    lda #0
+    sta spoke
+    lda greeted
+    bne @greeted
+    inc spoke
+    jsr say_hello
+@greeted:
+    jsr nesp_key_next           ; a key typed that stands for buttons
+    ora pad_new
+    ldx #0
+    stx pad_new
+    sta presses
+    and #PAD_SELECT
+    beq @no_quit
+    lda on_cart
+    beq @no_quit
+    jmp quit
+@no_quit:
+    lda presses
+    sta pad_new                 ; what keyboard.inc reads
+    lda state
+    cmp #STATE_LOADING
+    beq @loading
+    lda presses                 ; B with nothing to delete: the menu
+    and #PAD_B
+    beq @keys
+    lda query_len
+    bne @keys
+    lda #0
+    sta pad_new
+    jmp leave_search
+@keys:
+    jsr kb_frame
+    jmp @out
+@loading:
+    jsr kb_draw
+    lda presses                 ; B gives the search up
+    and #PAD_B
+    beq @poll
+    lda #STATE_SEARCH
+    sta state
+    lda #1
+    sta typed_stale
+    lda #SEARCH_NONE
+    jsr set_status
+    jmp @out
+@poll:
+    jsr poll_search
+@out:
+    lda #0
+    sta pad_new
+    rts
+.endproc
+
+; The status line says A, and a search can be made again.
+.proc search_failed
+    jsr set_status
+    lda #STATE_SEARCH
+    sta state
+    lda #1
+    sta typed_stale
+    rts
+.endproc
+
+; JUKE SEARCH, every eighth frame: the words, or how it is going. Found,
+; the results are the menu; failed, the nesp32 says why on the status line.
+.proc poll_search
+    lda spoke
+    bne @out
+    lda poll_wait
+    beq @ask
+    dec poll_wait
+@out:
+    rts
+@ask:
+    inc spoke
+    lda #POLL_MASK
+    sta poll_wait
+    lda search_id
+    sta nesp_request
+    ldx #0
+@copy:
+    cpx query_len
+    beq @copied
+    lda query,x
+    sta nesp_request + 1,x
+    inx
+    bne @copy
+@copied:
+    inx
+    txa
+    tay
+    lda #NESP_SVC_JUKE
+    ldx #NESP_JUKE_SEARCH
+    jsr nesp_call
+    bcc @came
+    jsr link_silent
+    inc silent
+    lda silent
+    cmp #SILENT_MAX
+    bcc @out
+    lda #SEARCH_SILENT
+    jmp search_failed
+@came:
+    cmp #NESP_ST_OK
+    beq @ok
+    cmp #NESP_ST_NO_OP          ; a nesp32 from before the search
+    bne @refused
+    jsr link_heard
+    lda #SEARCH_UPDATE
+    jmp search_failed
+@refused:
+    jmp link_refused
+@ok:
+    jsr link_heard
+    lda #0
+    sta silent
+    lda nesp_reply_len
+    cmp #2
+    bcc @out
+    lda FIND_ID
+    cmp search_id
+    bne @out                    ; an older search's
+    lda FIND_STATE
+    cmp #NESP_FIND_DONE
+    beq @found
+    cmp #NESP_FIND_FAILED
+    bne @out
+    ldx #COLUMNS - 1
+@why:
+    lda FIND_WHY,x
+    sta status_buf,x
+    dex
+    bpl @why
+    lda #STATUS_HOST
+    jmp search_failed
+@found:
+    lda #SEARCH_NONE
+    jsr search_failed
+    jmp leave_search
+.endproc
+
+; What was typed on the Bluetooth keyboard, for keyboard.inc: carry clear
+; with A characters at link_typed, or set with none (no KBD, no reply, or
+; this frame's exchange already made). The first asking after a hello is
+; whether a keyboard is paired at all: if not, the field is DEFAULT_QUERY.
+.proc link_keys
+    lda spoke
+    bne @none
+    lda keys_ok
+    beq @none
+    inc spoke
+    lda kbd_asked
+    bne @keys
+    lda #NESP_SVC_KBD
+    ldx #NESP_KBD_STATE
+    ldy #0
+    jsr nesp_call
+    bcs @silent
+    cmp #NESP_ST_OK
+    bne @refused
+    jsr link_heard
+    inc kbd_asked
+    lda nesp_reply + 2          ; the length of its name: 0 for none paired
+    bne @paired
+    jsr kb_default
+    sec
+    rts
+@paired:
+    jsr kb_paired
+    sec
+    rts
+@keys:
+    lda #NESP_SVC_KBD
+    ldx #NESP_KBD_KEYS
+    ldy #0
+    jsr nesp_call
+    bcs @silent
+    cmp #NESP_ST_OK
+    bne @refused
+    jsr link_heard
+    lda nesp_reply
+    cmp #NESP_KBD_KEYS_MAX + 1
+    bcs @none
+    clc
+    rts
+@silent:
+    jsr link_silent
+@none:
+    sec
+    rts
+@refused:
+    jsr link_refused
+    sec
+    rts
 .endproc
 
 ; Ask for more of the stream, sized to the room in the ring, and take what

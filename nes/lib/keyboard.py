@@ -169,7 +169,7 @@ class Keyboard:
         constant("QUERY_MAX", self.query_max)
         constant("ALT", "$%02X" % ALT, "a character in the second colour")
         constant("FIELD_ADDR", "$%04X" % self.address(self.field_column, self.field_row))
-        constant("STATUS_ADDR", "$%04X" % self.address(self.status_column, self.status_row))
+        constant("KB_STATUS_ADDR", "$%04X" % self.address(self.status_column, self.status_row))
         constant("KEY_ROWS", len(KEYS), "rows of keys; the space bar is the row after")
         constant("KEY_COLUMNS", len(KEYS[0]))
         constant("KEY_STEP", KEY_STEP)

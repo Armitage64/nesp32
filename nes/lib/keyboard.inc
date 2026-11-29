@@ -2,7 +2,7 @@
 ; to fill it from. NESpedia's and the jukebox's (apps/wiki, apps/jukebox),
 ; laid out by each ROM's generator through keyboard.py, which writes the
 ; numbers and tables below take: KEY_ROWS, KEY_COLUMNS, KEY_STEP, COLUMNS,
-; QUERY_MAX, CURSOR_CHAR, ALT, FIELD_ADDR, STATUS_ADDR, key_row_lo and _hi,
+; QUERY_MAX, CURSOR_CHAR, ALT, FIELD_ADDR, KB_STATUS_ADDR, key_row_lo and _hi,
 ; key_chars, the key_attr_ and space_attr_ tables, PULSE_ADDR, PULSE_STEPS,
 ; pulse_colors, default_query and DEFAULT_LENGTH.
 ;
@@ -510,9 +510,9 @@ row_first: .byte 0, KEY_COLUMNS, 2 * KEY_COLUMNS, 3 * KEY_COLUMNS
     cpx #COLUMNS
     bne @host
 @status_out:
-    lda #<STATUS_ADDR
+    lda #<KB_STATUS_ADDR
     sta draw_addr
-    lda #>STATUS_ADDR
+    lda #>KB_STATUS_ADDR
     sta draw_addr + 1
     stx draw_len
 @done:

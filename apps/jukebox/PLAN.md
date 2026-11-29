@@ -1056,6 +1056,49 @@ search cannot do:
    a first pass takes on an ESP32 is still phase 7's to measure.
 6. **The console's search and menus**, tested on py65 against the
    service, as NESpedia's are.
+
+   **Done on a computer, 2026-11-28.** The link ROM, still 16 KB (its PRG
+   now ends at `$F266`, 3.4 KB short of the vectors):
+   - NESpedia's keyboard is shared, as planned: `keyboard.inc` is nesp32's
+     `nes/lib/keyboard.inc`, and its layout and font `nes/lib/keyboard.py`,
+     which NESpedia's `gen_screen.py` and the jukebox's `gen_ui.py` both
+     lay out with. What is NESpedia's own stayed there: its status texts
+     and what Start does (`kb_search`). With only the numbers moved,
+     NESpedia's ROMs were byte for byte as before; its 88 tests pass.
+   - The search screen is in nametable 2 (the ROM mirrors horizontally),
+     with tiles of its own in the CHR's second 4 KB, which the player left
+     empty: so the 8 KB of CHR were enough, and the jukebox did not have
+     to become a 32 KB program. The NMI writes what the keyboard stages,
+     and PPUCTRL picks the screen. The cursor's pulse borrows the yellow
+     bars' palette, given back when the menu is up again.
+   - The three buffers the search needs (the field, the nesp32's words, the
+     keyboard's staging) are at `$0100-$0159`, the bottom of the stack
+     page: BSS was full, and the stack goes down from `$01FF` a few dozen
+     bytes at most.
+   - The files' menu's first row is `SEARCH`. The results and a game's
+     tracks are the same menu, of whichever list LIST says. SEARCH and OPEN
+     are asked every eighth frame until they have ended; BACK is sent
+     until answered, as BUTTON is. B with the field empty is the files'
+     menu again. The hello says version 3.
+   - What differs from the plan: the cursor's lines carry a result's year
+     and maker, rather than a second line under each row, which the menu
+     has no room for; and an OPEN that failed puts its words where the
+     cursor's name goes, until the cursor moves.
+
+   Tested (`tests/test_search.py`, 12 tests, the ROM on py65 joined to
+   nesp32's firmware code over the cycle-exact line, made-up pages as the
+   Internet): SEARCH as the files' first row and A on it; Start searching
+   and the results as the menu, with their years and makers; the search
+   asked every eighth frame and fetched once; nothing found, no Wi-Fi; B
+   with the field empty; words typed on a Bluetooth keyboard and Enter; a
+   game opened and its tracks the menu; a track of it played (the tune's
+   writes heard); a VRC6 NSF refused by name; B from a game to the results
+   to the search screen with its words; the search screen's PPU writes
+   inside vblank. The menu's tests were brought to the SEARCH row.
+
+   Not tested: a firmware from before the search answering SEARCH with
+   NO_OP (`UPDATE NESP32`), which the computer's nesp32 cannot be made to
+   be, since it has the op.
 7. **On hardware**: a StickS3 and a StickC Plus2, a real NES and the
    MiSTer with SNAC, each told apart in the README. The time the 6502
    takes on each board, and how long from A on a game to its first note.

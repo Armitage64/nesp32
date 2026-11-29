@@ -117,6 +117,38 @@ buttons, so the name on the screen changes when the new track's first
 frame plays, about a quarter of a second later. A press is sent until it
 is answered and done once, however noisy the line.
 
+### Music from Zophar's Domain
+
+The files' menu begins with a row of its own, `SEARCH`. A there is the
+search screen: NESpedia's keyboard, shared with it (nesp32's
+`nes/lib/keyboard.inc`), and a Bluetooth keyboard paired with the nesp32
+types as it does there. Start, or Enter, has the nesp32 search Zophar's
+Domain's NES music for the words, and the results are then the menu, a
+game a row, with its year and who made it where a track's name goes. A
+opens a game: the nesp32 fetches its NSF, and its tracks are the menu,
+which play as the files do, after a second or two while the nesp32 runs
+the song through once for its length. B goes back a list: from a game to
+the results, from the results to the search screen, which keeps the words,
+and from there, with the field empty, to the files. What went wrong is
+said in the nesp32's own words: on the search screen's status line
+(`NOTHING FOUND`, `THE NESP32 HAS NO WI-FI`, `UPDATE NESP32` for a firmware
+from before the search), or, for a game, where the cursor's names go
+(`NEEDS VRC6`). Nothing is kept on the nesp32: a reset of the console
+lets go of it. Tested on py65 against nesp32's own firmware code
+(`tests/test_search.py`); not yet on a console.
+
+| Button | Search screen | Results | A game's tracks |
+|---|---|---|---|
+| **D-pad** | over the keys | the game before or after, a page | the track before or after, a page |
+| **A** | type the key; on the arrow, small letters or capitals | open the game | play the track |
+| **B** | delete a character; with none, back to the files | back to the search screen | back to the results |
+| **Start** | search | open the game | play the track |
+| **Select** | on nesp32's cartridge, back to its menu | the same | the same |
+
+The search screen is in nametable 2, with tiles of its own in the CHR's
+second 4 KB, which the player's screen leaves empty; `tools/gen_ui.py
+build --search-preview search.png` draws it.
+
 The link ROM's status line also says what is wrong with the other end:
 `WAITING FOR LINK` when nothing answers, `UPDATE NESP32` when the firmware
 there has no jukebox in it, and `NO MUSIC FOUND` when it has no tracks.
@@ -266,14 +298,14 @@ the rest. Starting the nesp32 again frees it; so does Reset.
 
 ## Not done
 
-- **Music from Zophar's Domain.** A search on the console, and the
-  nesp32 fetching a game's NSF and playing it, with nothing kept in
-  flash. Begun: the NSF's player, its tracks' lengths and fades, a track
-  made as it plays, and the search, a game's page and its zip read from
-  Zophar's are in nesp32's firmware and tested on a computer (the reading
-  of Zophar's against the site too, with `tools/zophar_probe.py`), but
-  nothing on a nesp32 uses them yet, and the console cannot ask.
-  [`PLAN.md`](PLAN.md), "Planned: music from Zophar's Domain (NSF)".
+- **Music from Zophar's Domain on hardware.** The search, the results and
+  a game's tracks work on a computer: the ROM on py65 against nesp32's
+  firmware code, with made-up pages as the Internet, and the reading of
+  Zophar's against the site with `tools/zophar_probe.py`. Neither the
+  firmware's part nor the ROM's has run on a nesp32 or a console, and how
+  long a game's track takes to begin on an ESP32 is not measured.
+  [`PLAN.md`](PLAN.md), "Planned: music from Zophar's Domain (NSF)",
+  phase 7.
 - **The rest of the controller during a sound.** Only A is looked at,
   which pauses; Start, Left, Right and B work once it has. They are behind
   the controller's shift register, which is clocked only with the line to
