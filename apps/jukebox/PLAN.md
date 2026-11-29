@@ -1128,7 +1128,10 @@ search cannot do:
    Found on hardware, in the README's "Not done": Mega Man II's tracks
    all of one name, and no title, status line or clock while a game's
    track plays. On a StickS3 with a Bluetooth keyboard paired every HTTPS
-   fetch failed, the search's too: nesp32's `docs/TODO.md`.
+   fetch failed, the search's too, for want of the chip's own RAM (27 KB
+   free); with mbedTLS's memory in PSRAM, tried the same day on a StickS3
+   with an MX Keys S connected: a search (its results in 1.15 s), a game's
+   page and zip, and a track of it played, its 6502 in PSRAM.
 
 ### Not settled yet
 
