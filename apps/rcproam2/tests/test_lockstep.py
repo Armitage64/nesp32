@@ -1,0 +1,154 @@
+"""A session between two simulated consoles, each with a nesp32 and a
+network between: the game is the same on both, tick for tick, whatever
+the network and the nesp32s do to the timing. After Rescue Rangers'
+tests (apps/rescuerangers/tests/test_lockstep.py)."""
+
+import pytest
+
+from drive import PAD_B, PAD_LEFT, PAD_RIGHT, PAD_START
+from netplay import NOT_GAME, Table
+from wire import ms
+
+NMI_MODE_NUMBER = "NMI_MODE_NUMBER"
+RACE_MODE = 0
+INITIALS_MODE = 3
+NET_SESSION = 0x0007            # in the PRG RAM (net/ticks.inc)
+
+
+def modes(table):
+    return tuple(console.byte(NMI_MODE_NUMBER) for console in table.consoles)
+
+
+def to_race(table):
+    """From a session's start to a race for two: the initials screen, where
+    player 2 joins by holding Start on its own console, and each player's
+    Start confirms their initials; then the screen before the race, which
+    Start on player 1's console moves on from. Presses are held for a
+    while, as a network that stalls may make a short one no tick at all."""
+    for _ in range(600):
+        if modes(table) == (INITIALS_MODE, INITIALS_MODE):
+            break
+        table.run(1)
+    assert modes(table) == (INITIALS_MODE, INITIALS_MODE)
+    table.run(60)
+    script = [(0, PAD_START)] * 20 + [(0, 0)] * 30 + [(0, PAD_START)] * 8 + [(0, 0)] * 60
+    script += ([(PAD_START, 0)] * 8 + [(0, 0)] * 60) * 2
+    for pads in script:
+        table.run(1, pads)
+    for _ in range(80):
+        if modes(table) == (RACE_MODE, RACE_MODE):
+            break
+        table.run(8, (PAD_START, 0))
+        table.run(30)
+    assert modes(table) == (RACE_MODE, RACE_MODE)
+
+
+def drive(table, frames):
+    """The gas on both, and some steering."""
+    for frame in range(frames):
+        turn = frame // 90 % 4
+        steer = PAD_LEFT if turn == 1 else PAD_RIGHT if turn == 3 else 0
+        table.run(1, (PAD_B | steer, PAD_B | (steer ^ (PAD_LEFT | PAD_RIGHT) if steer else 0)))
+
+
+@pytest.mark.parametrize("delay", [ms(10), ms(40)])
+def test_a_race_for_two(net_console, delay):
+    """A session to a race, and a while of it: the same game on both
+    consoles at every tick, both in the race, the session still up."""
+    table = Table(net_console, delay=delay)
+    table.start()
+    to_race(table)
+    drive(table, 900)
+    ticks = table.same_game()
+    assert ticks > 1000
+    for console in table.consoles:
+        assert console.byte("net_mode") == 1
+        assert console.byte(NMI_MODE_NUMBER) == RACE_MODE
+
+
+def _net_rate():
+    """NET_RATE, the Makefile's: the session's line the netplay ROM asks for."""
+    import os
+    import re
+    with open(os.path.join(os.path.dirname(__file__), "..", "Makefile")) as handle:
+        return int(re.search(r"^NET_RATE \?= (\d+)", handle.read(), re.M).group(1))
+
+
+RATE = _net_rate()
+CAR_X = 0x0504                  # a car's place across the track: in the digest's pages
+
+
+def race(table, frames=300):
+    """A session to a race for two, and a while of it. The ticks both
+    consoles took, the game alike on both before each."""
+    table.start()
+    to_race(table)
+    drive(table, frames)
+    return table.same_game()
+
+
+def not_game(address):
+    """Not one of the bytes that keep each console's own time (NOT_GAME)."""
+    return all(not start <= address < end for start, end in NOT_GAME)
+
+
+def test_two_games_that_differ_end_the_session(net_console):
+    """One tick in 256 carries a digest of each console's game in place of
+    its buttons. Here a car is moved under one console: the digests differ
+    at the next such tick, and both give the session up."""
+    table = Table(net_console)
+    assert race(table) > 256                    # past one check, the games alike
+    for console in table.consoles:
+        assert console.byte("net_mode") == 1
+    table.consoles[0].ram[CAR_X] ^= 0x10
+    drive(table, 560)
+    for console in table.consoles:
+        assert console.byte("net_mode") == 0
+        assert console.bus.prg_ram[NET_SESSION] == 0
+
+
+def test_games_that_differ_send_their_ram_to_the_nesp32s_log(net_console):
+    """Each console's RAM, as it stood at the tick whose digests differed,
+    goes to its nesp32 before the session is given up (PEER's DUMP), which
+    the nesp32 logs and keeps over power-off in its flash, for the web
+    site's log page. The two dumps differ where the games do: here the car
+    moved, at least."""
+    table = Table(net_console)
+    table.rams = ({}, {})
+    assert race(table) > 256
+    # Nothing is sent while the games are alike, nor as a session starts.
+    assert [stick.peer_dump for stick in table.sticks] == [bytes(0x800)] * 2
+    table.consoles[0].ram[CAR_X] ^= 0x10
+    drive(table, 560)
+    dumps = [stick.peer_dump for stick in table.sticks]
+    differ = [address for address in range(0x800)
+              if dumps[0][address] != dumps[1][address] and not_game(address)]
+    assert CAR_X in differ
+    # Each is its console's RAM at the start of that tick, the last that
+    # both consoles came to.
+    tick = min(max(rams) for rams in table.rams)
+    for side, dump in enumerate(dumps):
+        ram = table.rams[side][tick]
+        assert [hex(address) for address in range(0x800)
+                if dump[address] != ram[address] and not_game(address)] == []
+
+
+def test_a_session_runs_its_line_at_the_rate_it_asks_for(net_console):
+    """In its first exchange each console asks its nesp32 for the session's
+    own rate, at the link's; from then on both ends of each line are at it."""
+    table = Table(net_console, delay=ms(5))
+    race(table, frames=100)
+    assert [[period for _, period in port.rates] for port in table.ports] == [[RATE], [RATE]]
+    assert all(console.byte("nesp_fast") == 0x80 for console in table.consoles)
+
+
+def test_what_a_console_did_before_a_session_is_not_in_it(net_console):
+    """A session starts both consoles from the state of one switched on:
+    what one did before (here, bytes of its RAM written, its stack's page
+    too) is not in the game."""
+    table = Table(net_console)
+    table.boot()
+    for address in (0x0150, 0x0310, 0x0504, 0x06E5, 0x07F0):
+        table.consoles[0].ram[address] = 0xA5
+    table.boot = lambda apart=0.3: None         # already at the title
+    assert race(table, frames=100) > 300

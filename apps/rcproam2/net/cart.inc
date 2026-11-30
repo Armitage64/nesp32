@@ -24,6 +24,8 @@
 ; fetches the background by its second set ($512B = 1, the background's
 ; table at $1000), and $2007 goes by the set written last: the first.
 
+.include "net_ram.inc"
+
 MMC5_PCM_IRQ    = $5010
 MMC5_SOUND      = $5015
 MMC5_PRG_MODE   = $5100
@@ -137,7 +139,7 @@ table:
 ; inc FRAME_COUNT in each NMI that counts it, in bank 0 and bank 4: in a
 ; tick only (net/ticks.inc). Here, for the same address in every bank.
     .assert * = NET_COUNT_FRAME, error
-    bit net_tick
+    bit net_ticking
     bpl :+
     inc FRAME_COUNT
 :   rts

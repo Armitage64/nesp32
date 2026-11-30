@@ -47,9 +47,11 @@ net_reset:
     lda #$01
     sta MMC5_RAM_P2
     sta MMC5_PRG_MODE           ; 16 KB banks: $C000 is still this, the last
-    stx net_tick                ; net/ticks.inc's
+    stx net_ticking             ; net/ticks.inc's
     stx net_ticks
     stx net_session
+    stx net_mode                ; no session, nor menu, past a reset: one
+    stx net_menu                ; ordered is in net_boot (net_title)
     lda #$80
     sta MMC5_PRG8               ; bank 0's first half
     lda #$82
@@ -67,3 +69,18 @@ net_irq:
 
 .segment "NETVECTORS"
     .addr NET_STUB_NMI, NET_STUB_RESET, net_irq
+
+; Bank 8: the session (net/session.inc) and the menu (net/menu.inc), with
+; the stub, which FAR_CALL goes on in as it switches.
+.include "session.inc"
+.include "menu.inc"
+
+.segment "NETSTUB8"
+    NET_STUB NET_CODE_BANK, NET8_RESET, NET8_NMI, NET8_FAR_CALL, NET8_FAR_JUMP, NET8_BANKS
+
+.segment "NETVECTORS8"
+    .addr NET8_NMI, NET8_RESET, net_irq8
+
+.segment "NETCODE"
+net_irq8:
+    rti

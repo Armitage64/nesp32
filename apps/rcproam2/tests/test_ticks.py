@@ -1,19 +1,16 @@
 """The game by its ticks in a session (net/ticks.inc): two consoles that
 take other numbers of frames for the same game, as two in a session do
-when one's exchanges take longer or it stalls, play it alike, tick for
-tick, through the screens whose loading and delays go by the board's
-speed."""
+when one's NMIs take longer, play it alike, tick for tick, through the
+screens whose loading and delays go by the board's speed."""
 
 import random
-from itertools import islice
 
-import pytest
+from drive import probe_driving, to_title
+from netplay import Table
+from test_lockstep import to_race
 
-from drive import (POKE_AT, PAD_START, TITLE_SEEN_AT, from_title, moves, play_ticks, press,
-                   probe_driving, to_title)
-
+NMI_MODE_NUMBER = "NMI_MODE_NUMBER"
 NET_SESSION = 0x0007                # in the PRG RAM
-NMI_MODE_NUMBER = 0x0755
 RACE = 0x0750
 
 
@@ -25,40 +22,26 @@ def slow(seed):
     return lambda frame: extra.setdefault(frame, rng.choice((0, 0, 1500, 4000)))
 
 
-def session_from_title(nes):
-    to_title(nes)
-    nes.bus.prg_ram[NET_SESSION] = 0x80
-
-
-@pytest.mark.parametrize("race, ticks, modes", [
-    (13, 11000, {3, 0, 4, 5, 1, 2}),    # a race, its results, mode 5's screen, the next
-    (39, 14200, {0, 4, 7, 6}),          # the last race, the season's end, the title
-])
-def test_two_speeds_one_game(net_console, race, ticks, modes):
-    """The same buttons by the tick, the race poked in on the initials
-    screen at the same tick: the same game at every tick, with the screen
-    the same, on a console whose NMIs are as the ROM's and on one whose
-    are longer, by as much as 4,000 cycles, at random."""
-    poke_tick = POKE_AT - TITLE_SEEN_AT
-    game = from_title(2) + list(islice(moves(3), 1000)) + press(PAD_START, rest=60) * 2
-    game = (game + probe_driving(frames=ticks))[:ticks]
-    consoles = [net_console(), net_console(nmi_extra=slow(race))]
-    traces = []
-    for nes in consoles:
-        session_from_title(nes)
-        count = [0]
-
-        def digest(nes):
-            if count[0] == poke_tick:
-                nes.ram[RACE] = race
-            count[0] += 1
-            return nes.state(), nes.nametable, nes.ram[NMI_MODE_NUMBER]
-        traces.append(play_ticks(nes, game, digest))
-    first, second = traces
-    assert {state[2] for state in first} >= modes
-    assert len(consoles[0].frames) != len(consoles[1].frames)
-    for tick, (one, other) in enumerate(zip(first, second)):
-        assert one == other, "tick %d (NMI mode %d)" % (tick, one[2])
+def test_two_speeds_one_game(net_console):
+    """A session in which one console's NMIs are longer, by as much as
+    4,000 cycles at random, through a race to its end, its results and the
+    screens after them, and into the next race: the same game at every
+    tick, though the two took other numbers of frames for it."""
+    table = Table(net_console, console_options=({}, {"nmi_extra": slow(1)}))
+    table.start()
+    to_race(table)
+    seen = set()
+    for pads in probe_driving(start=1500, frames=9000):
+        table.run(1, pads)
+        seen.add(tuple(console.byte(NMI_MODE_NUMBER) for console in table.consoles))
+        if all(console.byte("RACE") == 1 and console.byte(NMI_MODE_NUMBER) == 0
+               for console in table.consoles):
+            break
+    assert {(4, 4), (1, 1)} <= seen             # the results, a load
+    assert all(console.byte("RACE") == 1 for console in table.consoles)
+    assert table.same_game() > 4000
+    assert len(table.consoles[1].frames) != len(table.consoles[0].frames)
+    assert all(console.byte("net_mode") == 1 for console in table.consoles)
 
 
 def test_no_session_every_nmi_a_tick(net_console):

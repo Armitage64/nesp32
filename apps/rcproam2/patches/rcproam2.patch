@@ -16,149 +16,192 @@
 +.else
 @@ -34,0 +45 @@
 +.endif
-@@ -401,0 +413,4 @@
+@@ -392,0 +404,4 @@
++.ifdef NETPLAY
++    jsr net_f17d                ; net/ticks.inc: in a tick only
++    jsr net_91ff
++.else
+@@ -394,0 +410 @@
++.endif
+@@ -401,0 +418,4 @@
 +.ifdef NETPLAY
 +    lda #NT_B                   ; the status bar's screen
 +    sta MMC5_NT
 +.else
-@@ -403,0 +419 @@
+@@ -403,0 +424 @@
 +.endif
-@@ -423,0 +440,3 @@
+@@ -409,0 +431,8 @@
++.ifdef NETPLAY
++    jsr net_tiles_sent          ; net/ticks.inc: in a tick only
++    nop
++    nop
++    nop
++    nop
++    nop
++.else
+@@ -412,0 +442 @@
++.endif
+@@ -413,0 +444,3 @@
++.ifdef NETPLAY
++    jsr net_ee1d                ; net/ticks.inc: in a tick only
++.else
+@@ -414,0 +448 @@
++.endif
+@@ -423,0 +458,3 @@
 +.ifdef NETPLAY
 +    jsr NET_COUNT_FRAME         ; net/cart.inc: in a tick only
 +.else
-@@ -424,0 +444 @@
+@@ -424,0 +462 @@
 +.endif
-@@ -433,0 +454,3 @@
+@@ -433,0 +472,3 @@
 +.ifdef NETPLAY
 +    sta MMC5_NT                 ; the playfield's: NT_A
 +.else
-@@ -434,0 +458 @@
+@@ -434,0 +476,4 @@
 +.endif
-@@ -1569,0 +1594,3 @@
 +.ifdef NETPLAY
-+    jmp net_delay_press         ; net/ticks.inc: the delay in ticks
++    jsr net_race                ; net/ticks.inc: the exchange, and a stall's music alone
 +.else
-@@ -1570,0 +1598 @@
+@@ -435,0 +481 @@
 +.endif
-@@ -1594,0 +1623,4 @@
+@@ -786,0 +833,3 @@
 +.ifdef NETPLAY
-+    jmp net_delay               ; net/ticks.inc
++    jsr net_title               ; net/ticks.inc: the title, the menu, a session
++.else
+@@ -787,0 +837 @@
++.endif
+@@ -1569,0 +1620,3 @@
++.ifdef NETPLAY
++    jmp net_tick_delay_press         ; net/ticks.inc: the delay in ticks
++.else
+@@ -1570,0 +1624 @@
++.endif
+@@ -1594,0 +1649,4 @@
++.ifdef NETPLAY
++    jmp net_tick_delay               ; net/ticks.inc
 +    nop
 +.else
-@@ -1596,0 +1629 @@
+@@ -1596,0 +1655 @@
 +.endif
-@@ -6233,0 +6267,3 @@
+@@ -6233,0 +6293,3 @@
 +.ifdef NETPLAY
 +    sta MMC5_NT                 ; NT_A
 +.else
-@@ -6234,0 +6271 @@
+@@ -6234,0 +6297 @@
 +.endif
-@@ -6254,0 +6292,4 @@
+@@ -6254,0 +6318,4 @@
 +.ifdef NETPLAY
 +    lda #NT_B
 +    sta MMC5_NT
 +.else
-@@ -6256,0 +6298 @@
+@@ -6256,0 +6324 @@
 +.endif
-@@ -6421,0 +6464,3 @@
+@@ -6368,0 +6437,5 @@
++.ifdef NETPLAY
++    jmp net_four_score          ; net/ticks.inc: none in a session
++    nop
++    nop
++.else
+@@ -6370,0 +6444 @@
++.endif
+@@ -6421,0 +6496,3 @@
 +.ifdef NETPLAY
 +    jmp net_read_pads           ; net/ticks.inc: in a tick only
 +.else
-@@ -6422,0 +6468 @@
+@@ -6422,0 +6500 @@
 +.endif
-@@ -6898,0 +6945,3 @@
+@@ -6898,0 +6977,3 @@
 +.ifdef NETPLAY
 +    jsr NET_COUNT_FRAME         ; net/cart.inc: in a tick only
 +.else
-@@ -6899,0 +6949 @@
+@@ -6899,0 +6981 @@
 +.endif
-@@ -6909,0 +6960,3 @@
+@@ -6909,0 +6992,3 @@
 +.ifdef NETPLAY
 +    jsr NET_COUNT_FRAME         ; net/cart.inc: in a tick only
 +.else
-@@ -6910,0 +6964 @@
+@@ -6910,0 +6996 @@
 +.endif
-@@ -6921,0 +6976,3 @@
+@@ -6921,0 +7008,3 @@
 +.ifdef NETPLAY
 +    jsr NET_COUNT_FRAME         ; net/cart.inc: in a tick only
 +.else
-@@ -6922,0 +6980 @@
+@@ -6922,0 +7012 @@
 +.endif
-@@ -6963,0 +7022,3 @@
+@@ -6963,0 +7054,3 @@
 +.ifdef NETPLAY
 +    jsr NET_COUNT_FRAME         ; net/cart.inc: in a tick only
 +.else
-@@ -6964,0 +7026 @@
+@@ -6964,0 +7058 @@
 +.endif
-@@ -7011,0 +7074,3 @@
+@@ -7011,0 +7106,3 @@
 +.ifdef NETPLAY
 +    jsr NET_COUNT_FRAME         ; net/cart.inc: in a tick only
 +.else
-@@ -7012,0 +7078 @@
+@@ -7012,0 +7110 @@
 +.endif
-@@ -11054,0 +11121,3 @@
+@@ -11054,0 +11153,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 0, RESET, NMI, FAR_CALL, FAR_JUMP, BANK_TABLE
 +.else
-@@ -11113,0 +11183 @@
+@@ -11113,0 +11215 @@
 +.endif
-@@ -14767,0 +14838,3 @@
+@@ -14767,0 +14870,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 1, RESET_1, NMI_1, FAR_CALL_1, FAR_JUMP_1, BANK_TABLE_1
 +.else
-@@ -14817,0 +14891 @@
+@@ -14817,0 +14923 @@
 +.endif
-@@ -19774,0 +19849,3 @@
+@@ -19774,0 +19881,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 2, RESET_2, NMI_2, FAR_CALL_2, FAR_JUMP_2, BANK_TABLE_2
 +.else
-@@ -19824,0 +19902 @@
+@@ -19824,0 +19934 @@
 +.endif
-@@ -23431,0 +23510,3 @@
+@@ -23431,0 +23542,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 3, RESET_3, NMI_3, FAR_CALL_3, FAR_JUMP_3, BANK_TABLE_3
 +.else
-@@ -23481,0 +23563 @@
+@@ -23481,0 +23595 @@
 +.endif
-@@ -25046,0 +25129,3 @@
+@@ -25046,0 +25161,3 @@
 +.ifdef NETPLAY
 +    jsr NET_COUNT_FRAME         ; net/cart.inc: in a tick only
 +.else
-@@ -25047,0 +25133 @@
+@@ -25047,0 +25165 @@
 +.endif
-@@ -27482,0 +27569,4 @@
+@@ -27482,0 +27601,4 @@
 +.ifdef NETPLAY
 +    jmp net_delay_4             ; net/ticks.inc: the delay in ticks
 +    nop
 +.else
-@@ -27484,0 +27575 @@
+@@ -27484,0 +27607 @@
 +.endif
-@@ -27500,0 +27592,3 @@
+@@ -27500,0 +27624,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 4, RESET_4, NMI_4, FAR_CALL_4, FAR_JUMP_4, BANK_TABLE_4
 +.else
-@@ -27550,0 +27645 @@
+@@ -27550,0 +27677 @@
 +.endif
-@@ -34019,0 +34115,3 @@
+@@ -34019,0 +34147,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 5, RESET_5, NMI_5, FAR_CALL_5, FAR_JUMP_5, BANK_TABLE_5
 +.else
-@@ -34069,0 +34168 @@
+@@ -34069,0 +34200 @@
 +.endif
-@@ -38008,0 +38108,3 @@
+@@ -38008,0 +38140,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 6, RESET_6, NMI_6, FAR_CALL_6, FAR_JUMP_6, BANK_TABLE_6
 +.else
-@@ -38058,0 +38161 @@
+@@ -38058,0 +38193 @@
 +.endif
-@@ -40365,0 +40469,3 @@
+@@ -40365,0 +40501,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 7, RESET_7, NMI_7, FAR_CALL_7, FAR_JUMP_7, BANK_TABLE_7
 +.else
-@@ -40415,0 +40522 @@
+@@ -40415,0 +40554 @@
 +.endif
-@@ -40420,0 +40528,4 @@
+@@ -40420,0 +40560,4 @@
 +
 +.ifdef NETPLAY
 +.include "net.inc"

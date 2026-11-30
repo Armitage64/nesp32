@@ -21,6 +21,16 @@
 
 PYTHON ?= $(if $(wildcard ../../.venv/bin/python),../../.venv/bin/python,python3)
 BUILD ?= build
+# The netplay ROM's link is nesp32's, at the top of this repository (two
+# directories up). From it come the link's library for the console and the
+# numbers the two ends share; its link and services are built for this
+# computer, for the tests to run the ROM against. The original ROM needs
+# none of it.
+NESP32 ?= ../..
+NESP_BUILD ?= $(abspath $(BUILD))/nesp
+export NESP32 NESP_BUILD
+NESP := $(NESP_BUILD)/nesp.stamp
+NESP_LIB := $(NESP32)/nes/lib/nesp.inc $(NESP32)/nes/lib/gen_link.py
 ROM := $(BUILD)/rcproam2.nes
 NET_ROM := $(BUILD)/rcproam2_net.nes
 # R.C. Pro-Am II (USA), with its iNES header.
@@ -35,10 +45,10 @@ NAMES := header rcproam2
 SOURCES := $(NAMES:%=$(SRC)/%.asm)
 OBJECTS := $(NAMES:%=$(BUILD)/orig/%.o)
 NET_OBJECTS := $(NAMES:%=$(BUILD)/net/%.o)
-NET_SOURCES := $(wildcard net/*.inc)
-NET_INCLUDES := -I net
+NET_SOURCES := $(wildcard net/*.inc) $(BUILD)/link.inc $(NESP_LIB) $(NESP)
+NET_INCLUDES := -I net -I $(BUILD) -I $(NESP_BUILD) -I $(NESP32)/nes/lib
 
-.PHONY: all verify test trace patches clean
+.PHONY: all verify test trace patches clean FORCE
 
 all: $(ROM) $(NET_ROM)
 
@@ -66,6 +76,23 @@ $(SOURCES): $(UPSTREAM) ;
 
 $(BASEROM):
 	@echo "no $(BASEROM): the game is built from the ROM"; exit 1
+
+# nesp32's own Makefile knows what of it is out of date.
+$(NESP): FORCE | $(BUILD)
+	$(MAKE) -s -C $(NESP32) BUILD=$(NESP_BUILD) proto host
+	@test -f $@ || touch $@
+
+# The session's line, in CPU cycles a bit (PEER's RATE): the netplay ROM
+# asks its nesp32 for it once a session has begun. 21 is the link's own;
+# 14 is what Rescue Rangers runs at, tried on hardware there.
+NET_RATE ?= 14
+
+# The library's serial routines: the receiver that gives up by counting,
+# since every exchange is made in an NMI, and both routines on the one page
+# net/rcproam2_net.cfg has for them; and the session's pair at NET_RATE.
+$(BUILD)/link.inc: $(NESP_LIB) $(NESP) Makefile
+	$(PYTHON) $(NESP32)/nes/lib/gen_link.py $(NESP_BUILD) $@ --timeout --pack \
+		--short-period=$(NET_RATE) $(LINK_OPTIONS)
 
 $(BUILD)/orig/%.o: $(SRC)/%.asm | $(BUILD)/orig
 	ca65 --debug-info -o $@ $<
@@ -113,3 +140,5 @@ clean:
 					"make patches, or delete $(BUILD) yourself"; exit 1; }; \
 		done; fi
 	rm -rf $(BUILD)
+
+FORCE:

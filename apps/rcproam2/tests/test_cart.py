@@ -11,16 +11,16 @@ makes the next race another, as it would on a slower console. The tests
 hold the two alike where the game goes by its ticks: from the title to
 the first load, and through a race from the same RAM."""
 
-from drive import from_title, play_ticks, probe_driving, to_title
+from drive import INITIALS_AT, TITLE_SEEN_AT, from_title, play_ticks, probe_driving, to_title
 
 FRAME_COUNT = 0x043C
 NMI_MODE_NUMBER = 0x0755
 RACE_MODE = 0
 RACE = 0x0750
 GAME_RESET = 0x879D
-# From the title, the ticks before the first screen whose loading goes by
-# the board's speed (the initials, and the screen after them).
-TITLE_TICKS = 560
+# From the title to its Start, which on the netplay ROM goes to the menu
+# (net/menu.inc) and from there to the initials as the original.
+TITLE_TICKS = INITIALS_AT - TITLE_SEEN_AT
 RACE_TICKS = 3500
 
 
@@ -30,9 +30,9 @@ def digest(nes):
 
 
 def test_the_same_game_from_the_title(console, net_console):
-    """The same buttons, tick by tick from the title through the initials
-    for two, make the same game on both ROMs, with the same screen showing
-    at each read. (Each tick is compared at the game's read of the
+    """The same buttons, tick by tick on the title, make the same game on
+    both ROMs, with the same screen showing at each read, up to Start,
+    which on the netplay ROM is the menu's. (Each tick is compared at the game's read of the
     controllers: the netplay ROM's may fall in other frames.)"""
     game = from_title(2)[:TITLE_TICKS]
     original, net = console(), net_console()
