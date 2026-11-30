@@ -32,3 +32,14 @@ def console(build):
     def make(**kwargs):
         return Console(str(build / "rcproam2.nes"), str(build / "rcproam2.dbg"), **kwargs)
     return make
+
+
+@pytest.fixture
+def net_console(build):
+    """Make a Console on the netplay ROM."""
+    from console import Console
+
+    def make(**kwargs):
+        return Console(str(build / "rcproam2_net.nes"), str(build / "rcproam2_net.dbg"),
+                       **kwargs)
+    return make

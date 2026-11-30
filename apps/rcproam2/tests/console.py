@@ -24,14 +24,21 @@ what this game has of its own:
   given to a serial line instead (joy2_level, on_joy1), as in nes-wiki.
   Controllers 3 and 4 (a Four Score) are not there: what the game reads of
   them is the console's 1s after the eighth bit.
-- The cartridge: AxROM. A write to $8000-$FFFF picks the 32 KB bank of
-  $8000-$FFFF by its bits 0 to 2, and the nametable by bit 4. The game
-  writes its banks' numbers to a table of them (BANK_TABLE), so that what
-  it writes is what the ROM has there: no bus conflict.
+- The cartridge, as the ROM's header says. The original's is an AxROM: a
+  write to $8000-$FFFF picks the 32 KB bank of $8000-$FFFF by its bits 0
+  to 2, and the nametable by bit 4. The game writes its banks' numbers to
+  a table of them (BANK_TABLE), so that what it writes is what the ROM has
+  there: no bus conflict. The netplay ROM's is an MMC5 (net/cart.inc), as
+  far as the ROM uses it: PRG modes 0 to 3 by $5113-$5117, powered on in
+  mode 3 with $5117 = $FF; 8 KB of PRG RAM at $6000, written while $5102
+  and $5103 allow it; the four nametables by $5105, each the console's
+  first or second; the multiplier; and ExRAM as RAM. Its CHR banks are
+  only kept: the CHR is the console's 8 KB here whatever they say.
 
-Time is in CPU cycles. The main loop's waits for the NMI, the reset's
-waits for the vblank flag past the first two, and the serial receiver's
-looks at a line that rests at mark are skipped rather than stepped. Each
+Time is in CPU cycles. The main loop's waits for the NMI and the serial
+receiver's looks at a line that rests at mark are skipped rather than
+stepped. (The reset's waits for the vblank flag are stepped: it counts
+them.) Each
 frame's record says how many cycles the game was busy for, which is what
 the link has to fit beside.
 
@@ -55,7 +62,9 @@ INES_HEADER = 16
 PRG_RAM_START = 0x6000
 PRG_RAM_SIZE = 0x2000
 RAM_SIZE = 0x800
-MAPPER_AXROM = 7
+MAPPER_AXROM, MAPPER_MMC5 = 7, 5
+MMC5_START = 0x5000
+EXRAM_START = 0x5C00
 
 PPUCTRL, PPUMASK, PPUSTATUS = 0x2000, 0x2001, 0x2002
 PPUSCROLL, PPUADDR, PPUDATA = 0x2005, 0x2006, 0x2007
@@ -75,6 +84,10 @@ PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT = 0x08, 0x04, 0x02, 0x01
 #   lda abs / cmp #n / bne back       lda abs / beq back, bne back
 #   lda zp / cmp #n / bne back        lda zp / beq back, bne back
 LDA_ABS, LDA_ZP, CMP_IMM, BEQ, BNE = 0xAD, 0xA5, 0xC9, 0xF0, 0xD0
+# The main code's other waits for the NMI, by bank and address: the
+# title's, for its timer ($04CF) or Start ($044B), which the NMI moves.
+WAITS = frozenset((0, address) for address in (
+    0x89B5, 0x89B8, 0x89BA, 0x89BD, 0x89CA, 0x89CD, 0x89CF, 0x89D2))
 # The serial receiver's wait for a start bit: four looks, each bit $4017 /
 # bne, then dex / bne, 29 cycles in all. X counts those. (A run of looks
 # with no dex after the fourth is where a frame's next byte is due, and is
@@ -134,7 +147,8 @@ class Bus:
         self.console = console
         self.ram = bytearray(RAM_SIZE)
         self.prg_ram = bytearray(PRG_RAM_SIZE)
-        self.prg_ram_on = False
+        self.prg_ram_on = False         # read and written: AxROM has none
+        self.prg_ram_writable = True    # the MMC5's $5102 and $5103
         self.prg = prg
         # Where each 8 KB of $8000-$FFFF is in the PRG.
         self.windows = [0, WINDOW, 2 * WINDOW, 3 * WINDOW]
@@ -157,7 +171,7 @@ class Bus:
         elif address >= PRG_START:
             self.console.write_mapper(address, value)
         elif address >= PRG_RAM_START:
-            if self.prg_ram_on:
+            if self.prg_ram_on and self.prg_ram_writable:
                 self.prg_ram[address - PRG_RAM_START] = value
         else:
             self.console.write_io(address, value)
@@ -165,6 +179,21 @@ class Bus:
     def code(self, address, length):
         """Bytes of the program as they are mapped now."""
         return bytes(self[(address + offset) & 0xFFFF] for offset in range(length))
+
+    def map_mmc5(self, mode, registers):
+        """The MMC5's PRG mode and its registers $5114-$5117 (ROM only:
+        no PRG RAM is mapped above $8000 here)."""
+        windows = len(self.prg) // WINDOW
+        r4, r5, r6, r7 = registers
+        if mode == 0:
+            banks = [(r7 & ~3) + n for n in range(4)]
+        elif mode == 1:
+            banks = [(r5 & ~1), (r5 & ~1) + 1, (r7 & ~1), (r7 & ~1) + 1]
+        elif mode == 2:
+            banks = [(r5 & ~1), (r5 & ~1) + 1, r6, r7]
+        else:
+            banks = [r4, r5, r6, r7]
+        self.windows = [((bank & 0x7F) % windows) * WINDOW for bank in banks]
 
     def map_32k(self, bank):
         banks = len(self.prg) // BANK_SIZE
@@ -187,7 +216,7 @@ class Console:
                 self.labels.setdefault(name, value)
         self.prg = bytes(rom[INES_HEADER:INES_HEADER + rom[4] * 0x4000])
         self.mapper = rom[6] >> 4 | (rom[7] & 0xF0)
-        assert self.mapper == MAPPER_AXROM, self.mapper
+        assert self.mapper in (MAPPER_AXROM, MAPPER_MMC5), self.mapper
         self.bus = Bus(self, self.prg)
         self.ram = self.bus.ram
         self.vram = bytearray(0x4000)
@@ -196,7 +225,7 @@ class Console:
         self.t = self.v = self.w = 0
         self.read_buffer = 0
         self.vblank_unread = False
-        self.nametable = 0          # AxROM's one screen: 0 or 1
+        self.pages = [0, 0, 0, 0]   # each nametable's page of the console's two
         self.pads = [0, 0]
         self._pad_shift = [0, 0]
         self._strobe = 0
@@ -205,7 +234,6 @@ class Console:
         self.frame_cycles = frame_cycles
         self.next_vblank = frame_cycles
         self.nmi_depth = 0          # NMI handlers not yet returned from
-        self.vblank_waits = 0       # the reset's waits for the flag, stepped
         # Port 2 as a serial line (wire.py): the level of D0 at a cycle,
         # when it next leaves mark, and where OUT0's writes go. None leaves
         # controller 2 on the port.
@@ -221,8 +249,19 @@ class Console:
         self.marks = {}             # address: [(frame, cycle in it)] (mark)
         self._idle = {}             # (bank, address): whether it is a wait for the NMI
         # AxROM powers on in bank 0 on most boards; the stub is in every
-        # bank, so any would do.
-        self.bus.map_32k(0)
+        # bank, so any would do. The MMC5 in PRG mode 3, with the last 8 KB
+        # at $E000.
+        self.prg_mode = 3
+        self.prg_registers = [0xFF, 0xFF, 0xFF, 0xFF]
+        self.mmc5 = {}              # the MMC5's other registers, as written
+        self.exram = bytearray(0x400)
+        self.multiplier = [0xFF, 0xFF]
+        if self.mapper == MAPPER_MMC5:
+            self.bus.prg_ram_on = True
+            self.bus.prg_ram_writable = False
+            self.bus.map_mmc5(self.prg_mode, self.prg_registers)
+        else:
+            self.bus.map_32k(0)
         self.mpu = MPU(memory=self.bus)
         self.mpu.pc = self.bus[0xFFFC] | self.bus[0xFFFD] << 8
 
@@ -270,6 +309,13 @@ class Console:
                 # Bit 0 is D0 inverted; the rest is the $40 the bus held.
                 return 0x40 | (self.joy2_level(self.now + 3) ^ 1)
             return 0x40 | self._read_pad(1)
+        if self.mapper == MAPPER_MMC5 and address >= MMC5_START:
+            if address >= EXRAM_START:
+                return self.exram[address - EXRAM_START]
+            if address == 0x5205:
+                return self.multiplier[0] * self.multiplier[1] & 0xFF
+            if address == 0x5206:
+                return self.multiplier[0] * self.multiplier[1] >> 8
         return 0
 
     def write_io(self, address, value):
@@ -305,14 +351,48 @@ class Console:
             if self._strobe or value & 1:
                 self._pad_shift = list(self.pads)
             self._strobe = value & 1
+        elif self.mapper == MAPPER_MMC5 and address >= MMC5_START:
+            self.write_mmc5(address, value)
+
+    def write_mmc5(self, address, value):
+        if address >= EXRAM_START:
+            self.exram[address - EXRAM_START] = value
+            return
+        self.mmc5[address] = value
+        if address == 0x5100:
+            self.prg_mode = value & 3
+        elif 0x5114 <= address <= 0x5117:
+            self.prg_registers[address - 0x5114] = value
+        elif address == 0x5105:
+            self.pages = [value >> (2 * quarter) & 3 for quarter in range(4)]
+            assert all(page < 2 for page in self.pages), "ExRAM or fill as a nametable"
+            return
+        elif address in (0x5102, 0x5103):
+            self.bus.prg_ram_writable = (self.mmc5.get(0x5102) == 2
+                                         and self.mmc5.get(0x5103) == 1)
+            return
+        elif address in (0x5205, 0x5206):
+            self.multiplier[address - 0x5205] = value
+            return
+        else:
+            return
+        self.bus.map_mmc5(self.prg_mode, self.prg_registers)
+
+    @property
+    def nametable(self):
+        """The page of the console's two that the first nametable is."""
+        return self.pages[0]
 
     def write_mapper(self, address, value):
+        if self.mapper == MAPPER_MMC5:
+            return
         self.bus.map_32k(value & 7)
-        self.nametable = value >> 4 & 1
+        self.pages = [value >> 4 & 1] * 4
 
     @property
     def bank(self):
-        return self.bus.bank_at(PRG_START)
+        """The 32 KB bank whose stub is at $FF80."""
+        return self.bus.bank_at(0xFF80)
 
     def _step_v(self):
         self.v = (self.v + (32 if self.ctrl & PPUCTRL_DOWN else 1)) & 0x7FFF
@@ -327,7 +407,7 @@ class Console:
                 address &= ~0x10
             return address
         if address >= 0x2000:
-            return 0x2000 | self.nametable << 10 | (address & 0x3FF)
+            return 0x2000 | self.pages[address >> 10 & 3] << 10 | (address & 0x3FF)
         return address
 
     def _read_pad(self, port):
@@ -456,10 +536,12 @@ class Console:
             mpu.step()
 
     def waiting(self):
-        """The game is waiting for the NMI: in one of its idle loops, with
-        the NMI on."""
-        return (not self.nmi_depth and self.ctrl & PPUCTRL_NMI
-                and self.mpu.pc >= PRG_START and self.is_idle(self.mpu.pc))
+        """The game is waiting for the NMI: in one of its idle loops, or its
+        other waits (WAITS), with the NMI on. Not in its delays, which wait
+        for a time counted in the main code's own cycles."""
+        pc = self.mpu.pc
+        return bool(not self.nmi_depth and self.ctrl & PPUCTRL_NMI and pc >= PRG_START
+                    and ((self.bank, pc) in WAITS or self.is_idle(pc)))
 
     def _wait(self, limit):
         """Pass the time to the next vblank, or to the host's next turn."""

@@ -1,10 +1,12 @@
 # R.C. Pro-Am II for two consoles: the plan
 
 What was found out about R.C. Pro-Am II (Rare, 1992) before any work on
-its netplay ROM, and the plan for that work. Nothing of the port is built
-yet. Everything here was measured in Mesen on the original ROM, unless it
-says otherwise; the only hardware so far is the MMC5 check
-(`tools/mmc5test`) on a MiSTer and an EverDrive N8 replica.
+its netplay ROM, and the plan for that work. Steps 1 to 3 of "The work"
+are done (2026-11-30), in the simulation and Mesen only: the build, the
+simulated console and the MMC5 cartridge with no session yet ("Where it
+stands", below). Everything else here was measured in Mesen on the
+original ROM, unless it says otherwise; the only hardware so far is the
+MMC5 check (`tools/mmc5test`) on a MiSTer and an EverDrive N8 replica.
 
 The short of it: the delay a session adds should not spoil the racing; the
 frame time is where the work is; and the game moves from AxROM to an MMC5,
@@ -225,7 +227,8 @@ a game over or the season's end, may use more):
    writes; CHR mode 1; the split by `$5105`, and by the scanline IRQ, so
    that the status bar stays right in a stall, when the game's NMI does
    not run; the N8's set-up order and header. With no session it must play
-   the same game as the original, tick for tick (a `test_cart.py`).
+   the same game as the original, tick for tick (a `test_cart.py`), where
+   the game goes by its ticks ("Where it stands").
 4. **The session.** The exchange after the split in the race (`$840F`)
    and after `$CF20` in the other NMI modes; player 3's and 4's buttons
    left 0 and `$076C` kept to no Four Score; the sound in every NMI (tick,
@@ -240,6 +243,63 @@ a game over or the season's end, may use more):
 6. **Hardware.** Two consoles, two nesp32s, the N8 replica and the MiSTer.
    Then what every new game needs listed (the nes-netplay-port skill's
    "Shipping a change").
+
+## Where it stands
+
+Steps 1 to 3, in the simulation and in Mesen; nothing on hardware yet.
+
+- **The build.** `make verify` rebuilds the original byte for byte from
+  `baserom.nes`. `tools/trace.py` drives the game through the title, the
+  initials, races poked in and the screens after them, with buttons at
+  random and with `probes/common.lua`'s driving, which finishes races (a
+  race of random driving never ends): 19,263 instructions seen, some
+  48 KB of the 256 KB found to be code.
+- **The simulated console** (`tests/console.py`): AxROM and the MMC5,
+  the sprite-0 hit, and the race's NMI turned off while it runs, so that a
+  frame that runs long is a lag. Race 1 for two is some 22,000 to 25,000
+  cycles busy a frame there, near Mesen's 23,654.
+- **The cartridge.** Every write the game makes to ROM space is in the
+  stub each bank ends with, or one of four in bank 0 that pick the screen
+  (`$83D2`, `$840C`, `$CDF8`, `$CE18`). So the netplay ROM changes those
+  four to `$5105` writes and puts the MMC5's stub in each bank
+  (`net/cart.inc`), at the original's addresses; nothing else of the game
+  moves. A bank switch is a call to a routine in the stub, `$5117` first
+  (the stub's half) then `$5115`, which keeps the carry, as the
+  original's single write does. The reset is in bank 15, the last, which
+  the MMC5 has at `$E000` at power-on, in the N8's order. In Mesen the
+  title and a race show right, the status bar's split too.
+- **Not done in step 3:** the split by the MMC5's scanline IRQ. It is
+  only needed once a stall leaves the race's NMI out, so it comes with the
+  session.
+
+What `tests/test_cart.py` found, which the session has to answer: not
+all of the game goes by its frames.
+
+- **Delays counted in CPU time.** Rare's screens before the title wait in
+  a busy loop (bank 2 `$EE60`), and between some screens the main code
+  waits in two more (`$8E9E`, which also ends at any button newly
+  pressed, and `$8EC1`). They last longer on a slower board, or with a
+  session's exchanges in the NMI, and a stall would make them longer on
+  one console than on the other.
+- **Loads.** Outside the race the game's work is in the main code, a frame
+  at a time, and its NMI (mode 1 and others) only shows, plays the sound
+  and reads the controllers. While a screen loads, the main code is busy
+  for many frames, and those NMIs read the controllers for nothing. How
+  many there are depends on the board.
+- **The random numbers** (`$F636`) add in `FRAME_COUNT` (`$043C`), which
+  every NMI counts, loads and delays included. So the MMC5 ROM with no
+  session gets other random numbers after a load than the original, as a
+  slower console would: the same game, not the same race. The tests hold
+  the two ROMs alike from the title to the first load, and through a race
+  from the same RAM, tick for tick.
+
+So in a session: a tick is an NMI that finds the main code waiting for it
+(`$89EC`, `RACE_WAIT`, the title's `$89B5`, and the like; the race is all
+NMI, with the main code at `RACE_WAIT`); an NMI in a load or a delay makes
+no exchange and does not read the controllers, so the game sees no
+buttons change there; `FRAME_COUNT` counts ticks; and the three delays
+count ticks too. The session starts at the initials screen, after Rare's
+screens.
 
 ## The menu
 

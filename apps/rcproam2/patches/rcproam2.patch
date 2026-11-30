@@ -1,0 +1,85 @@
+--- a/src/rcproam2.asm
++++ b/src/rcproam2.asm
+@@ -4,0 +5,3 @@
++.ifdef NETPLAY
++.include "cart.inc"
++.endif
+@@ -401,0 +405,4 @@
++.ifdef NETPLAY
++    lda #NT_B                   ; the status bar's screen
++    sta MMC5_NT
++.else
+@@ -403,0 +411 @@
++.endif
+@@ -433,0 +442,3 @@
++.ifdef NETPLAY
++    sta MMC5_NT                 ; the playfield's: NT_A
++.else
+@@ -434,0 +446 @@
++.endif
+@@ -6233,0 +6246,3 @@
++.ifdef NETPLAY
++    sta MMC5_NT                 ; NT_A
++.else
+@@ -6234,0 +6250 @@
++.endif
+@@ -6254,0 +6271,4 @@
++.ifdef NETPLAY
++    lda #NT_B
++    sta MMC5_NT
++.else
+@@ -6256,0 +6277 @@
++.endif
+@@ -11054,0 +11076,3 @@
++.ifdef NETPLAY
++    NET_STUB 0, RESET, NMI, FAR_CALL, FAR_JUMP, BANK_TABLE
++.else
+@@ -11113,0 +11138 @@
++.endif
+@@ -14767,0 +14793,3 @@
++.ifdef NETPLAY
++    NET_STUB 1, RESET_1, NMI_1, FAR_CALL_1, FAR_JUMP_1, BANK_TABLE_1
++.else
+@@ -14817,0 +14846 @@
++.endif
+@@ -19774,0 +19804,3 @@
++.ifdef NETPLAY
++    NET_STUB 2, RESET_2, NMI_2, FAR_CALL_2, FAR_JUMP_2, BANK_TABLE_2
++.else
+@@ -19824,0 +19857 @@
++.endif
+@@ -23431,0 +23465,3 @@
++.ifdef NETPLAY
++    NET_STUB 3, RESET_3, NMI_3, FAR_CALL_3, FAR_JUMP_3, BANK_TABLE_3
++.else
+@@ -23481,0 +23518 @@
++.endif
+@@ -27500,0 +27538,3 @@
++.ifdef NETPLAY
++    NET_STUB 4, RESET_4, NMI_4, FAR_CALL_4, FAR_JUMP_4, BANK_TABLE_4
++.else
+@@ -27550,0 +27591 @@
++.endif
+@@ -34019,0 +34061,3 @@
++.ifdef NETPLAY
++    NET_STUB 5, RESET_5, NMI_5, FAR_CALL_5, FAR_JUMP_5, BANK_TABLE_5
++.else
+@@ -34069,0 +34114 @@
++.endif
+@@ -38008,0 +38054,3 @@
++.ifdef NETPLAY
++    NET_STUB 6, RESET_6, NMI_6, FAR_CALL_6, FAR_JUMP_6, BANK_TABLE_6
++.else
+@@ -38058,0 +38107 @@
++.endif
+@@ -40365,0 +40415,3 @@
++.ifdef NETPLAY
++    NET_STUB 7, RESET_7, NMI_7, FAR_CALL_7, FAR_JUMP_7, BANK_TABLE_7
++.else
+@@ -40415,0 +40468 @@
++.endif
+@@ -40420,0 +40474,4 @@
++
++.ifdef NETPLAY
++.include "net.inc"
++.endif

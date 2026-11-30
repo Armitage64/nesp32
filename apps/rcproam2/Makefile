@@ -1,7 +1,8 @@
 # R.C. Pro-Am II build.
 #
 #   make            build/rcproam2.nes, the original, made from the
-#                   converted source
+#                   converted source, and build/rcproam2_net.nes, the
+#                   netplay ROM, on an MMC5 (net/cart.inc)
 #   make verify     check the original against the ROM's SHA-512
 #   make test       the simulation's tests (needs requirements-dev.txt)
 #   make trace      tools/entries.txt again, from the game run on the
@@ -21,6 +22,7 @@
 PYTHON ?= $(if $(wildcard ../../.venv/bin/python),../../.venv/bin/python,python3)
 BUILD ?= build
 ROM := $(BUILD)/rcproam2.nes
+NET_ROM := $(BUILD)/rcproam2_net.nes
 # R.C. Pro-Am II (USA), with its iNES header.
 SHA512_ORIGINAL := d032c13d7162312033a76eb2015c1101ec3ba713976ae16d72cc611c40ca10c43c5032ba7584047539a907ec727d0dfe1db884a5d69e23d506c306aa55eed379
 BASEROM ?= baserom.nes
@@ -32,14 +34,17 @@ PATCHED := $(patsubst patches/%.patch,%,$(wildcard patches/*.patch))
 NAMES := header rcproam2
 SOURCES := $(NAMES:%=$(SRC)/%.asm)
 OBJECTS := $(NAMES:%=$(BUILD)/orig/%.o)
+NET_OBJECTS := $(NAMES:%=$(BUILD)/net/%.o)
+NET_SOURCES := $(wildcard net/*.inc)
+NET_INCLUDES := -I net
 
 .PHONY: all verify test trace patches clean
 
-all: $(ROM)
+all: $(ROM) $(NET_ROM)
 
 .SECONDARY:
 
-$(BUILD) $(BUILD)/orig:
+$(BUILD) $(BUILD)/orig $(BUILD)/net:
 	mkdir -p $@
 
 $(CONVERTED): tools/convert.py tools/game.map $(wildcard tools/entries.txt) $(BASEROM) | $(BUILD)
@@ -64,6 +69,13 @@ $(BASEROM):
 
 $(BUILD)/orig/%.o: $(SRC)/%.asm | $(BUILD)/orig
 	ca65 --debug-info -o $@ $<
+
+$(BUILD)/net/%.o: $(SRC)/%.asm $(NET_SOURCES) | $(BUILD)/net
+	ca65 -D NETPLAY --debug-info $(NET_INCLUDES) -o $@ $<
+
+$(NET_ROM): $(NET_OBJECTS) net/rcproam2_net.cfg
+	ld65 -C net/rcproam2_net.cfg --dbgfile $(BUILD)/rcproam2_net.dbg \
+		-m $(BUILD)/rcproam2_net.map -o $@ $(NET_OBJECTS)
 
 $(ROM): $(OBJECTS) rcproam2.cfg
 	ld65 -C rcproam2.cfg --dbgfile $(BUILD)/rcproam2.dbg -o $@ $(OBJECTS)

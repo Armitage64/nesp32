@@ -47,6 +47,28 @@ def title_script(players=2):
     return script
 
 
+TITLE_MODE = 6                      # NMI_MODE_NUMBER on the title
+TITLE_SEEN_AT = 332                 # the frame the title comes in, from Start at 300
+
+
+def to_title(nes, frames=1000):
+    """From power-on to the title: Rare's screens, which a busy loop in the
+    main code times (so they last longer on a board with slower bank
+    switches), cut short by Start at TITLE_AT, as title_script has it.
+    Returns once the title's NMI has run."""
+    for frame in range(1, frames + 1):
+        start = TITLE_AT <= frame < TITLE_AT + 3
+        nes.run(1, pads=(PAD_START if start else 0, 0))
+        if frame > TITLE_AT + 3 and nes.ram[0x0755] == TITLE_MODE:
+            return
+    raise AssertionError("no title")
+
+
+def from_title(players=2):
+    """title_script from the frame the title came in at."""
+    return title_script(players)[TITLE_SEEN_AT:]
+
+
 def press(buttons, frames=3, rest=30, other=0):
     """Buttons on controller 1 for a few frames, and then none for a while."""
     return [(buttons, other)] * frames + [(0, 0)] * rest
@@ -93,4 +115,49 @@ def play(nes, game):
     for pads in game:
         nes.run(1, pads=pads)
         states.append(nes.state())
+    return states
+
+
+# play_ticks' frames to spare: the screens' loading.
+MAX_WAIT_FRAMES = 3000
+READ_PADS = 0xCF20                  # bank 0: every screen's read of the controllers
+READ_PADS_BANK = 0
+
+
+def play_ticks(nes, game, digest=None):
+    """Run the game a tick at a time: each tick's buttons are on the
+    controllers when the game reads them (READ_PADS), so a frame that
+    overran does not move them to another tick. The digest at the start of
+    each read, before it: nes.state(), or digest(nes).
+
+    A tick is an NMI that finds the game waiting for it (frame.lag false).
+    The race's work is all in its NMI, but on other screens it is in the
+    main code, a frame of it at a time, and while a screen loads, the main
+    code is busy for many frames: the NMIs then read the controllers, but
+    the game does nothing with what they read, and how many there are
+    depends on how fast the board is. Those reads see the last tick's
+    buttons again."""
+    states = []
+    step = nes.mpu.step
+    held = [(0, 0)]
+
+    def stepped():
+        if nes.mpu.pc == READ_PADS and nes.bank == READ_PADS_BANK and len(states) < len(game):
+            if nes.frame.lag:
+                nes.pads = list(held[0])
+            else:
+                held[0] = game[len(states)]
+                nes.pads = list(held[0])
+                states.append(digest(nes) if digest else nes.state())
+        step()
+    nes.mpu.step = stepped
+    try:
+        for _ in range(2 * len(game) + MAX_WAIT_FRAMES):
+            if len(states) == len(game):
+                break
+            nes.run(1)
+        else:
+            raise AssertionError(f"the game stopped reading its controllers after {len(states)} reads")
+    finally:
+        nes.mpu.step = step
     return states
