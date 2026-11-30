@@ -283,6 +283,37 @@ def test_a_game_that_needs_a_chip_says_so_and_the_results_stay(machine):
     assert top_lines(machine)[1] == "NEEDS VRC6"
 
 
+def test_b_while_a_game_opens_gives_it_up_and_a_again_opens_it_with_no_fetch(machine):
+    """The nesp32 carries on and takes the game, but the menu stays on the
+    results; the game is the menu only when the console asks for it."""
+    found(machine)
+    wait_for(machine, lambda: settled(machine), limit=120)
+    tap(machine, PAD_A)
+    wait_for(machine, lambda: machine.stick.fetch_wants_head, limit=30)
+    assert machine.byte("opening")
+    tap(machine, PAD_B)
+    wait_for(machine, lambda: settled(machine), limit=60)
+    answer(machine.stick, game_page(GAMES[0][0], "Game", ["A", "B", "C"]))  # they come after all
+    wait_for(machine, lambda: machine.stick.fetch_url.startswith(ZIP_HOST)
+             and machine.stick.fetch_wants_head, limit=30)
+    data = zip_of([("Tune.nsf", TUNE), ("Tune.m3u", M3U)])
+    answer(machine.stick, data, length=len(data))
+    machine.run(60)
+    fetches = machine.stick.fetch_id
+    tap(machine, PAD_DOWN)          # the names of the row asked for: of the results still
+    machine.run(60)
+    assert settled(machine) and machine.byte("menu_list") == p.NESP_LIST_RESULTS
+    assert list_rows(machine)[:2] == ["  " + GAMES[0][1], "> " + GAMES[1][1]]
+    assert top_lines(machine)[0] == GAMES[1][1]
+    tap(machine, PAD_UP)
+    wait_for(machine, lambda: settled(machine), limit=60)
+    tap(machine, PAD_A)
+    wait_for(machine, lambda: settled(machine) and machine.byte("menu_list") == p.NESP_LIST_GAME,
+             limit=60)
+    assert machine.stick.fetch_id == fetches
+    assert list_rows(machine)[:4] == ["> First", "  Third", "  Track 2", ""]
+
+
 def test_b_goes_back_from_the_game_to_the_results_to_the_search(machine):
     found(machine)
     wait_for(machine, lambda: settled(machine), limit=120)

@@ -702,10 +702,11 @@ Still to do, in about this order:
    the figures for the README, each console told apart: from A on a game
    to its tracks (about 3 s, mostly the two HTTPS fetches), from A on a
    track to its first note (2 to 3 s), on both boards.
-2. **An OPEN given up with B still opens the game**: the nesp32 takes it
-   when its zip comes, and the console's menu moves to its tracks
-   (`juke.c`'s `follow`; a game is taken in tick because the maker may
-   have to be stopped, so not in a reply as SEARCH's results now are).
+2. ~~An OPEN given up with B still opens the game.~~ Fixed 2026-11-29, on
+   a computer only: the nesp32 still takes the game in tick when its zip
+   comes (the maker may have to be stopped), but it is the menu only in
+   the reply to an OPEN, as a search's results are in SEARCH's. A on it
+   again has its tracks with no fetch. Tested in `tests/test_search.py`.
 3. **One slow reply after a nesp32 starts** (3.5 to 7.4 ms, most boots):
    nesp32's `docs/TODO.md`.
 4. **The pull request**: push the branch, open it, add its CHANGELOG line

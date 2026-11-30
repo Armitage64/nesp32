@@ -117,14 +117,17 @@ static const uint8_t periods[NESP_JUKE_SOUND_RATES] = {21, 16, 14, 12, 10, 8, 7}
 /* --- the tracks of the list the menu is ------------------------------------------ */
 
 #define NONE 0xFFFF
-enum { DOING_NONE, DOING_SEARCH, DOING_OPEN };
+/* DOING_TAKEN: a game opened has been taken from zophar.c, and is the
+ * menu at the next OPEN. */
+enum { DOING_NONE, DOING_SEARCH, DOING_OPEN, DOING_TAKEN };
 
 /* A search of Zophar's and the game opened from it (juke.c's alone). */
 struct nesp_juke_find {
     nesp_zophar_t zophar;
     bool ready;                     /* zophar's own memory was had */
     /* The last SEARCH and OPEN as the console sent them, and how each
-     * stands. `doing` is which of the two zophar's state is of. */
+     * stands. `doing` is which of the two zophar's state is of, or a
+     * game taken and not yet shown. */
     bool searched;
     uint8_t search_id;
     uint8_t words_len;
@@ -1078,12 +1081,22 @@ static void drop_game(nesp_juke_t *juke)
 /* What zophar.c has done about the last SEARCH or OPEN. Results found are
  * the menu once a SEARCH asks, so that the console hears it in the same
  * reply. A game opened is taken in tick, which may wait for the hal to let
- * go of the last. True: something is under way, to be looked at again
- * soon. */
+ * go of the last, and is the menu once an OPEN asks, likewise: a console
+ * that gave the game up with B keeps the results, and A on it again has
+ * the game with no fetch. True: something is under way, to be looked at
+ * again soon. */
 static bool follow(nesp_juke_t *juke, bool in_tick)
 {
     struct nesp_juke_find *find = juke->find;
     if (find->doing == DOING_NONE) {
+        return false;
+    }
+    if (find->doing == DOING_TAKEN) {
+        if (!in_tick) {
+            find->doing = DOING_NONE;
+            find->open_state = NESP_FIND_DONE;
+            show_list(juke, NESP_LIST_GAME);
+        }
         return false;
     }
     nesp_zophar_tick(&find->zophar);
@@ -1119,9 +1132,9 @@ static bool follow(nesp_juke_t *juke, bool in_tick)
         size_t nsf_len;
         nesp_nsf_track_t *tracks;
         uint16_t count;
-        find->doing = DOING_NONE;
         nesp_zophar_game_t game;
         if (!nesp_zophar_take(&find->zophar, &nsf, &nsf_len, &tracks, &count)) {
+            find->doing = DOING_NONE;
             find->open_state = NESP_FIND_FAILED;
             set_why(find->open_why, "NOT ENOUGH MEMORY");
             return false;
@@ -1137,8 +1150,8 @@ static bool follow(nesp_juke_t *juke, bool in_tick)
         }
         find->game_result = find->open_index;
         find->game_search = find->searches;
-        find->open_state = NESP_FIND_DONE;
-        show_list(juke, NESP_LIST_GAME);
+        find->doing = DOING_TAKEN;
+        return false;
     }
     /* Results waiting for the console's SEARCH need no more ticks. */
     return find->doing != DOING_NONE
