@@ -214,6 +214,13 @@ net_count_down:
 ; (the bank, Y, X, A) and the interrupt's (P, then the address the main
 ; code goes on at).
 net_nmi:
+    ; The playfield's screen, before the NMI writes its tiles: the split's
+    ; IRQ at the picture's foot made it the status bar's for the frame's
+    ; top, and the stub's switch into this bank kept that. The race's NMI
+    ; picks the status bar's itself once its tiles are written ($83D2).
+    lda #NT_A
+    sta net_nt
+    sta MMC5_NT
     bit net_menu
     bpl :+
     jmp @menu

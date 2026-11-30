@@ -109,6 +109,23 @@ def test_the_status_bar_holds_in_frames_with_no_nmi(net_console):
         assert console.irqs > len(frames)
 
 
+def test_the_race_writes_its_tiles_to_the_playfields_nametable(net_console):
+    """The status bar's nametable, the console's second, is one tile
+    throughout, and the race writes its new rows and columns of tiles to
+    the playfield's, the first: in a session too, where the split's IRQ
+    picks the status bar's for each frame's top and the NMI has to pick
+    the playfield's again before it writes."""
+    table = Table(net_console)
+    table.start()
+    to_race(table)
+    drive(table, 30)
+    pages = [bytes(console.vram[0x2400:0x27C0]) for console in table.consoles]
+    drive(table, 300)
+    for console, page in zip(table.consoles, pages):
+        assert len(set(page)) == 1
+        assert bytes(console.vram[0x2400:0x27C0]) == page
+
+
 def _net_rate():
     """NET_RATE, the Makefile's: the session's line the netplay ROM asks for."""
     import os
