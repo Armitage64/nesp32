@@ -1,0 +1,96 @@
+"""Playing the game on the simulated console: from power-on to a race for
+two, and the race after it.
+
+A game is a list of the buttons held on the two controllers, a frame at a
+time. `play` runs one through and keeps the digest of the game at every
+frame.
+"""
+
+import random
+
+PAD_A, PAD_B, PAD_SELECT, PAD_START = 0x80, 0x40, 0x20, 0x10
+PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT = 0x08, 0x04, 0x02, 0x01
+
+# From power-on, as probes/common.lua has it: Rare's screen, then Start at
+# 300 for the title, and Start at 500 for the initials screen. Player 2
+# joins by holding Start there (560), and a new press (600) confirms its
+# initials; player 1's Start at 900 and 1100 confirms its own and starts
+# the race, which is under way by some 1250. B is the gas.
+TITLE_AT = 300
+INITIALS_AT = 500
+JOIN_AT = 560
+JOIN_CONFIRM_AT = 600
+CONFIRM_AT = (900, 1100)
+RACE_FRAMES = 1250
+# Where the race may be poked in (RACE): on the initials screen, before the
+# track loads.
+POKE_AT = 600
+
+
+def press_at(frames, length=3):
+    return [(at, at + length) for at in frames]
+
+
+def title_script(players=2):
+    """From power-on to the start of the first race, for one player or
+    two."""
+    one = press_at((TITLE_AT, INITIALS_AT) + CONFIRM_AT)
+    two = press_at((JOIN_AT, JOIN_CONFIRM_AT), 8) if players == 2 else []
+    script = []
+    for frame in range(1, RACE_FRAMES + 1):
+        pads = [0, 0]
+        if any(start <= frame < end for start, end in one):
+            pads[0] = PAD_START
+        if any(start <= frame < end for start, end in two):
+            pads[1] = PAD_START
+        script.append(tuple(pads))
+    return script
+
+
+def press(buttons, frames=3, rest=30, other=0):
+    """Buttons on controller 1 for a few frames, and then none for a while."""
+    return [(buttons, other)] * frames + [(0, 0)] * rest
+
+
+STEER = (0, 0, 0, PAD_LEFT, PAD_RIGHT, PAD_A, PAD_DOWN)
+
+
+def moves(seed, hold=12):
+    """Both players' buttons, changed every `hold` frames, for ever: the
+    gas held most of the time, some steering, now and then a missile (A)."""
+    rng = random.Random(seed)
+    while True:
+        pads = tuple((PAD_B if rng.random() < 0.85 else 0) | rng.choice(STEER)
+                     for _ in range(2))
+        for _ in range(hold):
+            yield pads
+
+
+def probe_driving(start=RACE_FRAMES, frames=10000):
+    """probes/common.lua's buttons after the title: the gas from 1500, a
+    tap of steering each way every 360 frames from 1700 (the two players
+    the other way round), and from 4000 Start every 150 frames for the
+    screens after a race. In Mesen a race takes some 2,400 frames so."""
+    script = []
+    for frame in range(start + 1, start + frames + 1):
+        pads = []
+        for port in (0, 1):
+            buttons = PAD_B if frame >= 1500 else 0
+            turn = frame // 90 % 4
+            if frame >= 1700 and frame % 90 < 12 and turn in (1, 3):
+                left = (turn == 1) == (port == 0)
+                buttons |= PAD_LEFT if left else PAD_RIGHT
+            if frame >= 4000 and frame % 150 < 3:
+                buttons = PAD_START | buttons & ~PAD_B
+            pads.append(buttons)
+        script.append(tuple(pads))
+    return script
+
+
+def play(nes, game):
+    """Run the game a frame at a time. The digest after each."""
+    states = []
+    for pads in game:
+        nes.run(1, pads=pads)
+        states.append(nes.state())
+    return states

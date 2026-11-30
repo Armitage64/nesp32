@@ -1,0 +1,64 @@
+# R.C. Pro-Am II: names and where code begins, for tools/convert.py.
+# Addresses only; none of the game's bytes. B:ADDR is the bank (0-7, each
+# 32 KB at $8000-$FFFF) and the address.
+
+# The stub every bank has: the reset, the NMI, the call into another bank,
+# and the table of bank numbers a switch writes to.
+code 0:FF80 RESET           the reset: bank 0, then the game's own
+code 0:FF89 NMI             the NMI: bank 0, the mode's handler, this bank put back
+code 0:FFA7 FAR_CALL        a call into bank X, by index Y into its table at $8000
+code 0:FFBF FAR_JUMP        jmp (FAR_TARGET)
+data 0:FFC2 BANK_TABLE      0 to 7: a bank is picked by a write of its number here
+code 1:FF80 RESET_1
+code 1:FF89 NMI_1
+code 1:FFA7 FAR_CALL_1
+code 1:FFBF FAR_JUMP_1
+data 1:FFC2 BANK_TABLE_1
+code 2:FF80 RESET_2
+code 2:FF89 NMI_2
+code 2:FFA7 FAR_CALL_2
+code 2:FFBF FAR_JUMP_2
+data 2:FFC2 BANK_TABLE_2
+code 3:FF80 RESET_3
+code 3:FF89 NMI_3
+code 3:FFA7 FAR_CALL_3
+code 3:FFBF FAR_JUMP_3
+data 3:FFC2 BANK_TABLE_3
+code 4:FF80 RESET_4
+code 4:FF89 NMI_4
+code 4:FFA7 FAR_CALL_4
+code 4:FFBF FAR_JUMP_4
+data 4:FFC2 BANK_TABLE_4
+code 5:FF80 RESET_5
+code 5:FF89 NMI_5
+code 5:FFA7 FAR_CALL_5
+code 5:FFBF FAR_JUMP_5
+data 5:FFC2 BANK_TABLE_5
+code 6:FF80 RESET_6
+code 6:FF89 NMI_6
+code 6:FFA7 FAR_CALL_6
+code 6:FFBF FAR_JUMP_6
+data 6:FFC2 BANK_TABLE_6
+code 7:FF80 RESET_7
+code 7:FF89 NMI_7
+code 7:FFA7 FAR_CALL_7
+code 7:FFBF FAR_JUMP_7
+data 7:FFC2 BANK_TABLE_7
+
+code 0:879D GAME_RESET      the game's reset
+code 0:8010 NMI_MODE        the NMI's handler for the mode in NMI_MODE_NUMBER (table at $8024)
+code 0:8067 NMI_RACE        mode 0: the race, all of it
+code 0:CF20 READ_PADS       all four controllers (a Four Score's too)
+code 0:CED5 FOUR_SCORE      looks for a Four Score's signature
+code 0:CE6B CLEAR_RAM       pages 0 and 2 to 6
+code 0:B6F8 RACE_FRAME      the race's work for a frame
+code 0:B6F0 RACE_WAIT       the main loop, waiting for the race's end
+
+ram 00A8 FAR_TARGET          FAR_CALL's address, from the bank's table
+ram 043C FRAME_COUNT         up one in each NMI
+ram 044B RACE_OVER           1 at the race's end
+ram 06E5 PADS_HELD           four, one a controller
+ram 06E9 PADS_PRESSED        four, newly pressed
+ram 0750 RACE                0 to 39
+ram 0755 NMI_MODE_NUMBER     the NMI's mode
+ram 076C FOUR_SCORE_IN       a Four Score is there
