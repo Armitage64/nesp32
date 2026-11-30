@@ -47,6 +47,9 @@ net_reset:
     lda #$01
     sta MMC5_RAM_P2
     sta MMC5_PRG_MODE           ; 16 KB banks: $C000 is still this, the last
+    stx net_tick                ; net/ticks.inc's
+    stx net_ticks
+    stx net_session
     lda #$80
     sta MMC5_PRG8               ; bank 0's first half
     lda #$82

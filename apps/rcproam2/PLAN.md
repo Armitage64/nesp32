@@ -303,6 +303,27 @@ buttons change there; `FRAME_COUNT` counts ticks; and the three delays
 count ticks too. The session starts at the initials screen, after Rare's
 screens.
 
+**Done (2026-11-30), the first part of step 4:** `net/ticks.inc` does all
+of that, while `net_session` is set (with none, every NMI is a tick, as on
+AxROM). The NMI's first instruction (`$8010`) decides whether the NMI is a
+tick, from where the main code was (on the stack) against a table of the
+game's waits; `READ_PADS` reads the controllers only in a tick, and
+outside one leaves them held with nothing newly pressed; each of the eight
+`inc FRAME_COUNT` counts only in a tick; the delays at `$8E9E`, `$8EC1`
+(3 ticks for each 2 units) and bank 4's `$EA30` (12 ticks a unit, after
+mode 5's screen) count ticks. `tests/test_ticks.py`: two consoles, one with
+NMIs up to 4,000 cycles longer at random (it takes some 250 frames more
+in 6,000 ticks), play the same game at every tick through a race, its
+results, mode 5's screen and the next race; and through race 40, the
+season's end (modes 8 and 7) and back to the title.
+
+The table of waits came from where the main code was at every NMI over
+the trace's games: `$89EC`, `RACE_WAIT`, the title's `$89B5` and `$89CA`,
+bank 2 `$E68E` after a race, bank 4 `$841A` (mode 5), `$88DD` (mode 7),
+and the netplay's own. A wait not in it would leave its screen with no
+ticks, so no buttons, in a session. Screens the trace never reached (a
+game over, the high scores, if they have their own) are to be checked.
+
 ## The menu
 
 Decided (2026-11-30): Start on the title goes straight to the netplay's

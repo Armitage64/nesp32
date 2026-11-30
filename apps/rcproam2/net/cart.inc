@@ -133,5 +133,17 @@ table:
 .repeat 16, number
     .byte $82 + number * 4
 .endrepeat
+
+; inc FRAME_COUNT in each NMI that counts it, in bank 0 and bank 4: in a
+; tick only (net/ticks.inc). Here, for the same address in every bank.
+    .assert * = NET_COUNT_FRAME, error
+    bit net_tick
+    bpl :+
+    inc FRAME_COUNT
+:   rts
     .res $FFFA - $FF80 - (* - reset), $FF
 .endmacro
+
+NET_COUNT_FRAME = $FFE2
+
+.include "ticks.inc"

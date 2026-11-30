@@ -64,6 +64,7 @@ PRG_RAM_SIZE = 0x2000
 RAM_SIZE = 0x800
 MAPPER_AXROM, MAPPER_MMC5 = 7, 5
 MMC5_START = 0x5000
+NET_TICK = 0x0000               # in the PRG RAM: net/ticks.inc's net_tick
 EXRAM_START = 0x5C00
 
 PPUCTRL, PPUMASK, PPUSTATUS = 0x2000, 0x2001, 0x2002
@@ -206,7 +207,7 @@ class Bus:
 
 
 class Console:
-    def __init__(self, rom_path, labels_path=None, frame_cycles=FRAME_CYCLES):
+    def __init__(self, rom_path, labels_path=None, frame_cycles=FRAME_CYCLES, nmi_extra=None):
         with open(rom_path, "rb") as handle:
             rom = handle.read()
         # The names of several debug files; the first to have a name wins.
@@ -232,6 +233,9 @@ class Console:
         self.frames = []
         self.frame = Frame(0.0)     # the time before the first vblank
         self.frame_cycles = frame_cycles
+        # Cycles each NMI takes more, by the frame's number (a function), as
+        # a session's exchanges would: a slower board, or an uneven one.
+        self.nmi_extra = nmi_extra
         self.next_vblank = frame_cycles
         self.nmi_depth = 0          # NMI handlers not yet returned from
         # Port 2 as a serial line (wire.py): the level of D0 at a cycle,
@@ -377,6 +381,15 @@ class Console:
         else:
             return
         self.bus.map_mmc5(self.prg_mode, self.prg_registers)
+
+    @property
+    def tick(self):
+        """Whether the NMI under way, or the last, is a tick: on the netplay
+        ROM as it says (net/ticks.inc, net_tick in the PRG RAM); on the
+        original, if its vblank found the game waiting for it."""
+        if self.mapper == MAPPER_MMC5:
+            return bool(self.bus.prg_ram[NET_TICK] & 0x80)
+        return not self.frame.lag
 
     @property
     def nametable(self):
@@ -601,3 +614,5 @@ class Console:
                 self._nmi_at = mpu.processorCycles
             self.nmi_depth += 1
             mpu.nmi()
+            if self.nmi_extra is not None:
+                mpu.processorCycles += self.nmi_extra(len(self.frames))

@@ -130,20 +130,21 @@ def play_ticks(nes, game, digest=None):
     overran does not move them to another tick. The digest at the start of
     each read, before it: nes.state(), or digest(nes).
 
-    A tick is an NMI that finds the game waiting for it (frame.lag false).
+    A tick is an NMI that finds the game waiting for it (nes.tick).
     The race's work is all in its NMI, but on other screens it is in the
     main code, a frame of it at a time, and while a screen loads, the main
     code is busy for many frames: the NMIs then read the controllers, but
     the game does nothing with what they read, and how many there are
     depends on how fast the board is. Those reads see the last tick's
-    buttons again."""
+    buttons again. (The netplay ROM in a session sees none in them:
+    net/ticks.inc.)"""
     states = []
     step = nes.mpu.step
     held = [(0, 0)]
 
     def stepped():
         if nes.mpu.pc == READ_PADS and nes.bank == READ_PADS_BANK and len(states) < len(game):
-            if nes.frame.lag:
+            if not nes.tick:
                 nes.pads = list(held[0])
             else:
                 held[0] = game[len(states)]
