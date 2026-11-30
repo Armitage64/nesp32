@@ -230,9 +230,10 @@ a game over or the season's end, may use more):
    and after `$CF20` in the other NMI modes; player 3's and 4's buttons
    left 0 and `$076C` kept to no Four Score; the sound in every NMI (tick,
    stall or lag); the RAM cleared at a session's start, the warm-boot mark
-   too, so both consoles start alike; player 2 joined on both consoles by
-   the session; the digest (leave out the sound's memory, the scroll's
-   buffers and the scratch above); the dump when they differ; the menu.
+   too, so both consoles start alike; the digest (leave out the sound's
+   memory, the scroll's buffers and the scratch above); the dump when they
+   differ; the menu ("The menu", above): the title's Start to HOST, JOIN
+   or LOCAL GAME, and a session's start at the initials screen.
 5. **The frame time.** `make bench` over all 40 races (the race poked at
    `$0750`), then A, C and G above first, B, D and E after, with
    `NET_RATE` 14 tried.
@@ -240,11 +241,31 @@ a game over or the season's end, may use more):
    Then what every new game needs listed (the nes-netplay-port skill's
    "Shipping a change").
 
+## The menu
+
+Decided (2026-11-30): Start on the title goes straight to the netplay's
+setup screen, with HOST, JOIN and LOCAL GAME, in place of the game's own
+next screen. The title has no menu of its own: in the original, Start
+goes to the initials screen.
+
+- **LOCAL GAME** goes on to the initials screen as the original does, and
+  the game is the original's from there, for one to four players.
+- **HOST** and **JOIN** make a session as the other ports' menus do (by
+  room code, or by address), and once it is made both consoles go to the
+  initials screen, the session's first tick, from a console cleared as at
+  power-on.
+- **On the initials screen in a session** player 1 is the host's
+  controller and player 2 the joining console's. Player 2 joins as the
+  game has it, by holding Start, on its own console: its buttons reach
+  both games through the session. If that proves confusing in play, the
+  session could join player 2 itself.
+
+The hook is the title's Start (where the title hands over to the
+initials screen); the menu is the netplay's own code and screen, as in
+Rescue Rangers (`net/menu.inc`).
+
 ## Open questions
 
-- **Where its netplay menu goes.** The title has no menu: Start goes to
-  the initials screen. A Select press on the title, or the menu before
-  the title?
 - **The camera for two.** The race is one screen that follows the cars;
   what it does with a car left behind has not been watched. Both consoles
   show the same, so it is the game's own play for two, not the session's.
