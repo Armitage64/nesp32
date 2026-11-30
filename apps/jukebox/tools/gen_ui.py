@@ -82,11 +82,11 @@ ICONS = {PLAY: ("10000", "11000", "11100", "11110", "11100", "11000", "10000"),
 # The link ROM's menu of the tracks, where the bars are: a row each, the
 # one chosen with a cursor before it.
 LIST_COLUMN, LIST_ROW, LIST_ROWS = 2, 16, 8
-# Under the foot on a search's results, in the small font, as the weather
+# Over the foot on a search's results, in the small font, as the weather
 # credits Open-Meteo: where the music is from. The link ROM writes it with
 # the foot, and blanks it with any other.
 CREDIT = "MUSIC FILES: ZOPHAR'S DOMAIN"
-CREDIT_ROW = HELP_ROW + 1
+CREDIT_ROW = HELP_ROW - 1
 CREDIT_TILES = 14                   # the tiles it is drawn across
 CREDIT_COLUMN = (SCREEN_COLUMNS - CREDIT_TILES) // 2
 CREDIT_COLOR = 2                    # the text palette's grey

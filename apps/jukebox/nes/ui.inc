@@ -421,7 +421,7 @@ foot_place:
     inx
     dey
     bne @foot_tile
-    ; And under it, on a search's results alone, where the music is from.
+    ; And over it, on a search's results alone, where the music is from.
     lda #>CREDIT_ADDR
     sta PPUADDR
     lda #<CREDIT_ADDR

@@ -355,7 +355,7 @@ def foot(machine):
 
 
 def credit(machine):
-    """The credit's row under the foot, as tiles."""
+    """The credit's row over the foot, as tiles."""
     start = gen_ui.address(gen_ui.CREDIT_COLUMN, gen_ui.CREDIT_ROW)
     return bytes(machine.vram[start:start + gen_ui.CREDIT_TILES])
 
@@ -365,7 +365,7 @@ NO_CREDIT = bytes(gen_ui.CREDIT_TILES)
 
 
 def test_the_foot_says_what_a_does_on_the_row_the_cursor_is_on(machine):
-    """And Zophar's is credited under it on a search's results alone."""
+    """And Zophar's is credited over it on a search's results alone."""
     from test_ui import PPU_WRITE_BUDGET
     machine.ppu_write_offsets.clear()
     feet = dict(gen_ui.FOOT_TEXT)
