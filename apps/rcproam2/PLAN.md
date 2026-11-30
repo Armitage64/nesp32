@@ -2,9 +2,9 @@
 
 What was found out about R.C. Pro-Am II (Rare, 1992) before any work on
 its netplay ROM, and the plan for that work. Steps 1 to 3 of "The work"
-are done (2026-11-30), in the simulation and Mesen only: the build, the
-simulated console and the MMC5 cartridge with no session yet ("Where it
-stands", below). Everything else here was measured in Mesen on the
+are done (2026-11-30): the build, the simulated console and the MMC5
+cartridge with no session yet, which played a race on the MiSTer and on a
+real NES with the N8 replica ("Where it stands", below). Everything else here was measured in Mesen on the
 original ROM, unless it says otherwise; the only hardware so far is the
 MMC5 check (`tools/mmc5test`) on a MiSTer and an EverDrive N8 replica.
 
@@ -246,7 +246,9 @@ a game over or the season's end, may use more):
 
 ## Where it stands
 
-Steps 1 to 3, in the simulation and in Mesen; nothing on hardware yet.
+Steps 1 to 3, in the simulation and in Mesen. On hardware (2026-11-30),
+the netplay ROM with no session (`build/rcproam2_net.nes`) played a race
+on the MiSTer and on a real NES with the EverDrive N8 replica.
 
 - **The build.** `make verify` rebuilds the original byte for byte from
   `baserom.nes`. `tools/trace.py` drives the game through the title, the
