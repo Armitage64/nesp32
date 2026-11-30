@@ -1,0 +1,266 @@
+# R.C. Pro-Am II for two consoles: the plan
+
+What was found out about R.C. Pro-Am II (Rare, 1992) before any work on
+its netplay ROM, and the plan for that work. Nothing of the port is built
+yet. Everything here was measured in Mesen on the original ROM, unless it
+says otherwise; the only hardware so far is the MMC5 check
+(`tools/mmc5test`) on a MiSTer and an EverDrive N8 replica.
+
+The short of it: the delay a session adds should not spoil the racing; the
+frame time is where the work is; and the game moves from AxROM to an MMC5,
+which every cartridge tried so far does well enough, for the PRG RAM.
+
+## The ROM
+
+| | |
+|---|---|
+| File | 262,160 bytes, iNES header `4E 45 53 1A 10 00 70 00 …` |
+| Board | AxROM (mapper 7): 256 KB of PRG ROM in eight banks of 32 KB, 8 KB of CHR RAM, no PRG RAM |
+| PRG CRC32 | `9EDD2159` (the whole file: `03DB5562`) |
+| File SHA-512 | `d032c13d7162312033a76eb2015c1101ec3ba713976ae16d72cc611c40ca10c43c5032ba7584047539a907ec727d0dfe1db884a5d69e23d506c306aa55eed379` |
+
+The game is not in the repository; `baserom.nes` is the player's own copy,
+as for every port.
+
+## The game, as far as it has been read
+
+There is no disassembly. What is below was read off the ROM with py65's
+disassembler and watched in Mesen.
+
+- **Banks.** AxROM has no fixed bank: all 32 KB switch at once, by a write
+  of the bank's number to a table of the numbers at `$FFC2` (`STA $FFC2,X`,
+  which avoids a bus conflict). Every bank has the same stub at `$FF80`:
+  the reset (`$FF80`), the NMI (`$FF89`) and a call into another bank,
+  `$FFA7` (X the bank, Y an index into a table of addresses at `$8000` of
+  that bank; it puts bank 0 back after). The NMI always comes back to
+  bank 0. Bit 4 of the same write picks the nametable (AxROM's one
+  screen).
+- **The NMI** goes by a mode in `$0755` (`$8010`, a table at `$8024`).
+  The race's is mode 0, `$8067` to `$849C`, and all of the race runs in it,
+  as all of Contra's does in its own. In order: VRAM updates, sprite DMA,
+  nametable B for the status bar (`$83D2`, `STA $FFD2` of `$10`), the
+  controllers (`JSR $CF20` at `$83E8`), a wait for the sprite-0 hit at
+  the status bar's foot (`$83F5`, some 300 cycles idle), nametable A for
+  the playfield (`$840C`), then the game (`$B6F8`, the four cars at
+  `$B492`, the sprites at bank 5 `$A40E`, the sound at bank 2 `$8036`).
+  The main loop meanwhile only waits, at `$B6F0`, for `$044B` = 1, the
+  end of the race.
+- **The controllers.** `$CF20` reads all four (a Four Score's too):
+  buttons held in `$06E5`-`$06E8`, newly pressed in `$06E9`-`$06EC`.
+  `$CED5` looks for a Four Score's signature and sets `$076C`. It is
+  called from each NMI mode: return addresses `$8052`, `$8E95`, `$D363`,
+  `$D383`, `$D3A0`, `$D414`, `$D46F` and bank 4's `$D5EA`. The race reads
+  them once a frame and uses them in the same frame. B is the gas.
+- **Steering** turns the car a step of heading every 4 frames while Left
+  or Right is held, the first step 3 frames after the press. A steering
+  value moves every frame from the press.
+- **Two players.** Player 2 joins by holding Start on the initials screen
+  (bank 6 `$8ED1`, a state in `$90`-`$93` for each player); a new Start
+  press there confirms the initials. The race is one screen for all the
+  cars: two players and two cars of the computer's.
+- **Races** are `$0750`, 0 to 39; the game stops at `$28`, and checks
+  `$1B` at `$88FD`. Poking it during the initials screen (frame 600 of
+  `probes/common.lua`'s buttons) starts that race.
+- **The scroll** builds a new column of tiles (`$8185`, 30 tiles, some
+  1,500 cycles), a new row (`$80AF`, some 1,000) and their attributes
+  (`$82E0`, `$8647`) when it crosses 8 or 16 pixels. They are in bank 1,
+  3 or 6 by the track's theme (`$D305`, by `$FD`), into `$044E`-`$048E`,
+  which the next NMI sends to the PPU.
+- **Track objects** (posts, flags): `$E17A` finds those near the car in a
+  grid and `$E229` places each, drawn through `$FFA7` in bank 5.
+- **No drum samples.** `$4015` is only ever written `$0F`; `$4011` is
+  written directly. No DMC fetch can spoil a controller read
+  (`docs/PHANTOM-RIGHT.md`).
+- **The reset** clears pages 0 and 2 to 6 (`$CE6B`) and 7 (`$CE83`), not
+  page 1. It keeps a warm boot by "SIMON" at `$01D4`-`$01D8` (Mesen's one
+  uninitialised read, `$01D4`, is that check).
+- **The frame count** `$043C` goes up in the NMI.
+
+## The delay
+
+The game adds no delay of its own: the pads are read in the NMI and used
+by that frame's work, so the exchange can go in the same NMI and a session
+costs only its input delay. SMBX's figures (`docs/MULTIPLAYER.md`, and the
+SMBX evaluation) put that at about 1.35 frames more from press to game on
+one network (delay 1), and some 3.3 more at 40 ms. Steering moves in steps
+of 4 frames, so one network's delay is less than a step; a continent's
+(3 ticks) is most of one, a constant lag that steering corrects for as
+RCR's fighting did. A stall stops the picture a frame or two, which in a
+racing game will be seen more than in a brawler. Only playing on two
+consoles across the Internet will say how much.
+
+## The frame time
+
+The race's NMI, profiled in Mesen (`probes/run.sh profile`), two players
+and two computer cars, about 2,400 frames a race:
+
+| Race | NMI, mean | Over a frame already | Over with +2,500 | With +3,100 |
+|---|---|---|---|---|
+| 1 | 23,654 | 2 | 3.4 in 100 | 6.8 in 100 |
+| 16 | 23,657 | 0 | 3.8 in 100 | 7.7 in 100 |
+| 32 | 24,090 | 13 | 7.0 in 100 | 11.2 in 100 |
+
+(A frame is 29,780 cycles. 2,500 is about what the exchange costs at
+`NET_RATE` 14, 3,100 at the link's own rate.)
+
+Where it goes, race 1, cycles a frame: the four cars 8,330 (some 25
+routines of 100-600 each); the sprite pass 5,000 (its drawing, bank 5
+`$C28E`, is already unrolled, some 45 cycles a sprite); the NMI's own
+2,100 (VRAM, sprite DMA, the sprite-0 wait); the scroll 1,520 on average
+but up to 5,850; the sound 1,370; the controllers 680; the `$FFA7` stub's
+own 550 (13 calls a frame).
+
+The frames that would overrun are the scroll's: 3,900 cycles of it in
+them on average, against 1,520 in all, as the screen crosses a column and
+a row in one frame going diagonally. On race 32 the track objects
+(`$E17A`) are the other part: 2,040 in those frames, against 540 on race 1.
+
+What could give cycles back, with each estimate halved (estimates of
+savings have come out high by as much as half), modelled frame by frame
+on the profiles, at +2,500:
+
+| Change | Halved | Race 1 | Race 16 | Race 32 |
+|---|---|---|---|---|
+| none | | 3.4 | 3.8 | 7.0 |
+| A. the session's read for `$CF20`'s four, in the sprite-0 wait's idle time (or the MMC5's scanline IRQ for the split) | ~400 a frame | 2.3 | 2.2 | 4.9 |
+| B. a quicker bank switch at the busiest calls | ~130 | 1.9 | 2.0 | 4.5 |
+| C. the scroll's builders, tighter loops | 15% of them | 0.4 | 0.7 | 2.9 |
+| D, E. the cars, the sprite pass | 5% each | 0.1 | 0.1 | 1.5 |
+| G. the track objects | 15% | 0.1 | 0.0 | 0.8 |
+
+Each row includes the ones above it. Bubble Bobble ships at 0.2 in 100
+overall (5 on its round 66), TMNT II's level 7 at 3. With the MMC5's PRG
+RAM, routines can run from RAM, as Contra's and Bubble Bobble's faster
+ones do. Building the scroll's row a frame later when a column is built
+in the same frame would take more off the worst frames, but could show a
+row late on screen: try it in Mesen before trusting it.
+
+## The cartridge: MMC5
+
+AxROM has no PRG RAM. The session's state would fit in the 2 KB (below),
+but the faster routines want RAM to run from, as Contra's and Bubble
+Bobble's do, and an MMC5 also gives the split a scanline IRQ, which keeps
+the status bar right in a stall. AxROM stays the fallback. An MMC3 cannot
+take the game: its last 8 KB is fixed, and it has no one-screen
+mirroring, which the status bar's split needs (the playfield scrolls both
+ways inside one screen). Of the mappers the original EverDrive N8 lists
+(nesdev wiki, OS v1.26), MMC1 (SNROM) and MMC5 do all the game needs;
+MMC1's five-write switches would cost some 750 cycles a frame at the
+game's 30 switches. So MMC5.
+
+`tools/mmc5test` checked an MMC5 on the cartridges (its README). On the
+MiSTer everything passed. On the EverDrive N8 replica (with firmware that
+supports MMC5, by its owner's account), everything but two modes:
+
+- **32 KB PRG mode (mode 0) stops it.** 16 KB mode (mode 1) works: a
+  32 KB bank is `$5115` = bank x 4 | `$80`, then `$5117` = bank x 4 + 2.
+  The second write swaps `$C000`-`$FFFF` under the stub, which is the same
+  in every bank, as it is on AxROM; the check does exactly that.
+- **8 KB CHR mode (mode 0) fails.** 4 KB mode (mode 1) works: `$5123` = 0,
+  `$5127` = 1 for the 8 KB of CHR RAM.
+- **The header** has to be the N8's: 512 KB, `20 00 52 08 00 00 B0 0D`
+  (battery, PRG NVRAM). A 256 KB NES 2.0 header gives a gray screen, as
+  does a reset that goes straight to PRG mode 0. Set the MMC5 up as
+  `tools/mmc5test` does: PCM and its IRQ off (`$5010`, `$5015`), PRG mode
+  3 with `$5117` = `$FF`, then the modes the game needs. The battery means
+  the N8 keeps the PRG RAM on its card: a session clears its own.
+- **The split** is `$5105`: `$55` (all from CIRAM's second page) for the
+  status bar, `$00` for the playfield. The scanline IRQ (`$5203`, `$5204`)
+  switching it mid-frame passed on both.
+- **8x16 sprites.** The game writes `$B8` to `$2000` at `$8E9A` (8x16
+  sprites, in one of its screens). With 8x16 sprites the MMC5 fetches the
+  background by its second set of CHR registers (`$5128`-`$512B`), and
+  `$2007` goes by whichever set was written last: write `$512B` = 1 (the
+  background is at `$1000`) and then `$5123`/`$5127`.
+
+What it gives: 8 KB of PRG RAM at `$6000` (and the 1 KB of ExRAM), a
+256 KB more of PRG ROM for the netplay's code, a scanline IRQ, and an 8x8
+multiplier. Not yet tried: a PowerPak or an EverDrive N8 Pro, and the
+N8 replica on a real NES against the MiSTer (they differ electrically).
+
+## Memory
+
+With the MMC5, the session's memory is the PRG RAM, as in Rescue Rangers.
+What the 2 KB looks like matters still for the zero page and the stack,
+and is what `probes/run.sh ram` measures (title, initials, a race for two,
+the shop, two more races; screens not reached, such as the high scores,
+a game over or the season's end, may use more):
+
+- **Never read after the reset: 503 bytes.** `$0100`-`$0124` (page 1,
+  which the reset does not clear) and `$01D3`-`$01DE` (the warm-boot mark
+  and 6 bytes nothing touches) are not written either. Others are written
+  and never read in that run: zero page `$D6`-`$FA` (37), `$0408`-`$0423`,
+  `$0636`-`$0659`, `$065E`-`$0679`, `$0728`-`$0743`, `$0777`-`$078C`,
+  `$07AB`-`$07EF` (69), and smaller pieces. Those are most likely for the
+  screens not reached. Zero page also has `$89`, `$9A`, `$9B`, `$AC`,
+  `$AD`, `$FE`, `$FF` never read: the link's serial routines need 6 bytes
+  of zero page.
+- **Dead at every exchange point** (the next access after it is a write):
+  650 bytes, among them zero page `$83`-`$8F`, `$98`-`$A9`, `$D6`-`$FA`,
+  and the scroll's buffers `$044E`-`$048E`.
+- **The stack** is `$01E0`-`$01FF`, and the game uses all of it once. The
+  byte below, `$01DF`, is a table's that the game reads (track objects,
+  `$01BD`,Y). At the exchange points the stack pointer is never below
+  `$ED`: 13 bytes for the session's calls. Give the session a stack of its
+  own, or keep it within that.
+- **Mesen gotcha:** its read callbacks count the dummy read of an indexed
+  store (`STA abs,X` and the like), which made the reset's clear look like
+  a read of every byte. `probes/ram.lua` leaves them out by the opcode.
+
+## The work, in order
+
+1. **The build.** `apps/rcproam2` after Rescue Rangers: `tools/trace.py`,
+   `tools/convert.py` and `tools/game.map` to make ca65 source from
+   `baserom.nes` that rebuilds it byte for byte (`make verify` against the
+   SHA-512 above), for eight 32 KB banks with no fixed one and the stub at
+   `$FF80` in each. Patches under `.ifdef NETPLAY`, each the length of
+   what it replaces.
+2. **The simulated console.** `tests/console.py` on py65 with AxROM, then
+   the MMC5 the netplay ROM uses (PRG modes 1 and 3, CHR mode 1, `$5105`,
+   PRG RAM, the scanline IRQ), a sprite-0 hit for the wait at `$83F5`, and
+   controller 2. The two-console tests (`tests/netplay.py`) as the other
+   ports have them.
+3. **The cartridge** (`net/cart.inc`): the game's eight banks as the
+   MMC5's first 256 KB, the netplay's after; the stub's switch as the two
+   writes; CHR mode 1; the split by `$5105`, and by the scanline IRQ, so
+   that the status bar stays right in a stall, when the game's NMI does
+   not run; the N8's set-up order and header. With no session it must play
+   the same game as the original, tick for tick (a `test_cart.py`).
+4. **The session.** The exchange after the split in the race (`$840F`)
+   and after `$CF20` in the other NMI modes; player 3's and 4's buttons
+   left 0 and `$076C` kept to no Four Score; the sound in every NMI (tick,
+   stall or lag); the RAM cleared at a session's start, the warm-boot mark
+   too, so both consoles start alike; player 2 joined on both consoles by
+   the session; the digest (leave out the sound's memory, the scroll's
+   buffers and the scratch above); the dump when they differ; the menu.
+5. **The frame time.** `make bench` over all 40 races (the race poked at
+   `$0750`), then A, C and G above first, B, D and E after, with
+   `NET_RATE` 14 tried.
+6. **Hardware.** Two consoles, two nesp32s, the N8 replica and the MiSTer.
+   Then what every new game needs listed (the nes-netplay-port skill's
+   "Shipping a change").
+
+## Open questions
+
+- **Where its netplay menu goes.** The title has no menu: Start goes to
+  the initials screen. A Select press on the title, or the menu before
+  the title?
+- **The camera for two.** The race is one screen that follows the cars;
+  what it does with a car left behind has not been watched. Both consoles
+  show the same, so it is the game's own play for two, not the session's.
+- **The worst race.** Three of the 40 were profiled; `make bench` will
+  find whether any is worse than race 32.
+- **Four players** (two on each console) would need PEER to carry two
+  pads a console; not for now.
+
+## Tools from the evaluation
+
+- `probes/run.sh profile [RACE] [FROM TO]`: the call-stack profile
+  above (`probes/profile.lua`).
+- `probes/run.sh ram [RACE]`: what the game reads, writes and leaves dead
+  at the exchange points (`probes/ram.lua`).
+- `../../tools/mmc5test`: the MMC5 check, for any cartridge.
+
+Both probes drive two players (controller 2 answered at `$4017`, since a
+Mesen set up for `nesp32.lua` has port 2 = None) and need `baserom.nes`
+here.
