@@ -680,14 +680,15 @@ This plan has the console search for a game's music on
 [Zophar's Domain](https://www.zophar.net/music/nintendo-nes-nsf), and the
 nesp32 fetch it and play it, with nothing kept in flash.
 
-### Where it stands (2026-11-29), for whoever picks it up
+### Where it stands (2026-11-30), for whoever picks it up
 
 On nesp32's branch `jukebox-nsf` (worktree `agent3`), not pushed, no pull
 request and so no CHANGELOG line yet. Phases 1 to 6 below are done and
 tested on a computer; phase 7 is under way: both boards run the branch's
 firmware, and the search, a game opened and its tracks played have been
-tried on a StickC Plus2 with the MiSTer and SNAC and on a StickS3 with a
-Bluetooth keyboard connected. A game's track begins 2 to 3 s after A.
+tried on a StickC Plus2 with the MiSTer and SNAC, on a StickS3 with a
+Bluetooth keyboard connected, and on a real NES with a StickS3. A game's
+track begins 2 to 3 s after A.
 
 What the console does: the files' menu begins with `[SEARCH INTERNET]`;
 A there is the search screen (`SEARCH BY GAME`, NESpedia's keyboard,
@@ -698,12 +699,13 @@ A does on the row the cursor is on.
 
 Still to do, in about this order:
 
-1. **Phase 7's rest**: a real NES (only the MiSTer has been tried), and
-   the figures for the README, each console told apart: from A on a game
-   to its tracks (about 3 s, mostly the two HTTPS fetches), from A on a
-   track to its first note (2 to 3 s), on both boards.
-2. ~~An OPEN given up with B still opens the game.~~ Fixed 2026-11-29, on
-   a computer only: the nesp32 still takes the game in tick when its zip
+1. ~~Phase 7's rest.~~ Done 2026-11-30: a real NES with a StickS3, the
+   search, a game opened and its tracks, files' tracks and PCM files all
+   played; a game's tracks about 3 s after A, a track's first note 2 to
+   3 s after A, as on the MiSTer. The credit over the results' foot
+   was read on a TV. A StickC Plus2 on a real NES is the one pairing not tried.
+2. ~~An OPEN given up with B still opens the game.~~ Fixed 2026-11-29, and
+   tried on hardware 2026-11-30: the nesp32 still takes the game in tick when its zip
    comes (the maker may have to be stopped), but it is the menu only in
    the reply to an OPEN, as a search's results are in SEARCH's. A on it
    again has its tracks with no fetch. Tested in `tests/test_search.py`.

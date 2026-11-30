@@ -41,6 +41,7 @@ Still untried with a nesp32: a long run, and sound at 7748 and 13559.
 | The screen and the controller, on both ROMs | tested on py65; they worked on a real NES before the link changed, and are unchanged |
 | Link ROM (`build/jukebox_link.nes`): the ROM on nesp32's library, and nesp32's JUKE and RAW services | working on a StickS3 with the MiSTer's NES core, at 85227 baud; tested together over a cycle-exact simulated line |
 | Sampled sound through `$4011`, at 7748 to 23244 samples a second | heard from a nesp32 on the MiSTer at 20338, and on a real NES at 10169, 11622, 16271, 20338 and 23244; all seven rates are tested on the simulated line |
+| Music from Zophar's Domain: the search, a game's tracks, a track played | working on a real NES with a StickS3, and on the MiSTer with SNAC with a StickC Plus2 and with a StickS3 with a Bluetooth keyboard (2026-11-29 and 30); tested on py65 against nesp32's code |
 
 Until October 2026 the jukebox had a link protocol of its own, at 38400
 baud, a MicroPython firmware for the Stick, and a desktop streamer for an
@@ -134,8 +135,9 @@ over the foot, in a small grey font as the weather credits Open-Meteo,
 chip): the second is `Metroid (2)`. The search screen has NESpedia's
 colours, which it puts up in place of the player's while it is shown. A
 opens a game: the nesp32 fetches its NSF, and its tracks are the menu,
-which play as the files do, after a second or two while the nesp32 runs
-the song through once for its length. B goes back a list: from a game to
+which play as the files do. A game given up with B while it is being
+opened is not the menu when it comes, and A on it again has its tracks at
+once. B goes back a list: from a game to
 the results, and from the results to the search screen, which keeps the
 words; there, Select is the files again, and gives up a search under way.
 On the files' menu the cursor on `[SEARCH INTERNET]` shows `SEARCH BY GAME` where a
@@ -145,7 +147,15 @@ said in the nesp32's own words: on the search screen's status line
 from before the search), or, for a game, where the cursor's names go
 (`NEEDS VRC6`). Nothing is kept on the nesp32: a reset of the console
 lets go of it. Tested on py65 against nesp32's own firmware code
-(`tests/test_search.py`); not yet on a console.
+(`tests/test_search.py`).
+
+On a real NES with a StickS3 (2026-11-30), timed by hand: a game's tracks
+on the menu about 3 s after A on it, most of that its page and its zip
+fetched over HTTPS, and a track's first note 2 to 3 s after A on it, while
+the nesp32 runs the song through once for its length. The same on the
+MiSTer with SNAC, with a StickC Plus2 and with a StickS3 with a Bluetooth
+keyboard connected (2026-11-29). A StickC Plus2 has not been timed on a
+real NES.
 
 | Button | Search screen | Results | A game's tracks |
 |---|---|---|---|
@@ -308,12 +318,10 @@ the rest. Starting the nesp32 again frees it; so does Reset.
 
 ## Not done
 
-- **Music from Zophar's Domain on a real NES.** The search, a game opened
-  and its tracks played were tried on 2026-11-29 on the MiSTer with SNAC
-  (with a StickC Plus2, and a StickS3 with a Bluetooth keyboard): a game's
-  tracks on the menu about 3 s after A, a track's first note 2 to 3 s
-  after A on it. Not yet on a real NES. [`PLAN.md`](PLAN.md), "Planned:
-  music from Zophar's Domain (NSF)", "Where it stands".
+- **Music from Zophar's Domain with a StickC Plus2 on a real NES.** Tried
+  with a StickS3 there, and with both boards on the MiSTer with SNAC
+  ([`PLAN.md`](PLAN.md), "Planned: music from Zophar's Domain (NSF)",
+  "Where it stands").
 - **The rest of the controller during a sound.** Only A is looked at,
   which pauses; Start, Left, Right and B work once it has. They are behind
   the controller's shift register, which is clocked only with the line to
@@ -366,9 +374,9 @@ given them:
   so a jingle is not followed by silence.
 
 One that needs a cartridge's sound chip (VRC6, VRC7, FDS, MMC5, N163,
-Sunsoft 5B) is refused. The nesp32 is to do the same itself, for music from
-Zophar's Domain ([`PLAN.md`](PLAN.md)); until then the `.jbs` files go on
-it as any track does.
+Sunsoft 5B) is refused. The nesp32 does the same itself, for music from
+Zophar's Domain (above); a `.jbs` file made here goes on it as any track
+does.
 
 ```sh
 python3 tools/nsf2jbs.py music/game.nsf --all --out-dir build/jbs
