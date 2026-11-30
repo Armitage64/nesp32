@@ -21,8 +21,8 @@ def modes(table):
 
 def to_race(table):
     """From a session's start to a race for two: the initials screen, where
-    player 2 joins by holding Start on its own console, and each player's
-    Start confirms their initials; then the screen before the race, which
+    player 2 is in already (net_join), and each player's Start confirms
+    their initials; then the screen before the race, which
     Start on player 1's console moves on from. Presses are held for a
     while, as a network that stalls may make a short one no tick at all."""
     for _ in range(600):
@@ -64,6 +64,30 @@ def test_a_race_for_two(net_console, delay):
     for console in table.consoles:
         assert console.byte("net_mode") == 1
         assert console.byte(NMI_MODE_NUMBER) == RACE_MODE
+
+
+PLAYER_STATE = 0x90             # 4 on the initials screen: 0 not in, 1-3 a letter, 4 done
+INITIALS_DONE = 4
+
+
+def test_player_2_is_in_as_the_initials_screen_comes_up(net_console):
+    """In a session player 2 has joined the race by itself, as if its Start
+    had been held, by the time the initials screen is up, with no button
+    pressed on either console: player 1 cannot start the race without
+    player 2. Player 2 is at its first letter, not done with them, and
+    the same on both consoles."""
+    table = Table(net_console)
+    table.start()
+    for _ in range(600):
+        if modes(table) == (INITIALS_MODE, INITIALS_MODE):
+            break
+        table.run(1)
+    table.run(60)
+    for console in table.consoles:
+        assert console.ram[PLAYER_STATE + 1] not in (0, INITIALS_DONE)
+        assert console.ram[PLAYER_STATE + 2] == 0
+        assert console.ram[PLAYER_STATE + 3] == 0
+    assert table.same_game() > 50
 
 
 def _net_rate():

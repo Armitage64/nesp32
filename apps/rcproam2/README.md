@@ -119,7 +119,10 @@ A console takes a tick only with both players' buttons for it.
 - **A session starts** from a console cleared, all 2 KB, with the warm
   boot's mark put back: the reset goes past Rare's screens, and the title
   (`net_title`) is passed by, to the initials screen. Player 1 is the
-  host's console, player 2 joins by holding Start on its own.
+  host's console, player 2 the other's. Player 2 is in the race as the
+  screen comes up, as if its Start had been held for 8 ticks: the
+  session holds it in player 2's buttons on both consoles, so that player
+  1 cannot start the race before player 2 has joined.
 - The line runs at 14 cycles a bit once a session has begun (PEER's
   RATE, `NET_RATE`), as Rescue Rangers' does.
 

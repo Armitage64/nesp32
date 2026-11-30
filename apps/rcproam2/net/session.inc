@@ -137,6 +137,8 @@ net_session_begin:
     sta net_silent
     lda #$ff
     sta net_margin
+    lda #NET_JOIN_TICKS
+    sta net_join                ; player 2 joins as the initials screen comes up
     lda #$01
     sta net_rate_ask            ; the session's own rate, asked for in its first exchange
     sta net_mode                ; last, when the rest is in place

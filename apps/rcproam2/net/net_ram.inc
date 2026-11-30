@@ -101,6 +101,8 @@ NET_RAM_END     = nesp_tx + NESP_TX_MAX + 7
 net_dumped      = NET_RAM_END       ; pieces of the RAM sent (net_differ)
 net_lags        = NET_RAM_END + 1   ; NMIs that found the game at work (a count, for the tests)
 net_stalls      = NET_RAM_END + 2   ; NMIs that stalled (a count, for the tests)
+net_join        = NET_RAM_END + 3   ; ticks of the initials screen left with player 2's Start held
+NET_JOIN_TICKS  = 8             ; as long as a player holds it to join
 ; A session's line at its own rate (net_rate, net/session.inc).
 nesp_fast       = NET_RAM_END + 4   ; bit 7: a session's exchanges at its own rate
 net_rate_ask    = NET_RAM_END + 5   ; not 00: ask for it this many NMIs of the session on, less one

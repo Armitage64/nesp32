@@ -196,7 +196,20 @@ net_read_pads:
     lda #$00
     sta PADS_HELD + 2
     sta PADS_HELD + 3
-    jmp READ_PADS_EDGES
+    ; Player 2 joins by itself: its Start held for the first ticks of the
+    ; initials screen, as a player holds it to join, and let go, so that
+    ; player 1 cannot start the race before player 2 has. The same ticks
+    ; on both consoles: the game stays alike.
+    lda net_join
+    beq :+
+    lda NMI_MODE_NUMBER
+    cmp #INITIALS_MODE
+    bne :+
+    dec net_join
+    lda PADS_HELD + 1
+    ora #BUTTON_START
+    sta PADS_HELD + 1
+:   jmp READ_PADS_EDGES
 
 @not:
     rts
@@ -377,6 +390,8 @@ HAVE_FREE_0_7D27 = 1
 
 TITLE           = $89AD         ; the title, until Start
 LOAD_MODE       = 1             ; the NMI's mode in a load
+INITIALS_MODE   = 3             ; the NMI's mode on the initials screen
+BUTTON_START    = $10
 NMI_TAIL        = $848A         ; the end of every mode's NMI: the music, the NMI on again
 RACE_PLACES     = $EE1D         ; in the race's NMI, before the split
 RACE_TILES      = $F17D
