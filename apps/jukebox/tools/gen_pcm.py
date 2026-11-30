@@ -43,6 +43,17 @@ by turns, since a gap of 7 has 1 cycle of padding, which cannot be.
 The first byte is found by a hunt, up to 6 cycles out, and the nesp32
 sends pcm.LEAD bytes of $FF ahead of the samples for the routine to work
 that off on: it counts them in Y, and neither plays nor looks at them.
+Over the lead a byte is 2 cycles shorter or longer, not 1: the hunt leaves
+the routine late by as much as a bit, and a nesp32 whose clock is fast
+sends bytes shorter than the console's, so a cycle a byte gains only what
+is left of it. At 7 cycles a bit with the nesp32 1% fast that was 0.24
+cycles a byte, and 8 bytes of lead were not enough: from where the hunt
+left it, the routine read every sample a bit late. With 2, it is on the
+edge within the lead from anywhere the hunt leaves it, from 1% slow to 1%
+fast (swept on py65 over ten places the routine may start). The samples
+keep 1 cycle, which goes on the edge's other side by no more than that;
+with it a routine follows a nesp32 whose clock is out by less than a
+cycle a byte, 1.3% at 7 cycles a bit.
 After them it takes its bytes two to a loop, the same but for what comes
 after the last sample: the first of the two looks at button A, the
 second jumps back. A tracking routine goes by the clock and has no hunt
@@ -187,13 +198,19 @@ def tracked_routine(name, period):
     # pair's look as if from a byte played.
     into = 1 + settle_turn - turn_one
 
-    def receive(label, turn, early, y=True):
+    def receive(label, turn, early, y=True, coarse=False):
         lines = ["@look%s:" % label]
         lines += delay(turn, y=y)
         lines += ["    cpx JOY2            ; where the start bit's edge should be",
-                  "    bne %s       ; still at mark: a longer way round" % early,
-                  "    nop", "@sample%s:" % label]
-        lines += delay(first, y=y)
+                  "    bne %s       ; still at mark: a longer way round" % early]
+        if coarse:
+            # The lead's: 2 cycles to the samples if late, 6 if early, and
+            # a cycle more before them for the same mean (LEAD_STEP).
+            lines.append("@sample%s:" % label)
+            lines += delay(first + 1, y=y)
+        else:
+            lines += ["    nop", "@sample%s:" % label]
+            lines += delay(first, y=y)
         lines.append("    lda JOY2")
         for gap in gaps:
             lines += delay(gap - SAMPLE, y=y)
@@ -208,7 +225,7 @@ def tracked_routine(name, period):
     lines += ["    cpx JOY2", "    beq @sample_lead"] * 3
     lines += ["    cpx JOY2", "    bne @hunt",
               "@early_lead:", "    jmp @sample_lead"]
-    lines += receive("_lead", settle_turn, "@early_lead", y=False)
+    lines += receive("_lead", settle_turn, "@early_lead", y=False, coarse=True)
     lines += ["    dey                 ; a byte of the lead, not played", "    bne @look_lead"]
     lines += delay(into)
     lines += receive("_one", turn_one, "@early_one")

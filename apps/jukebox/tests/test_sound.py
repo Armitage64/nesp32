@@ -740,7 +740,7 @@ def test_b_on_a_paused_sound_is_the_menu_again(link_rom, demo):
              and not machine.byte("menu_new"), limit=60)
     machine.run(10)
     assert machine.byte("link_state") == LINK_STOPPED and machine.stick.juke_index == 1
-    assert machine.byte("menu_cursor") == 1 and sounds(machine) == 1
+    assert machine.byte("menu_cursor") == 2 and sounds(machine) == 1   # under SEARCH
     assert not machine.byte("sound_wanted") and not machine.byte("paused")
-    row = screen(machine.nametable(), gen_ui.LIST_COLUMN, gen_ui.LIST_ROW + 1, gen_ui.LIST_WIDTH)
+    row = screen(machine.nametable(), gen_ui.LIST_COLUMN, gen_ui.LIST_ROW + 2, gen_ui.LIST_WIDTH)
     assert row == "> Hello"

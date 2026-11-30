@@ -38,9 +38,18 @@ HUNT = bytes((0xAD, 0x17, 0x40, 0x4A, 0x90, 0xFA))
 HUNT_CYCLES = 9
 
 
+def add_tracks(stick, tracks):
+    """A nesp32's tracks: files' bytes, and NSFs' tracks (linked.NsfTrack)."""
+    for track in tracks:
+        if isinstance(track, (bytes, bytearray)):
+            stick.add_track(track)
+        else:
+            stick.add_nsf_track(track.data, track.song, track.length, track.fade, track.title)
+
+
 class LinkConsole(Console):
     """tracks are the nesp32's files, in order: .jbs and .pcm files as
-    bytes. attached=False leaves the port with nothing on it. The rest are
+    bytes, and tracks of NSFs made as they play (linked.NsfTrack). attached=False leaves the port with nothing on it. The rest are
     the Port's: turnaround, to_console, clock_error. loops and repeat are
     what a nesp32 would have set (it plays a looping track twice, and the
     playlist over again)."""
@@ -53,8 +62,7 @@ class LinkConsole(Console):
         self._tracks = tuple(tracks)
         if attached:
             self.stick = nesp.Stick(self.port)
-            for track in tracks:
-                self.stick.add_track(track)
+            add_tracks(self.stick, tracks)
             settings = {name: value for name, value in (("loops", loops), ("repeat", repeat))
                         if value is not None}
             if settings:
@@ -141,8 +149,7 @@ class LinkConsole(Console):
         tracks = self._tracks if tracks is None else tracks
         self.port.line_rate(p.NESP_PERIOD)
         self.stick = nesp.Stick(self.port)
-        for track in tracks:
-            self.stick.add_track(track)
+        add_tracks(self.stick, tracks)
         self.port.wire.send(pcm.FILLER, self.now, self.port.bit)
 
     def at(self, cycle, action):

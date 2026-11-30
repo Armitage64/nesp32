@@ -32,3 +32,8 @@ CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
 CONFIG_BT_NIMBLE_GATTC_AUTO_PAIR=y
 # Wi-Fi and Bluetooth take turns at the one radio.
 CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+
+# TLS's memory from PSRAM. With Bluetooth on, the chip's own RAM had 27 KB
+# free, and a TLS handshake wants more than that at once: every HTTPS fetch
+# failed (docs/TODO.md). The StickC Plus2 has no Bluetooth keyboard.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y

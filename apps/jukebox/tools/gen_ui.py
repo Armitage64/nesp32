@@ -25,6 +25,7 @@ import zlib
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "..", "..", "nes", "lib"))
+import keyboard  # noqa: E402
 import logo  # noqa: E402
 
 SCREEN_COLUMNS = 32
@@ -59,16 +60,20 @@ BASELINE_ROW = BAR_ROW + BAR_ROWS
 HELP_ROW = 26
 HELP_STANDALONE = "START=PAUSE"
 # The link ROM's foot, which it writes, by its FOOT_* numbers; NPR's is the
-# same. PLAY and PAUSE are pictures, in tiles of their own (ICONS), and
+# same. On the menus it says what A does on the row the cursor is on. PLAY and PAUSE are pictures, in tiles of their own (ICONS), and
 # stand for them here. B is read only with the NMI on, so not while
 # sampled sound plays: then the foot says nothing of it. Select, which is
 # the cartridge's menu from anywhere, is on the menu's foot alone.
 PLAY, PAUSE = "\x01", "\x02"
 A_HELP = "A : " + PLAY + "/" + PAUSE
-FOOT_TEXT = (("ALONE", "A : PLAY"),                 # the menu of a ROM built by itself
-             ("CART", "A : PLAY   SELECT : MENU"),  # the menu, on the cartridge
+FOOT_TEXT = (("ALONE", "A : PLAY"),                 # the files' menu, at a track, by itself
+             ("CART", "A : PLAY   SELECT : MENU"),  # the same on the cartridge
              ("PLAIN", A_HELP),                     # sampled sound playing
-             ("BACK", A_HELP + "   B : BACK"))      # music, or a sound paused
+             ("BACK", A_HELP + "   B : BACK"),      # music, or a sound paused
+             ("SEARCH", "A : SEARCH"),              # the files' menu, at SEARCH, by itself
+             ("SEARCH_CART", "A : SEARCH   SELECT : MENU"),     # the same on the cartridge
+             ("OPEN", "A : OPEN   B : BACK"),       # a search's results
+             ("GAME", "A : PLAY   B : BACK"))       # an opened game's tracks
 FOOT_WIDTH = max(len(text) for _, text in FOOT_TEXT)
 FOOT_COLUMN = (SCREEN_COLUMNS - FOOT_WIDTH) // 2
 # The pictures, in the font's cell: 5 x 7 from the second column.
@@ -77,6 +82,14 @@ ICONS = {PLAY: ("10000", "11000", "11100", "11110", "11100", "11000", "10000"),
 # The link ROM's menu of the tracks, where the bars are: a row each, the
 # one chosen with a cursor before it.
 LIST_COLUMN, LIST_ROW, LIST_ROWS = 2, 16, 8
+# Over the foot on a search's results, in the small font, as the weather
+# credits Open-Meteo: where the music is from. The link ROM writes it with
+# the foot, and blanks it with any other.
+CREDIT = "MUSIC FILES: ZOPHAR'S DOMAIN"
+CREDIT_ROW = HELP_ROW - 1
+CREDIT_TILES = 14                   # the tiles it is drawn across
+CREDIT_COLUMN = (SCREEN_COLUMNS - CREDIT_TILES) // 2
+CREDIT_COLOR = 2                    # the text palette's grey
 LIST_WIDTH = 28
 CURSOR = "> "
 
@@ -158,7 +171,24 @@ SMALL_FONT = {
     " ": "00000", "R": "65655", "E": "74647", "T": "72222", "O": "75557",
     "B": "65656", "I": "72227", "S": "34216", "(": "12221", ")": "42224",
     "2": "61247", "0": "75557", "6": "34757",
+    # The jukebox's credit's: some as the weather has them.
+    "M": "57555", "U": "55557", "C": "34443", "F": "74644", "L": "44447", ":": "02020",
+    "Z": "71247", "P": "65644", "H": "55755", "A": "25755", "'": "22000", "D": "65556",
+    "N": "65555",
 }
+
+
+def small_text(text, width, color):
+    """Text in the small font, centered in a strip `width` pixels wide and
+    one tile high."""
+    pixels = [[0] * width for _ in range(8)]
+    left = (width - (4 * len(text) - 1)) // 2
+    for index, char in enumerate(text):
+        for y, row in enumerate(SMALL_FONT[char]):
+            for x in range(3):
+                if int(row) >> (2 - x) & 1:
+                    pixels[1 + y][left + 4 * index + x] = color
+    return pixels
 
 
 def font_text(text, width, color):
@@ -335,9 +365,155 @@ def build_screens():
     for column in range(BAR_COLUMN, BAR_COLUMN + BAR_COUNT):
         screen.put(column, BASELINE_ROW, TILE_BASELINE)
     screen.icons = icon_tiles(screen, FOOT_COLUMN, HELP_ROW)
+    # The credit's tiles, which the link ROM writes: in the tile set, not on
+    # the screen it comes up with.
+    screen.picture(CREDIT_COLUMN, CREDIT_ROW, small_text(CREDIT, 8 * CREDIT_TILES, CREDIT_COLOR))
+    start = CREDIT_ROW * SCREEN_COLUMNS + CREDIT_COLUMN
+    screen.credit = bytes(screen.names[start:start + CREDIT_TILES])
+    screen.names[start:start + CREDIT_TILES] = bytes([TILE_BLANK]) * CREDIT_TILES
     standalone = screen.copy()
     standalone.centered(HELP_ROW, HELP_STANDALONE)
     return screen, standalone
+
+
+# --- the search screen (the link ROM's) -------------------------------------------
+
+# A search of Zophar's Domain, typed on NESpedia's keyboard (nes/lib/keyboard.py
+# and keyboard.inc). The ROM mirrors its nametables horizontally, so the
+# screen is in nametable 2, and its tiles are the CHR's second 4 KB, which
+# the player's screen leaves empty: the font in both colours, with small
+# letters, the header and the field's box.
+SEARCH_NAMETABLE = 0x2800
+SEARCH_TILES = 0x1000
+SEARCH_PROMPT_COLUMN, SEARCH_PROMPT_ROW = 1, 10
+SEARCH_PROMPT = "SEARCH BY GAME"
+SEARCH_FIELD_COLUMN, SEARCH_FIELD_ROW = 1, 12
+SEARCH_KEY_COLUMN, SEARCH_KEY_ROW = 6, 15
+SEARCH_STATUS_COLUMN, SEARCH_STATUS_ROW = 2, 24
+SEARCH_COLUMNS = 28                 # nesp32's JUKE_WHY: its words for the screen
+SEARCH_QUERY_MAX = 30               # nesp32's JUKE_WORDS_MAX
+SEARCH_DEFAULT = "MARIO"            # the field where there is no keyboard to type with
+# Select is the menu again, on the cartridge too: there it is the
+# cartridge's menu from everywhere else.
+SEARCH_HELP = ((26, "A : TYPE   B : DELETE"), (28, "START : SEARCH   SELECT : BACK"))
+PALETTE_CURSOR = 1                  # the key under the cursor's; its colour 1 pulses
+# The search screen's first two palettes are NESpedia's, as its keyboard is
+# (and Weather's has the same colours): white text, the keys and the box
+# blue, the lit key pulsing from white through the logo's blues. The ROM
+# writes them in place of the player's when the screen comes up, and puts
+# the player's back when it goes. The other two, the logo's, are the same.
+SEARCH_PALETTES = ((0x21, 0x10, 0x30),     # 0: text white, the keys and the box blue
+                   (0x30, 0x10, 0x30))     # 1: the key under the cursor
+# A box round the field, one pixel thick, in the keys' colour, as
+# NESpedia's: the field fills the screen but for a column each side.
+BOX_LEFT, BOX_RIGHT = 5, 8 * 32 - 6
+BOX_TOP = 8 * (SEARCH_FIELD_ROW - 1) + 4
+BOX_BOTTOM = 8 * (SEARCH_FIELD_ROW + 1) + 2
+SEARCH_FREE = list(range(0x01, 0x20)) + list(range(0x80, 0xA0))    # for the pictures
+
+KEYBOARD = keyboard.Keyboard(SEARCH_KEY_COLUMN, SEARCH_KEY_ROW, SEARCH_FIELD_COLUMN,
+                             SEARCH_FIELD_ROW, SEARCH_STATUS_COLUMN, SEARCH_STATUS_ROW,
+                             SEARCH_COLUMNS, SEARCH_QUERY_MAX, SEARCH_DEFAULT, PALETTE_CURSOR,
+                             SEARCH_NAMETABLE)
+
+
+def search_font_tile(char, color):
+    tile = empty_tile()
+    for y, row in enumerate(keyboard.glyph(char)):
+        for x, on in enumerate(row):
+            if on:
+                tile[y][x + 1] = color
+    return tile
+
+
+class SearchScreen(Screen):
+    """The search screen's tile set, the CHR's second 4 KB, and its
+    nametable."""
+
+    def __init__(self):
+        self.tiles = {TILE_BLANK: tile_bytes(empty_tile())}
+        for code in range(0x20, 0x80):
+            self.tiles[code] = tile_bytes(search_font_tile(chr(code), 3))
+            self.tiles[code | keyboard.ALT] = tile_bytes(search_font_tile(chr(code), 1))
+        self.shared = {}
+        self.free = list(SEARCH_FREE)
+        self.names = bytearray([TILE_BLANK]) * (SCREEN_COLUMNS * SCREEN_ROWS)
+        self.attributes = bytearray(64)
+
+    def text(self, column, row, text, alt=False):
+        for offset, char in enumerate(text):
+            self.put(column + offset, row, ord(char) | (keyboard.ALT if alt else 0))
+
+    def picture(self, column, row, pixels):
+        for dy, tiles in enumerate(cut_tiles(pixels)):
+            for dx, tile in enumerate(tiles):
+                data = tile_bytes(tile)
+                if data == self.tiles[TILE_BLANK]:
+                    continue
+                if data not in self.shared:
+                    if not self.free:
+                        raise ValueError("out of tiles for the search screen")
+                    self.shared[data] = self.free.pop(0)
+                    self.tiles[self.shared[data]] = data
+                self.put(column + dx, row + dy, self.shared[data])
+
+
+def box_pixels():
+    """The box as a picture of the three rows of tiles it crosses."""
+    top = 8 * (SEARCH_FIELD_ROW - 1)
+    pixels = [[0] * (8 * SCREEN_COLUMNS) for _ in range(24)]
+    for x in range(BOX_LEFT, BOX_RIGHT + 1):
+        pixels[BOX_TOP - top][x] = pixels[BOX_BOTTOM - top][x] = 1
+    for y in range(BOX_TOP - top, BOX_BOTTOM - top + 1):
+        pixels[y][BOX_LEFT] = pixels[y][BOX_RIGHT] = 1
+    return pixels
+
+
+def build_search(query=""):
+    """The search screen, its field empty as at power-on (or with a query,
+    for the preview)."""
+    screen = SearchScreen()
+    header(screen, SUBTITLE)
+    screen.text(SEARCH_PROMPT_COLUMN, SEARCH_PROMPT_ROW, SEARCH_PROMPT)
+    screen.picture(0, SEARCH_FIELD_ROW - 1, box_pixels())
+    screen.text(SEARCH_FIELD_COLUMN, SEARCH_FIELD_ROW, KEYBOARD.field_text(query))
+    KEYBOARD.place(screen.put, screen.text)
+    for row, text in SEARCH_HELP:
+        screen.centered(row, text)
+    return screen
+
+
+def search_include():
+    """What keyboard.inc and the link ROM take of the search screen."""
+    lines = ["; Generated by tools/gen_ui.py. Do not edit.", ""]
+
+    def constant(name, value, note=""):
+        lines.append("%-16s = %-6s%s" % (name, value, ("  ; " + note) if note else ""))
+
+    KEYBOARD.constants(constant)
+    constant("SEARCH_NAMETABLE", "$%04X" % SEARCH_NAMETABLE)
+    constant("SEARCH_PPUCTRL", "$%02X" % (0x80 | 0x10 | (SEARCH_NAMETABLE - 0x2000) // 0x400),
+             "NMI on, its nametable, the second tiles")
+    constant("PALETTES_ADDR", "$3F01", "the first two palettes, less the backdrop")
+    constant("PALETTES_LENGTH", 4 * len(SEARCH_PALETTES) - 1)
+    lines += ["", '.segment "RODATA"', "; The first tile of each row of keys, and of the space bar."]
+    lines += KEYBOARD.row_tables()
+    lines += KEYBOARD.light_tables(0x3F00 + 4 * PALETTE_CURSOR + 1)
+    colors = []
+    for palette in SEARCH_PALETTES:
+        colors += [BACKDROP] + list(palette)
+    lines.append("search_palettes: .byte " + ", ".join("$%02X" % c for c in colors[1:]))
+    return "\n".join(lines) + "\n"
+
+
+def chr_data(screen, search):
+    """8 KB of CHR: the player's tiles, then the search screen's."""
+    data = bytearray(screen.chr())
+    if any(data[SEARCH_TILES:]):
+        raise ValueError("the player's tiles run into the search screen's")
+    for index, tile in search.tiles.items():
+        data[SEARCH_TILES + index * 16:SEARCH_TILES + index * 16 + 16] = tile
+    return bytes(data)
 
 
 def icon_pixels(rows):
@@ -435,11 +611,14 @@ def ui_include(screen):
         "; Generated by tools/gen_ui.py. Do not edit.",
         "FOOT_ADDR = $%04X" % address(FOOT_COLUMN, HELP_ROW),
         "FOOT_WIDTH = %d" % FOOT_WIDTH,
+        "CREDIT_ADDR = $%04X" % address(CREDIT_COLUMN, CREDIT_ROW),
+        "CREDIT_TILES = %d" % CREDIT_TILES,
         "LIST_ROWS = %d" % LIST_ROWS,
         "LIST_WIDTH = %d" % LIST_WIDTH,
         "LIST_NAME = %d             ; the track's name, after the cursor" % len(CURSOR),
     ]
     lines += ["FOOT_%s = %d" % (name, index) for index, (name, _) in enumerate(FOOT_TEXT)]
+    lines.append("FOOT_COUNT = %d" % len(FOOT_TEXT))
     lines += [
         "GAME_ADDR = $%04X" % address(GAME_COLUMN, GAME_ROW),
         "TITLE_ADDR = $%04X" % address(TITLE_COLUMN, TITLE_ROW),
@@ -471,6 +650,7 @@ def ui_include(screen):
     lines += byte_lines("time_template", list(TIME_TEMPLATE.encode("ascii")))
     foot = b"".join(foot_tiles(text, screen.icons) for _, text in FOOT_TEXT)
     lines += byte_lines("foot_text", list(foot), per_line=FOOT_WIDTH)
+    lines += byte_lines("credit_text", list(screen.credit), per_line=CREDIT_TILES)
     places = [address(LIST_COLUMN, LIST_ROW + row) for row in range(LIST_ROWS)]
     lines += ["list_addr_lo: .byte " + ", ".join("$%02X" % (place & 0xFF) for place in places),
               "list_addr_hi: .byte " + ", ".join("$%02X" % (place >> 8) for place in places)]
@@ -547,10 +727,21 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("out_dir", help="directory for chr.bin, screen*.bin and ui_data.inc")
     parser.add_argument("--preview", help="also write the link ROM's screen as a PNG")
+    parser.add_argument("--search-preview", help="and its search screen")
     args = parser.parse_args(argv)
     screen, standalone = build_screens()
+    search = build_search()
     os.makedirs(args.out_dir, exist_ok=True)
-    write_if_changed(os.path.join(args.out_dir, "chr.bin"), screen.chr())
+    chr_bytes = chr_data(screen, search)
+    write_if_changed(os.path.join(args.out_dir, "chr.bin"), chr_bytes)
+    write_if_changed(os.path.join(args.out_dir, "search.bin"), search.nametable())
+    write_if_changed(os.path.join(args.out_dir, "search.inc"),
+                     search_include().encode("ascii"))
+    if args.search_preview:
+        palettes = list(SEARCH_PALETTES) + list(PALETTES[len(SEARCH_PALETTES):])
+        write_png(args.search_preview,
+                  render(chr_bytes[SEARCH_TILES:], build_search(SEARCH_DEFAULT).nametable(),
+                         palettes))
     write_if_changed(os.path.join(args.out_dir, "screen.bin"), screen.nametable())
     write_if_changed(os.path.join(args.out_dir, "screen_standalone.bin"), standalone.nametable())
     write_if_changed(os.path.join(args.out_dir, "ui_data.inc"),

@@ -148,6 +148,9 @@ BUTTON = 0x01           # what the console's controller asked for (enum PRESS)
 SOUND = 0x02            # a sound record has played: send its samples (enum SOUND)
 LIST = 0x03             # a track's game and name, for the console's menu
 CHOOSE = 0x04           # play this track, from its beginning
+SEARCH = 0x05           # an id, then the words: search Zophar's Domain, or say how it is going
+OPEN = 0x06             # an id, then a result's index: open that game, or say how it is going
+BACK = 0x07             # the menu's list before this one: a game's tracks to the results to the files
 
 [services.WIKI]
 id = 0x11
@@ -263,6 +266,18 @@ PAUSED = 2              # held where it is; the console keeps what it has
 NO_TRACKS = 3           # the nesp32 has no music
 STATE = 0x0F            # the state's bits
 DRAIN = 0x40            # no more is coming for now: play what you have
+
+[enums.LIST]            # JUKE: which list the menu is, in LIST's STATE and BACK's reply
+FILES = 0x00            # the nesp32's own tracks
+RESULTS = 0x10          # a search's results: a game a row
+GAME = 0x20             # an opened game's tracks
+BITS = 0x30             # the list's bits in LIST's STATE
+
+[enums.FIND]            # JUKE SEARCH and OPEN: how it stands
+IDLE = 0                # nothing asked
+BUSY = 1                # being fetched
+DONE = 2                # the list is the results, or the game's tracks
+FAILED = 3              # the reply says why
 
 [enums.PRESS]           # JUKE BUTTON: bits, as the jukebox's controller gives them
 NEXT = 0x01
@@ -461,6 +476,8 @@ JUKE_SOUND_RATES = 7    # the rates a sound may have: 21, 16, 14, 12, 10, 8 and 
 JUKE_SOUND_REFUSED = 0xFF   # JUKE SOUND's rate from a console that cannot play it
 JUKE_SOUND_LAST = 0xFC  # the byte that ends a sound and leaves the console's DAC at 0
 JUKE_HEARD = 4          # bytes from the console during a sound that pause it
+JUKE_WORDS_MAX = 30     # characters in a search of Zophar's
+JUKE_WHY = 28           # characters of a SEARCH's or an OPEN's failure, for the screen
 SOUND_SAY = 8           # bytes a console sends, at the link's rate, to say it has left a sound
 SOUND_TRACKED = 8       # a sound at this many cycles a bit or fewer has a tracking receiver,
 SOUND_LEAD = 8          # which settles on this many bytes of $FF before the samples

@@ -33,6 +33,20 @@ on it. Each program in `apps/` keeps its own list in its README.
   keyboard being called off; and a keyboard other than the MX Keys S,
   whose report may be laid out otherwise
   ([the firmware](../firmware/README.md), "A Bluetooth keyboard").
+- **One slow reply early after a nesp32 starts.** Seen 2026-11-29 on
+  both boards, after most boots: the log's slowest reply 3.5 to 7.4 ms
+  within the first seconds (once on a StickC Plus2 0.74 ms), and never
+  more than about 0.2 ms after. A
+  console gives the nesp32 a few milliseconds, so a reply that slow is
+  missed and asked again. Not looked into: a hello while Wi-Fi is still
+  joining is a guess.
+- The chip's own RAM on a StickS3 with a Bluetooth keyboard connected is
+  about 25 KB free, its largest block 10 to 18 KB. HTTPS works so (since
+  2026-11-29 mbedTLS's memory is PSRAM's: `sdkconfig.defaults.esp32s3`;
+  before, with it in the chip's own RAM, every fetch failed). If anything
+  else wants a big block of it, Wi-Fi's and lwIP's buffers can go to PSRAM
+  too (`CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`), measured against a netplay
+  session's latency first.
 - The Bluetooth keyboard's 10 s or so to type again once a program that
   uses it starts: see where the time goes in the log, and whether
   NimBLE's GATT caching (so that esp_hid need not read the keyboard's

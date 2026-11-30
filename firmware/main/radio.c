@@ -34,6 +34,7 @@
 #include "conn.h"
 #include "esp_heap_caps.h"
 #include "fetch.h"
+#include "make.h"
 #include "keyboard.h"
 #include "link.h"
 #include "store.h"
@@ -829,6 +830,7 @@ void radio_start(void)
     esp_netif_sntp_init(&sntp);
     xTaskCreate(worker, "radio", WORKER_STACK, NULL, WORKER_PRIORITY, NULL);
     fetch_start();
+    make_start();
     conn_start();
     ESP_LOGI(TAG, "Wi-Fi started; %s", want_joined ? "joining the saved network"
                                                     : "no network saved");
@@ -865,6 +867,12 @@ const nesp_hal_t *radio_hal(void)
     hal.tracks = store_tracks;
     hal.track_size = store_track_size;
     hal.track_read = store_track_read;
+    hal.make_begin = make_begin;
+    hal.make_stop = make_stop;
+    hal.make_state = make_state;
+    hal.make_size = make_size;
+    hal.make_ready = make_ready;
+    hal.make_read = make_read;
     hal.file_read = store_file_read;
     hal.file_write = store_file_write;
     hal.file_name = store_file_name;

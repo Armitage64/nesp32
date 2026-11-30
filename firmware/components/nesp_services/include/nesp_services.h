@@ -97,6 +97,14 @@ typedef struct {
     void (*head)(void *ctx, uint32_t id, uint16_t status, const char *type, uint32_t length);
 } nesp_sink_t;
 
+/* How the hal's making of a track of an NSF stands (make_state). */
+enum {
+    NESP_MAKE_IDLE,                 /* none begun, or stopped */
+    NESP_MAKE_BUSY,                 /* its first pass */
+    NESP_MAKE_READY,                /* its bytes can be read */
+    NESP_MAKE_FAILED,               /* it cannot be played */
+};
+
 typedef struct {
     void *ctx;
     uint8_t (*board)(void *ctx);                    /* NESP_BOARD_* */
@@ -164,6 +172,28 @@ typedef struct {
      * at its end, none past it or if it cannot be read. */
     size_t (*track_read)(void *ctx, uint16_t track, uint32_t offset, uint8_t *out,
                          size_t len);
+    /* May be NULL: every track's bytes are there to be read. How many of
+     * the bytes from an offset are there now, as many as len: fewer than a
+     * file has are being made, as a track of an NSF's is (nsf.c), and the
+     * rest will be. */
+    size_t (*track_ready)(void *ctx, uint16_t track, uint32_t offset, size_t len);
+    /* May be NULL: a firmware that cannot. A track of an NSF made as it
+     * plays (nsf.c's maker), the jukebox's from Zophar's: by another task,
+     * so that its 6502 never lengthens a reply. There is one. begin starts
+     * on a track in place of any other, and the file must stay where it is
+     * until stop has returned, which may wait a frame of the 6502's for the
+     * other task to let go of it. state says how it is going (NESP_MAKE_*):
+     * the first pass, which gives the header, takes a while. Once READY,
+     * size, ready and read are the track's as track_size, track_ready and
+     * track_read are a file's. From the link's task's tick only, but for
+     * stop, which a hello also calls. */
+    bool (*make_begin)(void *ctx, const uint8_t *file, size_t len, uint8_t song,
+                       uint32_t length, uint32_t fade, const char *title);
+    void (*make_stop)(void *ctx);
+    uint8_t (*make_state)(void *ctx);
+    uint32_t (*make_size)(void *ctx);
+    size_t (*make_ready)(void *ctx, uint32_t offset, size_t len);
+    size_t (*make_read)(void *ctx, uint32_t offset, uint8_t *out, size_t len);
     /* A line of the nesp32's screen that is the application's to fill:
      * row 0 or 1. An empty text gives it back. */
     void (*show)(void *ctx, uint8_t row, const char *text);
@@ -735,6 +765,7 @@ void nesp_dac_levels(uint8_t *level);
 
 /* JUKE: the jukebox's playlist as a stream of bytes (juke.c). */
 struct nesp_juke_pal;
+struct nesp_juke_find;
 #define NESP_JUKE_PENDING 128
 #define NESP_JUKE_INTRO (2 * (3 + NESP_JUKE_TITLE_MAX) + 2 + 5)
 #define NESP_JUKE_NAME 64
@@ -803,6 +834,12 @@ typedef struct {
     uint32_t underruns;             /* frames the console had nothing to play */
     uint8_t underruns_seen;
     bool underruns_known;
+    /* The console's menu is one of three lists (NESP_LIST_*): the files,
+     * a search's results, an opened game's tracks. The search and the game
+     * are in `find` (juke.c), made at the first search; NULL: none. */
+    uint8_t list;
+    uint16_t files_index;           /* the files' track, while another list is shown */
+    struct nesp_juke_find *find;
 } nesp_juke_t;
 
 /* PEER: two consoles playing one game, each with a nesp32 (peer.c). What
@@ -1111,6 +1148,410 @@ typedef struct {
 
 bool nesp_vgm_to_jbs(nesp_vgm_t *work, const uint8_t *vgm, size_t len, const char *name,
                      uint8_t *out, size_t max, size_t *out_len);
+
+/* A .jbs made a frame at a time from a game's writes to its sound chip, as
+ * they came (vgm.c), which is what the NSF's player has (nsf.c): the
+ * converter's second half without its reader of rips. begin, then a frame
+ * for every frame of the track, the first of them included, then end.
+ * What the stream cannot carry is left out of a frame here, as it is from
+ * a rip. False, from any of them: the track cannot be played, or does not
+ * fit in out. The fields are vgm.c's. */
+#define NESP_JBS_REGISTERS 0x18     /* $4000-$4017 */
+typedef struct {
+    bool has[NESP_JBS_REGISTERS];
+    uint8_t value[NESP_JBS_REGISTERS];
+} nesp_jbs_held_t;
+typedef struct {
+    nesp_vgm_t *work;
+    uint8_t *out;
+    size_t max;
+    size_t len;
+    bool full;
+    size_t stream_at;               /* where in out the stream begins */
+    nesp_jbs_held_t held;           /* what the console is known to hold */
+    uint32_t waiting;               /* frames with nothing in them, not yet written */
+    bool loop;                      /* the loop's frame has been come to */
+    uint32_t loop_frame;
+    uint32_t loop_offset;
+    bool pal;
+    nesp_jbs_held_t source;         /* a PAL rip's periods, as it wrote them */
+    uint32_t frames;                /* given to nesp_jbs_frame */
+    uint32_t taken;                 /* of the stream, by nesp_jbs_take */
+} nesp_jbs_t;
+
+bool nesp_jbs_begin(nesp_jbs_t *jbs, nesp_vgm_t *work, const char *title, uint8_t *out,
+                    size_t max);
+bool nesp_jbs_frame(nesp_jbs_t *jbs, const uint8_t (*writes)[2], size_t count);
+bool nesp_jbs_end(nesp_jbs_t *jbs, size_t *out_len);
+/* A stream made a frame at a time and taken as it is made, so that `out`
+ * need hold only the header and a frame or so: the stream's bytes written
+ * so far, from out (into dst, or nowhere if it is NULL), as many as max.
+ * Returns how many. Frames with nothing in them are written only when a
+ * frame after them has something, or at flush, which writes them out.
+ * The header end writes then counts what was taken too. */
+size_t nesp_jbs_take(nesp_jbs_t *jbs, uint8_t *dst, size_t max);
+void nesp_jbs_flush(nesp_jbs_t *jbs);
+
+/* Deflated data (RFC 1951) unpacked, all of it, into out (zip.c). False if
+ * it is not deflate, or is cut short, or would not fit; *out_len is how
+ * much it made. */
+bool nesp_inflate(const uint8_t *in, size_t in_len, uint8_t *out, size_t out_max,
+                  size_t *out_len);
+
+/* A zip held in memory: its entries, from its central directory, as many
+ * as max (zip.c). Returns how many it says it has that could be read,
+ * which may be more. An entry whose data is not where its header says has
+ * data NULL. */
+typedef struct {
+    const char *name;               /* not ended by a zero */
+    uint16_t name_len;
+    uint16_t method;                /* 0 stored, 8 deflated, and others */
+    uint32_t packed_len;
+    uint32_t len;
+    const uint8_t *data;
+} nesp_zip_entry_t;
+
+size_t nesp_zip_entries(const uint8_t *zip, size_t len, nesp_zip_entry_t *entries, size_t max);
+/* An entry's bytes, all `len` of them, into out. False: they are not there,
+ * or do not fit, or are not stored or deflated, or are not right. */
+bool nesp_zip_unpack(const nesp_zip_entry_t *entry, uint8_t *out, size_t max);
+
+/* NSF: a game's music as the game has it, its own sound driver, run on a
+ * 6502 of the nesp32's (nsf.c). The NSF is called as a console's player
+ * of them calls it: INIT once for the song, then PLAY every frame. What
+ * each call wrote to $4000-$4017 is in `writes`, in the order it came.
+ *
+ * open looks at the file, which must stay where it is while it plays.
+ * start runs INIT for a song (0 is the first); play runs PLAY once. False
+ * from either: the call did not return in time, ran an instruction this
+ * 6502 does not have, or wrote more than `writes` holds. `why` says which. */
+#define NESP_NSF_WRITES 256         /* a call's writes to the sound chip, at most */
+#define NESP_NSF_INIT_STEPS 1000000u    /* instructions INIT may take */
+#define NESP_NSF_PLAY_STEPS 30000u      /* and PLAY: some frames' worth */
+#define NESP_NSF_FRAME_US 16639u        /* an NTSC console's frame, in microseconds */
+enum {
+    NESP_NSF_OK,
+    NESP_NSF_NOT_NSF,               /* not an NSF, or one cut short */
+    NESP_NSF_CHIPS,                 /* it needs a sound chip of a cartridge's: `chips` */
+    NESP_NSF_LOAD,                  /* its load address is not in $8000-$FFFF */
+    NESP_NSF_SONG,                  /* it has no such song */
+    NESP_NSF_SLOW,                  /* INIT or PLAY did not return */
+    NESP_NSF_OPCODE,                /* an instruction no NES's 6502 runs as documented */
+    NESP_NSF_MANY,                  /* a call wrote more than `writes` holds */
+    NESP_NSF_STOPPED,               /* `stop` was set */
+};
+#define NESP_NSF_VRC6 0x01
+#define NESP_NSF_VRC7 0x02
+#define NESP_NSF_FDS 0x04
+#define NESP_NSF_MMC5 0x08
+#define NESP_NSF_N163 0x10
+#define NESP_NSF_5B 0x20
+typedef struct {
+    /* The 6502. */
+    uint8_t a, x, y, s, p;
+    uint16_t pc;
+    uint32_t cycles;                /* all it has run, counted as an NES's 6502 counts them */
+    uint8_t ram[0x800];
+    uint8_t wram[0x2000];           /* $6000-$7FFF */
+    /* The file. */
+    const uint8_t *data;            /* its program and data, after the header */
+    uint32_t data_len;
+    uint16_t load, init, play;
+    uint32_t speed;                 /* PLAY's period, in microseconds */
+    uint8_t songs;                  /* how many */
+    uint8_t first;                  /* the song a player begins with (0 is the first) */
+    uint8_t chips;
+    char name[33];                  /* the game's, from the header */
+    bool banked;
+    uint8_t initial_banks[8];
+    uint8_t banks[8];               /* the 4 KB at $8000, $9000 ... $F000 */
+    /* What the last call did. */
+    uint8_t writes[NESP_NSF_WRITES][2];
+    uint16_t count;
+    uint8_t why;
+    /* A frame's writes, of INIT's and PLAY's calls in it (nesp_nsf_to_jbs). */
+    uint8_t frame[NESP_VGM_FRAME_WRITES][2];
+    uint16_t frame_count;
+    uint32_t frame_index;           /* the frame nesp_nsf_frame makes next */
+    uint32_t plays;                 /* PLAY's calls, so far, and one */
+    uint32_t next_play;             /* the frame the next falls in */
+    /* A track's frame, with its fade (nesp_nsf_to_jbs). */
+    uint8_t shaped[NESP_VGM_FRAME_WRITES + 4][2];
+    uint16_t shaped_count;
+    /* May be NULL. Set, a frame asked for is not made (NESP_NSF_STOPPED):
+     * another task's way to call a long run off. open clears it. */
+    const volatile bool *stop;
+    /* May be NULL. Called every NESP_NSF_PACE frames, with pace_ctx: a
+     * task that runs the 6502 for a long while may rest there, so that
+     * the tasks below it get some time. open clears it. */
+    void (*pace)(void *ctx);
+    void *pace_ctx;
+} nesp_nsf_t;
+#define NESP_NSF_PACE 64
+
+bool nesp_nsf_open(nesp_nsf_t *nsf, const uint8_t *file, size_t len);
+bool nesp_nsf_start(nesp_nsf_t *nsf, uint8_t song);
+bool nesp_nsf_play(nesp_nsf_t *nsf);
+
+/* The frame a PLAY falls in: the nth after INIT's, which is frame 0. A
+ * PLAY of a console's own rate, near enough, is one a frame; one of
+ * another rate goes where its time puts it, so some frames have two, or
+ * none. */
+uint32_t nesp_nsf_frame_of_play(const nesp_nsf_t *nsf, uint32_t n);
+
+/* A song a frame at a time: begin runs INIT, and each frame then the PLAYs
+ * that fall in the next frame, whose writes are then in `frame`. The
+ * first frame has INIT's writes too. False with `why`, as start and play. */
+bool nesp_nsf_begin(nesp_nsf_t *nsf, uint8_t song);
+bool nesp_nsf_frame(nesp_nsf_t *nsf);
+
+/* How loud the APU's channels are, as far as a track's fade and its end
+ * need to know (apps/jukebox/tools/apu_level.py): the envelopes, the
+ * length counters and the triangle's linear counter, clocked four times a
+ * frame as an NTSC console's frame sequencer does. */
+typedef struct {
+    uint8_t length;
+    bool halt;
+    bool constant;
+    uint8_t volume;                 /* the constant volume, or the envelope's period */
+    bool start;
+    uint8_t divider;
+    uint8_t decay;
+    uint16_t period;                /* a pulse's timer */
+} nesp_apu_channel_t;
+typedef struct {
+    nesp_apu_channel_t channels[4]; /* pulse 1, pulse 2, triangle, noise */
+    uint8_t enabled;
+    uint8_t linear;
+    uint8_t linear_reload;
+    bool linear_control;
+    bool reload;
+} nesp_apu_level_t;
+
+void nesp_apu_level_init(nesp_apu_level_t *level);
+void nesp_apu_level_write(nesp_apu_level_t *level, uint8_t reg, uint8_t value);
+void nesp_apu_level_frame(nesp_apu_level_t *level);
+uint8_t nesp_apu_channel_level(const nesp_apu_channel_t *channel);
+bool nesp_apu_level_audible(const nesp_apu_level_t *level);
+
+/* A track: a song of an NSF's with its name, length and fade, from the
+ * .m3u beside it or from an NSFe's own chunks (apps/jukebox/tools/m3u.py
+ * and nsf.py). A length or fade of -1 is one not given. */
+#define NESP_NSF_TITLE 128          /* a title's bytes, and its zero: m3u.py's TITLE_MAX + 1 */
+typedef struct {
+    uint8_t song;                   /* 0 is the NSF's first */
+    char title[NESP_NSF_TITLE];
+    int64_t length_ms;
+    int64_t fade_ms;
+} nesp_nsf_track_t;
+
+/* The tracks of a playlist's NSF lines, in its order, as many as max.
+ * Returns how many there are, which may be more. */
+size_t nesp_m3u_tracks(const uint8_t *text, size_t len, nesp_nsf_track_t *tracks, size_t max);
+/* An NSFe's own tracks, likewise: in its playlist's order (plst), or each
+ * of its songs. 0 for an NSF, or a file that is neither. */
+size_t nesp_nsfe_tracks(const uint8_t *file, size_t len, nesp_nsf_track_t *tracks, size_t max);
+
+/* A track's length and fade where none is given, and its end at silence. */
+#define NESP_NSF_LIMIT_MS 150000
+#define NESP_NSF_FADE_MS 3000
+#define NESP_NSF_SILENCE_FRAMES 120 /* this long with nothing to hear is the end, */
+#define NESP_NSF_TAIL_FRAMES 30     /* and this much of it is kept */
+/* Milliseconds as an NTSC console's frames, 60.0988 a second, for a day at
+ * most. */
+uint32_t nesp_nsf_frames_of(int64_t ms);
+
+/* How many frames a track of a song has: length + fade, or fewer if it
+ * falls silent first. It runs the song to its end to find out. */
+bool nesp_nsf_track_end(nesp_nsf_t *nsf, uint8_t song, uint32_t length, uint32_t fade,
+                        uint32_t *end);
+
+/* A track of a song as a .jbs file into out: `length` frames and a fade
+ * of `fade`, or to where it falls silent, with this title ("game -
+ * track"). False with `why` if it cannot be played, and NESP_NSF_OK there
+ * if it did not fit. */
+bool nesp_nsf_to_jbs(nesp_nsf_t *nsf, nesp_vgm_t *work, uint8_t song, uint32_t length,
+                     uint32_t fade, const char *title, uint8_t *out, size_t max,
+                     size_t *out_len);
+
+/* A track of an NSF made as it plays: the same .jbs file nesp_nsf_to_jbs
+ * makes, read as a file is (the hal's track_read), its bytes made a frame
+ * at a time into a ring as they are wanted.
+ *
+ * begin runs the track once to find its end, which gives its header's
+ * frames, and begins again for its bytes. How many bytes it is, is not
+ * known until they are all made: the header says NESP_NSF_STREAM_UNKNOWN,
+ * and size is as big as that, also after. At the stream's end ready says
+ * there is nothing more to wait for, as at a file's end, and read gives
+ * nothing more. (A count of them first would run the 6502 and
+ * the encoder through the whole track, twice the wait before it plays.) make makes another frame of them, if the ring has
+ * room for it; ready says how many of the bytes from an offset are made,
+ * and read copies them, as a file's. A read further back than the ring
+ * holds (the track played again from its start) begins the making again
+ * from there. The file must stay where it is while the track is made.
+ *
+ * begin false: the track cannot be played (`nsf.why`), or its header does
+ * not fit. make false: nothing was made, because the ring is full, or the
+ * track is all made, or it failed (`failed`): a song that played its
+ * first pass plays its second the same, so that is not to be looked for. */
+#define NESP_NSF_RING 2048          /* bytes of the stream kept */
+#define NESP_NSF_FRAME_ROOM 512     /* the most a frame's records may take, and their waits */
+typedef struct {
+    nesp_nsf_t nsf;
+    nesp_vgm_t work;
+    nesp_jbs_t jbs;
+    nesp_apu_level_t level;
+    uint8_t held[3];
+    const uint8_t *file;
+    size_t file_len;
+    uint8_t song;
+    uint32_t length, fade, end;     /* in frames */
+    char title[256];
+    uint32_t index;                 /* the next frame to make */
+    uint8_t out[24 + 1 + 255 + NESP_NSF_FRAME_ROOM];   /* the encoder's */
+    uint8_t head[24 + 1 + 255];     /* the file's header and title */
+    uint16_t head_len;
+    uint32_t stream_len;
+    uint8_t ring[NESP_NSF_RING];
+    uint32_t made;                  /* of the stream, so far */
+    uint32_t wanted;                /* where in the stream the last read began */
+    bool done;
+    bool failed;
+    /* NULL, or set before begin, which keeps them and gives them to `nsf`:
+     * so a maker's memory is zeroed before its first begin. */
+    const volatile bool *stop;
+    void (*pace)(void *ctx);
+    void *pace_ctx;
+} nesp_nsf_maker_t;
+#define NESP_NSF_STREAM_UNKNOWN 0x7FFFFFFFu   /* a made track's length, until it is all made */
+
+bool nesp_nsf_maker_begin(nesp_nsf_maker_t *maker, const uint8_t *file, size_t len,
+                          uint8_t song, uint32_t length, uint32_t fade, const char *title);
+bool nesp_nsf_maker_make(nesp_nsf_maker_t *maker);
+uint32_t nesp_nsf_maker_size(const nesp_nsf_maker_t *maker);
+size_t nesp_nsf_maker_ready(nesp_nsf_maker_t *maker, uint32_t offset, size_t len);
+size_t nesp_nsf_maker_read(nesp_nsf_maker_t *maker, uint32_t offset, uint8_t *out, size_t len);
+
+/* ZOPHAR: a game's music from Zophar's Domain (zophar.c). A search for
+ * words, among its NES games; and a game of the results opened: its page
+ * fetched for the link to its zip, and the zip for its NSF and playlist.
+ * The jukebox's (apps/jukebox/PLAN.md); the link's task asks, and the
+ * fetch's task does the rest, as WIKI's do. */
+#define NESP_ZOPHAR_GAMES 255       /* results kept, at most */
+#define NESP_ZOPHAR_SLUG 96         /* the game's page, after /music/nintendo-nes-nsf/ */
+#define NESP_ZOPHAR_NAME 64         /* a title's bytes and its zero */
+#define NESP_ZOPHAR_YEAR 8
+#define NESP_ZOPHAR_MAKER 32
+#define NESP_ZOPHAR_URL 256
+#define NESP_ZOPHAR_WHY 29          /* a line of the console's screen, and its zero */
+#define NESP_ZOPHAR_WORDS 30
+#define NESP_ZOPHAR_ZIP_MAX (1024u * 1024u)
+#define NESP_ZOPHAR_TRACKS 256
+#define NESP_ZOPHAR_TAG 512         /* a tag's bytes kept: more of one is not read */
+#define NESP_ZOPHAR_TEXT 128
+
+typedef struct {
+    char slug[NESP_ZOPHAR_SLUG];
+    char title[NESP_ZOPHAR_NAME];
+    char year[NESP_ZOPHAR_YEAR];
+    char maker[NESP_ZOPHAR_MAKER];  /* who made it: its developer */
+} nesp_zophar_game_t;
+
+/* A page of Zophar's, read as it comes (zophar.c): its search results, or
+ * a game's link to its zip and its tracks' names. */
+typedef struct {
+    void *ctx;
+    void (*game)(void *ctx, const nesp_zophar_game_t *game);
+    void (*track)(void *ctx, const char *name);
+    /* What it is in. */
+    uint8_t mode;
+    char tag[NESP_ZOPHAR_TAG];
+    uint16_t tag_len;
+    bool tag_over;
+    uint8_t raw;                    /* in a script or a style, which hold no tags */
+    uint8_t raw_match;
+    char text[NESP_ZOPHAR_TEXT];
+    uint16_t text_len;
+    bool spaced;                    /* a space is due before more text */
+    char entity[12];                /* an entity's name, after its & */
+    uint8_t entity_len;
+    bool in_entity;
+    uint8_t utf8_left;              /* of a character of several bytes */
+    uint8_t table;                  /* the list of games, or of tracks */
+    uint8_t cell;
+    bool in_link;
+    nesp_zophar_game_t row;
+    bool row_game;                  /* this row's link is to a game */
+    char zip[NESP_ZOPHAR_URL];      /* a game's page's link to its NSF's zip */
+} nesp_zophar_page_t;
+
+void nesp_zophar_page_init(nesp_zophar_page_t *page, void *ctx,
+                           void (*game)(void *, const nesp_zophar_game_t *),
+                           void (*track)(void *, const char *));
+void nesp_zophar_page_feed(nesp_zophar_page_t *page, const uint8_t *data, size_t len);
+
+/* The addresses: a search for words (as typed: 1 to NESP_ZOPHAR_WORDS), and
+ * a game's page. Return their length; 0 if they do not fit. */
+size_t nesp_zophar_search_url(const char *words, size_t len, char *out, size_t max);
+size_t nesp_zophar_page_url(const char *slug, char *out, size_t max);
+
+enum {
+    NESP_ZOPHAR_IDLE,
+    NESP_ZOPHAR_SEARCHING,
+    NESP_ZOPHAR_FOUND,              /* the results are there, perhaps none */
+    NESP_ZOPHAR_OPENING,
+    NESP_ZOPHAR_OPENED,             /* a game's NSF and its tracks: take them */
+    NESP_ZOPHAR_FAILED,             /* why says it */
+};
+
+typedef struct {
+    const nesp_hal_t *hal;
+    nesp_sink_t sink;
+    /* What the link's task and the fetch's both touch, under the hal's lock. */
+    uint8_t state;
+    char why[NESP_ZOPHAR_WHY];
+    uint32_t generation;            /* the fetch that is wanted */
+    uint8_t wanted_step;            /* and what it is of */
+    bool page_landed;               /* a game's page is read: its zip is to be fetched */
+    nesp_zophar_game_t *games;      /* NESP_ZOPHAR_GAMES of them, allocated once */
+    uint16_t game_count;
+    uint16_t opened;                /* the game being opened, or opened */
+    uint8_t *nsf;                   /* an opened game's, until taken */
+    size_t nsf_len;
+    nesp_nsf_track_t *tracks;
+    uint16_t track_count;
+    /* The fetch's task alone. */
+    uint32_t parsing;               /* the fetch the rest is in the middle of */
+    uint8_t step;                   /* what that fetch is of */
+    nesp_zophar_page_t page;
+    char zip_url[NESP_ZOPHAR_URL];
+    char (*names)[NESP_ZOPHAR_NAME];    /* the game's page's track names */
+    uint16_t name_count;
+    uint8_t *zip;
+    size_t zip_len, zip_max;
+    uint16_t status;                /* of the reply */
+    bool known;                     /* its length was given */
+    uint32_t length;
+} nesp_zophar_t;
+
+/* init allocates the results' room, and false if there is none. search
+ * and open begin a fetch, in place of any under way; false if it cannot
+ * even begin (no Wi-Fi, out of memory), with why. state is what there is,
+ * and why with it. take hands an opened game's NSF and tracks over, to be
+ * released with the hal's release; false if there is none. */
+bool nesp_zophar_init(nesp_zophar_t *zophar, const nesp_hal_t *hal);
+void nesp_zophar_free(nesp_zophar_t *zophar);
+bool nesp_zophar_search(nesp_zophar_t *zophar, const char *words, size_t len);
+bool nesp_zophar_open(nesp_zophar_t *zophar, uint16_t index);
+uint8_t nesp_zophar_state(nesp_zophar_t *zophar, char *why);
+bool nesp_zophar_take(nesp_zophar_t *zophar, uint8_t **nsf, size_t *nsf_len,
+                      nesp_nsf_track_t **tracks, uint16_t *track_count);
+/* The link's task's, often: a game's page that has been read has its zip
+ * fetched from here. */
+void nesp_zophar_tick(nesp_zophar_t *zophar);
+/* A result, while the state is FOUND or after: false past the last. */
+bool nesp_zophar_game(nesp_zophar_t *zophar, uint16_t index, nesp_zophar_game_t *game);
+uint16_t nesp_zophar_games(nesp_zophar_t *zophar);
 
 #ifdef __cplusplus
 }

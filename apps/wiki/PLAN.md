@@ -198,7 +198,9 @@ Stick -> NES, 8N2   $A5, STATE, LINE_LO, LINE_HI, TOTAL_LO, TOTAL_HI,
   target if the next row is loaded; ask for the next line in the direction
   of travel if fewer than 3 are in hand. A good reply goes to a staging
   buffer that the next NMI writes to a row outside the window.
-- **`keyboard.inc`**: the field and the key grid on nametable 1, and what
+- **`keyboard.inc`** (since 2026-11-28 nesp32's `nes/lib/keyboard.inc`, with
+  its layout in `nes/lib/keyboard.py`, shared with the jukebox's search):
+  the field and the key grid on nametable 1, and what
   is typed on a Bluetooth keyboard paired with the nesp32, which the link
   build asks nesp32's KBD for every other frame on the search screen
   (`link_keys`; issue #9 in nesp32), and in the reader on every other

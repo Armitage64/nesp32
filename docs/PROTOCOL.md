@@ -1006,6 +1006,9 @@ ring and plays a frame of it at every vblank.
 | `$02` | SOUND | `EPOCH`, `RATE` | `STATE`, `ANSWER` |
 | `$03` | LIST | `INDEX` | `STATE`, `COUNT`, `CURRENT`, and with the names `INDEX`, `GAME_LEN`, `GAME[GAME_LEN]`, `TRACK` |
 | `$04` | CHOOSE | `INDEX` | `STATE` |
+| `$05` | SEARCH | `ID`, then the words: 1 to 30 characters | `FIND`, `ID`, and with FAILED 28 characters for the screen |
+| `$06` | OPEN | `ID`, `INDEX` of a result | `FIND`, `ID`, and with FAILED 28 characters for the screen |
+| `$07` | BACK | | `LIST` |
 
 | `STATE` | Name | Meaning |
 |---|---|---|
@@ -1065,6 +1068,71 @@ without them, and the nesp32 reads them for the next. One past the last
 has none. CHOOSE plays track `INDEX` from its beginning, in a new epoch,
 from stopped, paused or playing; one past the last does nothing. Its
 reply is held for a repeat, as BUTTON's is.
+
+**The menu is one of three lists**, and LIST's `STATE` says which in
+bits 4 and 5 (`LIST_BITS`, `$30`), which no other reply's state has:
+
+| `LIST` | Name | The menu's rows |
+|---|---|---|
+| `$00` | FILES | the nesp32's own tracks, as above. As after every hello |
+| `$10` | RESULTS | a search's results, a game a row: `GAME` its name, `TRACK` its year and who made it (`1990 Nintendo`). A name a result before had too is numbered, `Metroid (2)`: Zophar's has some games twice, alike in every column (Metroid's second is the Famicom Disk System's). CHOOSE does nothing here, and nothing plays |
+| `$20` | GAME | an opened game's tracks: `GAME` its name, `TRACK` the track's (`Track 3` where it has none), and they play as the files do |
+
+The names of a result or a game's track are held in memory, and LIST
+answers with them the first time. `CURRENT` in the results is the game
+last opened, and in the others the track play would start. Whatever moves
+the menu to another list stops the music, in a new epoch, as STOP does:
+the console is in its menu then. The files' track is kept for the menu's
+return to them.
+
+**SEARCH and OPEN are each both "do this" and "how is it going"**, as
+WIKI's SEARCH is: the console gives each an id, one more than the last,
+and sends the same request again every few frames until `FIND` is DONE
+or FAILED. The nesp32 begins when the id, the words or the index differ
+from the last it had, and otherwise only says how it stands. Neither
+reply is held for a repeat.
+
+| `FIND` | Name | Meaning |
+|---|---|---|
+| `$00` | IDLE | nothing asked |
+| `$01` | BUSY | being fetched |
+| `$02` | DONE | the menu is the results (SEARCH), or the game's tracks (OPEN) |
+| `$03` | FAILED | the 28 characters say why, padded with spaces |
+
+- SEARCH asks Zophar's Domain for its NES games
+  (`https://www.zophar.net/music/search?search=<words>&search_consoleid=1`),
+  with a User-Agent that names nesp32 and its address. The results are as
+  many as 255. They are the menu once a SEARCH is answered DONE, not when
+  they come: a console that gave the search up and asks no more keeps its
+  menu. None is FAILED, `NOTHING FOUND`, and the menu stays.
+- OPEN fetches the game's page, for the link to its NSF's zip and the
+  names of its songs, then the zip, and reads the NSF and its `.m3u`. The
+  tracks are the playlist's, in its order; or an NSFe's own; or every song
+  of the NSF, with the page's names. An NSF that needs a cartridge's sound
+  chip is FAILED, `NEEDS VRC6` (or `VRC7`, `FDS`, `MMC5`, `N163`, `5B`), and
+  the menu stays on the results. The game opened last, opened again from
+  the same results, is not fetched again.
+- The other words for the screen: `THE NESP32 HAS NO WI-FI`, `THE SITE
+  SAID 503` (or another status), `ZOPHAR'S HAS NO SUCH GAME` (a 404),
+  `THE GAME'S PAGE HAS NO NSF`, `THE GAME'S ZIP IS DAMAGED`, `THE GAME'S
+  ZIP IS TOO BIG` (over a megabyte), `NOT AN NSF THIS CAN PLAY`, `NO SUCH
+  GAME` (an OPEN with no results, or past them), `NOT ENOUGH MEMORY`.
+- **A game's track is made as it plays**, from its NSF, by a 6502 on the
+  nesp32's other core (nes-jukebox's `PLAN.md`): the stream is what
+  nes-jukebox's `tools/nsf2jbs.py` makes of the song, a track of the
+  playlist's length and then its fade (150 s and 3 s where it gives none),
+  ending early where the song falls silent for two seconds. It has no loop.
+  Before its first byte the song is run to its end once, for its length,
+  which takes a second or two: until then STREAM brings nothing, and the
+  console waits as it does for its prefill.
+
+**BACK is the list before this one**: the game's tracks go back to the
+results, the results to the files, and the files stay. The reply is the
+list the menu is now, and is held for a repeat, as BUTTON's is, so a
+console that sends it again unchanged goes back once.
+
+Nothing found or opened is kept: the game is in the nesp32's memory until
+another is opened or a hello lets it go.
 
 The track the buttons count from is the one being sent, which in the last
 seconds of a track is already the next: the console plays a few seconds

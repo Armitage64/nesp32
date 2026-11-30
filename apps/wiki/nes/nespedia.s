@@ -153,6 +153,35 @@ status_buf:   .res COLUMNS      ; a message from the host
     dec value
 .endmacro
 
+; The status line's texts, COLUMNS wide, centered (keyboard.inc). A status
+; is its offset into them.
+.macro status_text text
+    .res (COLUMNS - .strlen(text)) / 2, ' '
+    .byte text
+    .res COLUMNS - .strlen(text) - (COLUMNS - .strlen(text)) / 2, ' '
+.endmacro
+
+.segment "RODATA"
+status_texts:
+STATUS_NONE = * - status_texts
+    .res COLUMNS, ' '
+STATUS_SEARCHING = * - status_texts
+    status_text "SEARCHING..."
+STATUS_LOADING = * - status_texts
+    status_text "LOADING..."
+STATUS_NOT_FOUND = * - status_texts
+    status_text "NO ARTICLE FOUND"
+STATUS_NO_WIFI = * - status_texts
+    status_text "THE NESP32 HAS NO WI-FI"
+STATUS_NO_ANSWER = * - status_texts
+    status_text "NO ANSWER FROM THE NESP32"
+STATUS_FAILED = * - status_texts
+    status_text "THE SEARCH FAILED"
+STATUS_LOST = * - status_texts
+    status_text "THE NESP32 LOST THE ARTICLE"
+STATUS_HOST = $FF               ; the text is in status_buf
+.assert * - status_texts < 256, error, "too many status texts"
+
 .include "split.inc"
 .include "keyboard.inc"
 .include "reader.inc"
@@ -163,6 +192,18 @@ status_buf:   .res COLUMNS      ; a message from the host
 .endif
 
 .segment "CODE"
+
+; Start with words in the field (keyboard.inc): the search begins.
+.proc kb_search
+    jsr link_search
+    lda #0
+    sta silent
+    lda #STATUS_SEARCHING
+    jsr set_status
+    lda #STATE_LOADING
+    sta state
+    rts
+.endproc
 
 .proc reset
     sei

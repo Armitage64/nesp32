@@ -313,6 +313,7 @@ What is still to do on the hardware and the firmware is in
 | `web/` | the product page, the page that flashes a nesp32 from a browser, and the one that records its log and reports a crash (`web/log/`) (`make web`); `.github/workflows/web.yml` puts the site on GitHub Pages with the latest release's firmware and cartridge ([RELEASING.md](RELEASING.md)) |
 | `VERSION`, `CHANGELOG.md` | the version of the firmware and the cartridge, and what changed in each release ([RELEASING.md](RELEASING.md)) |
 | `tools/put_files.py` | puts the jukebox's tracks on a nesp32, over USB, for a board that cannot be a drive |
+| `tools/zophar_probe.py` | runs the firmware's reading of Zophar's Domain (`zophar.c`, for the jukebox) against the real site, by hand, to see that it still reads it |
 | `tools/lcd.py` | pictures of the nesp32's own screen, for trying a layout before flashing it |
 | `nes/lib/nesp.inc`, `nes/lib/gen_link.py` | the console's library, and its cycle-timed serial routines |
 | `apps/` | the programs, a directory each |
