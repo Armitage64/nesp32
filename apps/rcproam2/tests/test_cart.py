@@ -11,7 +11,8 @@ makes the next race another, as it would on a slower console. The tests
 hold the two alike where the game goes by its ticks: from the title to
 the first load, and through a race from the same RAM."""
 
-from drive import INITIALS_AT, TITLE_SEEN_AT, from_title, play_ticks, probe_driving, to_title
+from drive import (INITIALS_AT, TITLE_SEEN_AT, from_title, local_game, play_ticks, probe_driving,
+                   to_title)
 
 FRAME_COUNT = 0x043C
 NMI_MODE_NUMBER = 0x0755
@@ -47,9 +48,11 @@ def test_the_same_race(console, net_console):
     each read, though the netplay ROM's frames take longer. (Then the
     screens after it load, each at its board's speed.)"""
     original, net = console(), net_console()
+    to_title(original)
+    play_ticks(original, from_title(2), digest)
+    to_title(net)
+    local_game(net)                     # Start on its title is the menu
     for nes in (original, net):
-        to_title(nes)
-        play_ticks(nes, from_title(2), digest)
         while nes.ram[NMI_MODE_NUMBER] != RACE_MODE:
             nes.run(1)
     net.ram[:] = original.ram

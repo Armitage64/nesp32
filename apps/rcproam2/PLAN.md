@@ -333,6 +333,14 @@ and its flags, not only the race's work; the race's NMI comes while the
 track is drawn, so the race's NMIs check the waits as every other; and a
 lag must not clear what was newly pressed. Left of step 4: the menu.
 
+**Done (2026-11-30), the menu:** Rescue Rangers', with its own font
+loaded into the CHR RAM (README.md, "The menu"), tried in Mesen (drawn,
+LOCAL GAME to a race) and in the simulation (HOST and JOIN, by code and
+by address, to one game). In a session player 2 is in the race as the
+initials screen comes up (its Start held for 8 ticks, on both consoles),
+so that player 1 cannot start without it. Step 4 is done but for a
+session on hardware.
+
 ## The menu
 
 Decided (2026-11-30): Start on the title goes straight to the netplay's

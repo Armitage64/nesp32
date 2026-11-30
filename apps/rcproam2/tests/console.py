@@ -85,6 +85,7 @@ PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT = 0x08, 0x04, 0x02, 0x01
 #   lda abs / cmp #n / bne back       lda abs / beq back, bne back
 #   lda zp / cmp #n / bne back        lda zp / beq back, bne back
 LDA_ABS, LDA_ZP, CMP_IMM, BEQ, BNE = 0xAD, 0xA5, 0xC9, 0xF0, 0xD0
+RESET_STUB = 0xFF80             # every bank's reset, the stub's
 # The main code's other waits for the NMI, by bank and address: the
 # title's, for its timer ($04CF) or Start ($044B), which the NMI moves.
 WAITS = frozenset((0, address) for address in (
@@ -533,6 +534,11 @@ class Console:
             if pc in self.marks:
                 self.marks[pc].append((len(self.frames), mpu.processorCycles - self.frame.start))
             if pc >= PRG_START:
+                if pc == RESET_STUB:
+                    # The stub's reset, which the netplay's code jumps to from
+                    # an NMI to start again (net_start_session, net_drop): no
+                    # NMI is under way after it, though none returned.
+                    self.nmi_depth = 0
                 opcode = bus[pc]
                 if opcode == RTI:
                     if self.nmi_depth:

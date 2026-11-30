@@ -69,6 +69,18 @@ def from_title(players=2):
     return title_script(players)[TITLE_SEEN_AT:]
 
 
+def local_game(nes, players=2):
+    """On the netplay ROM, from the title: Start, which is its menu, then
+    LOCAL GAME (Down twice and A), and the rest of title_script from the
+    initials screen on, to a race."""
+    script = [(PAD_START, 0)] * 3 + [(0, 0)] * 60
+    for pad in (PAD_DOWN, PAD_DOWN, PAD_A):
+        script += [(pad, 0)] * 3 + [(0, 0)] * 10
+    script += title_script(players)[INITIALS_AT + 3:]
+    for pads in script:
+        nes.run(1, pads=pads)
+
+
 def press(buttons, frames=3, rest=30, other=0):
     """Buttons on controller 1 for a few frames, and then none for a while."""
     return [(buttons, other)] * frames + [(0, 0)] * rest
@@ -116,6 +128,29 @@ def play(nes, game):
         nes.run(1, pads=pads)
         states.append(nes.state())
     return states
+
+
+# The netplay menu's font (tools/font.py): tile = ASCII less $20.
+MENU_CURSOR_TILE = ord(">") - 0x20
+
+
+def screen_row(console, row):
+    """A row of the menu's screen as text, with ? for any other tile."""
+    return "".join(chr(tile + 0x20) if tile < 0x40 else "?"
+                   for tile in console.tiles(32 * row, 32, nametable=0))
+
+
+def screen_text(console):
+    return "\n".join(screen_row(console, row) for row in range(30))
+
+
+def marker_row(console):
+    """The row of the menu's screen the cursor is beside; None with it
+    hidden."""
+    y, tile = console.oam[0], console.oam[1]
+    if y >= 0xEF or tile != MENU_CURSOR_TILE:
+        return None
+    return (y + 1) // 8
 
 
 # play_ticks' frames to spare: the screens' loading.

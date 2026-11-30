@@ -5,8 +5,8 @@ two of them the players'. This is the work on its netplay ROM for
 nesp32: each player on a console of their own, each console with a
 nesp32 on controller port 2.
 
-**It is not finished: there is no menu yet**, so a session cannot be
-made on hardware. What there is, and what was tried where:
+**It is not finished, and a session has not been tried on hardware.**
+What there is, and what was tried where:
 
 - The game built from `baserom.nes` byte for byte (`make verify`), with no
   disassembly to start from ("Building").
@@ -17,7 +17,9 @@ made on hardware. What there is, and what was tried where:
   game at every tick, from the initials screen through races and the
   screens between them; and when the games differ, each console's RAM
   sent to its nesp32, which keeps it in its flash. Tried only in the
-  simulation, the tests starting the session as the menu will.
+  simulation.
+- The menu ("The menu"): drawn and LOCAL GAME tried in Mesen; HOST GAME
+  and JOIN GAME, by a room's code and by an address, in the simulation.
 
 The plan, the measurements before any of this and what is left are in
 [PLAN.md](PLAN.md).
@@ -91,6 +93,20 @@ over the trace's games. Only a tick reads the controllers and counts
 tick, as on the original's board, so Rare's screens and the title are as
 they were.
 
+## The menu
+
+Start on the title opens it: HOST GAME, JOIN GAME and LOCAL GAME, as in
+nesp32's other games (Rescue Rangers' `net/menu.inc`, with letters of
+its own). The title is a picture with no letters in the CHR RAM, so the
+menu loads a font (`tools/font.py`, from `tools/mmc5test`) and a palette;
+every screen after the title loads all the CHR RAM again. LOCAL GAME goes
+on to the initials screen as the original's Start does. Once two nesp32s
+are joined, both consoles start the session.
+
+The game's own controller read leaves OUT0 low, and a read that begins
+low takes no buttons in (it shifts out ones: every button pressed), so
+the menu puts OUT0 at mark as it begins.
+
 ## The session
 
 After Rescue Rangers' (`net/session.inc`, in bank 8; the hooks in the
@@ -158,10 +174,10 @@ next race, the same game at every tick.
 
 ## To do
 
-- **The menu** (HOST GAME, JOIN GAME, LOCAL GAME), with its own letters
-  loaded into the CHR RAM: `net/menu.inc` is a stand-in that goes back
-  as LOCAL GAME. PLAN.md, "The menu".
+- **A session on hardware**: two consoles, two nesp32s.
+- **The season's end in a session** goes back to the title, which in a
+  session is not passed by: what it should do there.
 - Screens the trace never reached (a game over, the high scores) for waits
   missing from `NET_WAITS`, which would leave them with no ticks.
-- The frame time (PLAN.md, step 5), and a session on hardware (step 6).
+- The frame time (PLAN.md, step 5), and the patch for players (step 6).
 - The race's exchange before its split, to take back the frame of delay.

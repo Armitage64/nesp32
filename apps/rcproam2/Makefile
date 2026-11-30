@@ -45,7 +45,7 @@ NAMES := header rcproam2
 SOURCES := $(NAMES:%=$(SRC)/%.asm)
 OBJECTS := $(NAMES:%=$(BUILD)/orig/%.o)
 NET_OBJECTS := $(NAMES:%=$(BUILD)/net/%.o)
-NET_SOURCES := $(wildcard net/*.inc) $(BUILD)/link.inc $(NESP_LIB) $(NESP)
+NET_SOURCES := $(wildcard net/*.inc) $(BUILD)/link.inc $(BUILD)/font.chr $(NESP_LIB) $(NESP)
 NET_INCLUDES := -I net -I $(BUILD) -I $(NESP_BUILD) -I $(NESP32)/nes/lib
 
 .PHONY: all verify test trace patches clean FORCE
@@ -97,8 +97,12 @@ $(BUILD)/link.inc: $(NESP_LIB) $(NESP) Makefile
 $(BUILD)/orig/%.o: $(SRC)/%.asm | $(BUILD)/orig
 	ca65 --debug-info -o $@ $<
 
+# The menu's letters (net/menu.inc): the title has none in the CHR RAM.
+$(BUILD)/font.chr: tools/font.py | $(BUILD)
+	$(PYTHON) tools/font.py $@
+
 $(BUILD)/net/%.o: $(SRC)/%.asm $(NET_SOURCES) | $(BUILD)/net
-	ca65 -D NETPLAY --debug-info $(NET_INCLUDES) -o $@ $<
+	ca65 -D NETPLAY --debug-info --bin-include-dir $(BUILD) $(NET_INCLUDES) -o $@ $<
 
 $(NET_ROM): $(NET_OBJECTS) net/rcproam2_net.cfg
 	ld65 -C net/rcproam2_net.cfg --dbgfile $(BUILD)/rcproam2_net.dbg \
