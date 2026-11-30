@@ -127,8 +127,9 @@ search screen: NESpedia's keyboard, shared with it (nesp32's
 `nes/lib/keyboard.inc`), and a Bluetooth keyboard paired with the nesp32
 types as it does there. Start, or Enter, has the nesp32 search Zophar's
 Domain's NES music for the words, and the results are then the menu, a
-game a row, with its year and who made it where a track's name goes.
-Zophar's has some games twice under one name, alike in every column
+game a row, with its year and who made it where a track's name goes;
+under the foot, in a small grey font as the weather credits Open-Meteo,
+`MUSIC FILES: ZOPHAR'S DOMAIN`. Zophar's has some games twice under one name, alike in every column
 (Metroid: the NES's, and the Famicom Disk System's, which needs its sound
 chip): the second is `Metroid (2)`. The search screen has NESpedia's
 colours, which it puts up in place of the player's while it is shown. A

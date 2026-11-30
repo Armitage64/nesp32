@@ -421,7 +421,30 @@ foot_place:
     inx
     dey
     bne @foot_tile
-    beq @done
+    ; And under it, on a search's results alone, where the music is from.
+    lda #>CREDIT_ADDR
+    sta PPUADDR
+    lda #<CREDIT_ADDR
+    sta PPUADDR
+    ldx #0
+    ldy #CREDIT_TILES
+    lda foot_drawn
+    cmp #FOOT_OPEN
+    bne @credit_blank
+@credit_tile:
+    lda credit_text,x
+    sta PPUDATA
+    inx
+    dey
+    bne @credit_tile
+    jmp @done
+@credit_blank:
+    lda #0
+@credit_blank_tile:
+    sta PPUDATA
+    dey
+    bne @credit_blank_tile
+    jmp @done
 .endif
 
     ; The bars of this frame's half that changed, each one a column of

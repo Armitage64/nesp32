@@ -354,9 +354,23 @@ def foot(machine):
     return machine.screen_text(gen_ui.FOOT_COLUMN, gen_ui.HELP_ROW, gen_ui.FOOT_WIDTH).strip()
 
 
+def credit(machine):
+    """The credit's row under the foot, as tiles."""
+    start = gen_ui.address(gen_ui.CREDIT_COLUMN, gen_ui.CREDIT_ROW)
+    return bytes(machine.vram[start:start + gen_ui.CREDIT_TILES])
+
+
+CREDIT = gen_ui.build_screens()[0].credit
+NO_CREDIT = bytes(gen_ui.CREDIT_TILES)
+
+
 def test_the_foot_says_what_a_does_on_the_row_the_cursor_is_on(machine):
+    """And Zophar's is credited under it on a search's results alone."""
+    from test_ui import PPU_WRITE_BUDGET
+    machine.ppu_write_offsets.clear()
     feet = dict(gen_ui.FOOT_TEXT)
     wait_for(machine, lambda: foot(machine) == feet["ALONE"], limit=30)   # at a track
+    assert credit(machine) == NO_CREDIT and len(set(CREDIT)) == gen_ui.CREDIT_TILES
     tap(machine, PAD_UP)
     wait_for(machine, lambda: settled(machine) and foot(machine) == feet["SEARCH"], limit=60)
     tap(machine, PAD_DOWN)
@@ -368,9 +382,15 @@ def test_the_foot_says_what_a_does_on_the_row_the_cursor_is_on(machine):
     wait_for(machine, lambda: machine.stick.fetch_wants_head, limit=30)
     answer(machine.stick, search_page(GAMES))
     wait_for(machine, lambda: settled(machine) and foot(machine) == feet["OPEN"], limit=120)
+    assert credit(machine) == CREDIT
     opened(machine)
     wait_for(machine, lambda: settled(machine) and machine.byte("menu_list") == p.NESP_LIST_GAME
              and foot(machine) == feet["GAME"], limit=120)
+    assert credit(machine) == NO_CREDIT
+    tap(machine, PAD_B)
+    wait_for(machine, lambda: settled(machine) and foot(machine) == feet["OPEN"], limit=120)
+    assert credit(machine) == CREDIT
+    assert 0 < max(machine.ppu_write_offsets) < PPU_WRITE_BUDGET
 
 
 def test_on_the_cartridge_the_files_feet_say_select_is_its_menu(link_rom):
