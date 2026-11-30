@@ -5,8 +5,7 @@ two of them the players'. This is the work on its netplay ROM for
 nesp32: each player on a console of their own, each console with a
 nesp32 on controller port 2.
 
-**It is not finished, and a session has not been tried on hardware.**
-What there is, and what was tried where:
+**It is not finished.** What there is, and what was tried where:
 
 - The game built from `baserom.nes` byte for byte (`make verify`), with no
   disassembly to start from ("Building").
@@ -20,6 +19,14 @@ What there is, and what was tried where:
   simulation.
 - The menu ("The menu"): drawn and LOCAL GAME tried in Mesen; HOST GAME
   and JOIN GAME, by a room's code and by an address, in the simulation.
+- On hardware (2026-11-30): a session between two consoles, the second
+  joining. There the status bar's split went every other frame, which
+  the scanline IRQ ("The status bar's split") has fixed in the
+  simulation and in Mesen, not yet on hardware. In Mesen with the bridge
+  (`host/mesen`), against `host/peer_player.py` on this computer, Mesen
+  joined both by an address and by a room's code (at the rendezvous's
+  stand-in) and played on in step; with a real NES hosting, Mesen was
+  seen to stay on the menu, which has not been made to happen here.
 
 The plan, the measurements before any of this and what is left are in
 [PLAN.md](PLAN.md).
@@ -135,12 +142,40 @@ A console takes a tick only with both players' buttons for it.
 - **A session starts** from a console cleared, all 2 KB, with the warm
   boot's mark put back: the reset goes past Rare's screens, and the title
   (`net_title`) is passed by, to the initials screen. Player 1 is the
-  host's console, player 2 the other's. Player 2 is in the race as the
-  screen comes up, as if its Start had been held for 8 ticks: the
-  session holds it in player 2's buttons on both consoles, so that player
-  1 cannot start the race before player 2 has joined.
+  host's console, player 2 the other's. Both players are in the race as
+  the screen comes up, as if each one's Start had been held for 8 ticks:
+  the session holds it in both players' buttons on both consoles, so that
+  player 1 cannot start the race before player 2 has joined. (With no
+  session the title's Start joins player 1; a session passes the title
+  by.)
 - The line runs at 14 cycles a bit once a session has begun (PEER's
   RATE, `NET_RATE`), as Rescue Rangers' does.
+
+## The status bar's split
+
+The race's status bar is the top 8 lines, the console's second nametable,
+down to the line below sprite 0, where the race's NMI waits for sprite 0
+to hit and switches to the first. The race turns its NMI off while it
+runs, and a frame whose vblank comes while the NMI before is still at
+work has no NMI: nothing switches back to the status bar's nametable at
+its top, and it shows the playfield's. The original does this now and
+then (in Mesen, 2 frames in 15 of a race). With a session's exchange in
+the NMI many more frames are so: on hardware it looked like every other
+frame.
+
+So in a session's race the MMC5's scanline IRQ makes the split too
+(`net_irq`, in the PRG RAM, where the stub's IRQ vector in every bank
+goes): at line 239, the status bar's nametable for the next frame's top;
+at the line below sprite 0, the playfield's. In a frame whose NMI runs
+the NMI has split by the time its IRQ can come: the NMI holds the I flag
+until the exchange is done (the serial routines count cycles), and the
+main code runs with it clear in a session. Every bank switch picks the
+first nametable, as AxROM's write does, and the race's work makes many,
+so the stub's switch picks `net_nt`, which the IRQ at line 239 makes the
+status bar's until the split. The simulated console models the IRQ and
+notes the nametable of each frame's first lines: no frame of a session's
+race shows the playfield's there (`tests/test_lockstep.py`); in Mesen,
+none of 15 frames sampled, where 10 did before.
 
 The tests (`tests/test_lockstep.py`, `tests/test_ticks.py`) run two
 consoles, each with nesp32's firmware built for this computer, with a

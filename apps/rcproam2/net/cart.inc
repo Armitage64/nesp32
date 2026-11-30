@@ -117,14 +117,17 @@ far_call:
 far_jump:
     jmp (FAR_TARGET)
 
-; Bank X in all of $8000-$FFFF, the first screen. X and the carry kept; A
-; is 0.
+; Bank X in all of $8000-$FFFF, and the screen net_nt: the first, as
+; AxROM's write of a bank's number picks it, but in a session's race
+; between the split's IRQ at the picture's foot and the split (net_irq,
+; net/ticks.inc), where it is the status bar's. X and the carry kept; A
+; is 0 with the first screen.
 switch:
     lda banks,x
     sta MMC5_PRGC
     and #<~$02
     sta MMC5_PRG8
-    lda #NT_A
+    lda net_nt
     sta MMC5_NT
     rts
 
@@ -143,9 +146,15 @@ table:
     bpl :+
     inc FRAME_COUNT
 :   rts
+
+; The IRQ vector of every bank: the status bar's split by the MMC5's
+; scanline IRQ (net_irq, in the PRG RAM: net/ticks.inc).
+    .assert * = NET_IRQ, error
+    jmp net_irq
     .res $FFFA - $FF80 - (* - reset), $FF
 .endmacro
 
-NET_COUNT_FRAME = $FFE2
+NET_COUNT_FRAME = $FFE3
+NET_IRQ         = $FFEC
 
 .include "ticks.inc"

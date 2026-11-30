@@ -32,8 +32,12 @@ what this game has of its own:
   far as the ROM uses it: PRG modes 0 to 3 by $5113-$5117, powered on in
   mode 3 with $5117 = $FF; 8 KB of PRG RAM at $6000, written while $5102
   and $5103 allow it; the four nametables by $5105, each the console's
-  first or second; the multiplier; and ExRAM as RAM. Its CHR banks are
-  only kept: the CHR is the console's 8 KB here whatever they say.
+  first or second; the multiplier; ExRAM as RAM; and the scanline IRQ
+  ($5203, $5204), at the start of each line of the picture while it is
+  on. Each frame notes which nametable its first 8 lines began with
+  (top_pages), where R.C. Pro-Am II's race has its status bar. Its CHR
+  banks are only kept: the CHR is the console's 8 KB here whatever they
+  say.
 
 Time is in CPU cycles. The main loop's waits for the NMI and the serial
 receiver's looks at a line that rests at mark are skipped rather than
@@ -139,6 +143,7 @@ class Frame:
         self.nmi_cycles = 0     # the handler's length; 0 if no NMI fired
         self.busy = 0           # cycles not spent waiting for the next NMI
         self.lag = False        # its vblank came with the NMI off, or in the NMI
+        self.top_pages = set()  # the nametable pages lines 0 to 7 began with
         self.pads = (0, 0)
 
 
@@ -261,6 +266,10 @@ class Console:
         self.mmc5 = {}              # the MMC5's other registers, as written
         self.exram = bytearray(0x400)
         self.multiplier = [0xFF, 0xFF]
+        self.irq_pending = False    # the MMC5's scanline IRQ, until $5204 is read
+        self.irq_depth = 0          # IRQ handlers not yet returned from
+        self.irqs = 0               # IRQs taken
+        self.line = 0               # the next line of the picture to begin
         if self.mapper == MAPPER_MMC5:
             self.bus.prg_ram_on = True
             self.bus.prg_ram_writable = False
@@ -317,6 +326,10 @@ class Console:
         if self.mapper == MAPPER_MMC5 and address >= MMC5_START:
             if address >= EXRAM_START:
                 return self.exram[address - EXRAM_START]
+            if address == 0x5204:
+                value = 0x80 if self.irq_pending else 0
+                self.irq_pending = False
+                return value
             if address == 0x5205:
                 return self.multiplier[0] * self.multiplier[1] & 0xFF
             if address == 0x5206:
@@ -520,10 +533,21 @@ class Console:
     def _advance(self, limit, frames):
         mpu = self.mpu
         bus = self.bus
+        mmc5 = self.mapper == MAPPER_MMC5
         while mpu.processorCycles < limit and len(self.frames) < frames:
             if mpu.processorCycles >= self.next_vblank:
                 self._vblank()
                 continue
+            if mmc5:
+                if self.line < 240 and mpu.processorCycles >= self._line_at(self._next_line()):
+                    self._begin_line()
+                    continue
+                if (self.irq_pending and self.mmc5.get(0x5204, 0) & 0x80
+                        and not mpu.p & mpu.INTERRUPT):
+                    self.irq_depth += 1
+                    self.irqs += 1
+                    mpu.irq()
+                    continue
             if self.host is not None and mpu.processorCycles >= self._host_at:
                 self._host_at = mpu.processorCycles + self.host_every
                 self.host()
@@ -533,7 +557,9 @@ class Console:
                 self.calls[pc] += 1
             if pc in self.marks:
                 self.marks[pc].append((len(self.frames), mpu.processorCycles - self.frame.start))
-            if pc >= PRG_START:
+            if PRG_RAM_START <= pc < PRG_START and self.irq_depth and bus[pc] == RTI:
+                self.irq_depth -= 1         # net_irq runs from the PRG RAM
+            elif pc >= PRG_START:
                 if pc == RESET_STUB:
                     # The stub's reset, which the netplay's code jumps to from
                     # an NMI to start again (net_start_session, net_drop): no
@@ -541,7 +567,9 @@ class Console:
                     self.nmi_depth = 0
                 opcode = bus[pc]
                 if opcode == RTI:
-                    if self.nmi_depth:
+                    if self.irq_depth:
+                        self.irq_depth -= 1
+                    elif self.nmi_depth:
                         self.nmi_depth -= 1
                         if not self.nmi_depth:
                             self.frame.nmi_cycles = mpu.processorCycles + 6 - self._nmi_at
@@ -568,6 +596,8 @@ class Console:
         until = min(int(self.next_vblank) + 1, limit)
         if self.host is not None:
             until = min(until, self._host_at)
+        if self.mapper == MAPPER_MMC5 and self.line < 240:
+            until = min(until, math.ceil(self._line_at(self._next_line())))
         # Up to a whole cycle: a limit between two (run_until's, on a clock
         # that runs fast or slow) is passed, not fallen short of.
         until = math.ceil(until) if until != float("inf") else until
@@ -600,6 +630,33 @@ class Console:
         mpu.x = (mpu.x - looks) & 0xFF
         return True
 
+    def _line_at(self, line):
+        """The cycle a line of the picture begins at, in this frame."""
+        return self.frame.start + VBLANK_CYCLES + LINE_CYCLES * (line + 1)
+
+    def _next_line(self):
+        """The next line anything is noted at: the first 8, and the
+        scanline IRQ's."""
+        if self.line < 8:
+            return self.line
+        target = self.mmc5.get(0x5203, 0)
+        return target if self.line <= target < 240 else 240
+
+    def _begin_line(self):
+        """A line of the picture begins: the nametable it shows noted for
+        the first 8, and the MMC5's IRQ at its line, if the picture is on.
+        The lines between those that matter are passed over."""
+        line = self._next_line()
+        if line >= 240:
+            self.line = 240
+            return
+        on = self.mask & PPUMASK_SHOW
+        if line < 8 and on:
+            self.frame.top_pages.add(self.pages[0])
+        if on and line == self.mmc5.get(0x5203, 0) and line:
+            self.irq_pending = True
+        self.line = line + 1
+
     def _vblank(self):
         mpu = self.mpu
         if self.on_vblank is not None:
@@ -609,6 +666,7 @@ class Console:
         frame.pads = tuple(self.pads)
         self.frames.append(frame)
         self.frame = Frame(self.next_vblank)
+        self.line = 0
         # The cycles past the vblank that the last instruction ran on belong
         # to the new frame, and are counted when it ends.
         self.next_vblank += self.frame_cycles

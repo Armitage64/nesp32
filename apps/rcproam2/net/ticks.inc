@@ -49,6 +49,69 @@ net_ticks       = $6001         ; ticks, counted for the delays
 net_count       = $6002         ; 2 bytes: a delay's ticks to go
 net_where       = $6004         ; 3 bytes: the bank and address the NMI came at
 net_session     = $6007         ; bit 7: in a session
+net_irq_at      = $6008         ; the line the MMC5's IRQ is set for
+net_irq_on      = $6009         ; bit 7: the split's IRQ is on (a session's race)
+net_nt          = $600A         ; the screen a bank switch picks (net/cart.inc): NT_A or NT_B
+NET_IRQ_RAM     = $7000         ; where net_irq runs: the reset copies it there
+
+; --- the status bar's split, by the MMC5's scanline IRQ -------------------------
+
+; In the race the status bar is the console's second nametable, down to
+; the line below sprite 0, where the race's NMI waits for sprite 0 to hit
+; and switches to the first for the playfield (NT_B at $83D2, NT_A at
+; $840C). A frame whose vblank comes while the NMI before it is still at
+; work has no NMI of its own (the race turns the NMI off while it runs),
+; and nothing switched back to the status bar's nametable at its top: its
+; status bar showed the playfield's. In a session, whose exchange makes
+; more of the race's NMIs run that long, every other frame did.
+;
+; So in a session's race the MMC5's scanline IRQ does it too, whether the
+; NMI runs or not: at line NET_IRQ_TOP, the picture's foot, the status
+; bar's nametable for the next frame's top; at the line below sprite 0,
+; the playfield's. In a frame whose NMI runs, the NMI has made the split
+; by the time its IRQ can come (the NMI holds the I flag until the
+; exchange is done, net_race: the serial routines count cycles), and the
+; IRQ changes nothing. The main code runs with the I flag clear in a
+; session (net_title). Every bank switch picks the first screen, as
+; AxROM's write does (the race's work makes many), so between the IRQ at
+; the picture's foot and the split the stub's switches pick the status
+; bar's (net_nt). An IRQ that is not the MMC5's (the game turns the
+; DMC's on, though it plays no samples) is only acknowledged.
+NET_IRQ_TOP     = 239
+NET_SPLIT_BELOW = 2             ; lines below sprite 0's Y: where the race's NMI splits
+SPRITE0_Y       = $0200
+
+.pushseg
+.segment "NETIRQ"
+net_irq:
+    pha
+    bit MMC5_IRQ_STAT           ; acknowledged, and whether it was the MMC5's
+    bpl @other
+    lda net_irq_at
+    cmp #NET_IRQ_TOP
+    beq @top
+    lda #NT_A                   ; the playfield's, from the split down
+    sta MMC5_NT
+    sta net_nt
+    lda #NET_IRQ_TOP
+    bne @set
+@top:
+    lda #NT_B                   ; the status bar's, for the next frame's top,
+    sta MMC5_NT                 ; which the race's bank switches keep
+    sta net_nt
+    lda SPRITE0_Y
+    clc
+    adc #NET_SPLIT_BELOW
+@set:
+    sta net_irq_at
+    sta MMC5_IRQ_LINE
+    pla
+    rti
+@other:
+    lda APU_STATUS
+    pla
+    rti
+.popseg
 
 ; Where the main code waits for the NMI: bank, first and last instruction
 ; of each loop. Found by where the main code was at each NMI over the
@@ -58,6 +121,91 @@ net_session     = $6007         ; bit 7: in a session
     .byte bank
     .word first, last
 .endmacro
+
+
+; In the PRG RAM, with net_irq: bank 0's free space is full. The delays are
+; called from bank 0, whose net_wait_tick they call.
+.pushseg
+.segment "NETIRQ"
+net_waits:
+    NET_WAIT 0, RACE_WAIT, RACE_WAIT + 5    ; first: the race's
+    NET_WAIT 0, $89EC, $89EF    ; L0_89E7's, for $075A
+    NET_WAIT 0, $89B5, $89BD    ; the title's, for its timer or Start
+    NET_WAIT 0, $89CA, $89D2
+    NET_WAIT 2, $E68E, $E693    ; after a race, for $05EB
+    NET_WAIT 4, $841A, $841F    ; mode 5's, for Start (RACE_OVER)
+    NET_WAIT 0, $88DD, $88E5    ; mode 7's, for its timer or Start
+    NET_WAIT 0, net_wait_tick_loop, net_wait_tick_loop + 3
+    NET_WAIT 4, net_delay_4_wait, net_delay_4_wait + 3
+NET_WAITS_SIZE = * - net_waits
+
+; $8EC1's delay: X units, each some 41,000 cycles of the main code's,
+; which with the NMI of the screens it is used on came to 1.5 frames.
+; Here 3 ticks for every 2. A and X are 0 after, as the original.
+net_tick_delay:
+    jsr net_units
+@tick:
+    jsr net_wait_tick
+    jsr net_count_down
+    bne @tick
+    lda #$00
+    tax
+    rts
+
+; $8E9E's: the same, but it ends at a button newly pressed on any of the
+; four controllers, looked at every tick, unless RACE_OVER. Then A is
+; what was pressed (not 0).
+net_tick_delay_press:
+    jsr net_units
+@tick:
+    lda RACE_OVER
+    bne @wait
+    lda PADS_PRESSED
+    ora PADS_PRESSED + 1
+    ora PADS_PRESSED + 2
+    ora PADS_PRESSED + 3
+    bne @done
+@wait:
+    jsr net_wait_tick
+    jsr net_count_down
+    bne @tick
+    lda #$00
+    tax
+@done:
+    rts
+
+; net_count = X + X / 2, at least 1.
+net_units:
+    txa
+    lsr a
+    sta net_count
+    lda #$00
+    sta net_count + 1
+    txa
+    clc
+    adc net_count
+    sta net_count
+    bcc @carry
+    inc net_count + 1
+@carry:
+    ora net_count + 1
+    bne @done
+    inc net_count
+@done:
+    rts
+
+; net_count down by 1: Z set at 0.
+net_count_down:
+    lda net_count
+    bne @low
+    dec net_count + 1
+@low:
+    dec net_count
+    lda net_count
+    ora net_count + 1
+    rts
+
+.popseg
 
 .macro FILL_FREE_0_7D27
 
@@ -70,10 +218,22 @@ net_nmi:
     bpl :+
     jmp @menu
 :   bit net_session
-    bpl @tick                   ; no session: every NMI, as the original
+    bmi :+
+    jmp @tick                   ; no session: every NMI, as the original
+:
     lda #$00
     sta net_exchanged
-    tsx
+    lda NMI_MODE_NUMBER
+    beq :+
+    bit net_irq_on              ; no split but in the race
+    bpl :+
+    lda #$00
+    sta net_irq_on
+    sta MMC5_IRQ_STAT
+    .assert NT_A = 0, error
+    sta net_nt
+    sta MMC5_NT
+:   tsx
     lda $0105,x                 ; the bank
     sta net_where
     lda $010A,x                 ; where the main code was
@@ -141,18 +301,6 @@ net_nmi:
     ldy #NET_MENU
     jmp FAR_CALL
 
-net_waits:
-    NET_WAIT 0, RACE_WAIT, RACE_WAIT + 5    ; first: the race's
-    NET_WAIT 0, $89EC, $89EF    ; L0_89E7's, for $075A
-    NET_WAIT 0, $89B5, $89BD    ; the title's, for its timer or Start
-    NET_WAIT 0, $89CA, $89D2
-    NET_WAIT 2, $E68E, $E693    ; after a race, for $05EB
-    NET_WAIT 4, $841A, $841F    ; mode 5's, for Start (RACE_OVER)
-    NET_WAIT 0, $88DD, $88E5    ; mode 7's, for its timer or Start
-    NET_WAIT 0, net_wait_tick_loop, net_wait_tick_loop + 3
-    NET_WAIT 4, net_delay_4_wait, net_delay_4_wait + 3
-NET_WAITS_SIZE = * - net_waits
-
 ; This NMI's exchange, once.
 net_exchange_once:
     lda net_exchanged
@@ -196,16 +344,20 @@ net_read_pads:
     lda #$00
     sta PADS_HELD + 2
     sta PADS_HELD + 3
-    ; Player 2 joins by itself: its Start held for the first ticks of the
-    ; initials screen, as a player holds it to join, and let go, so that
-    ; player 1 cannot start the race before player 2 has. The same ticks
-    ; on both consoles: the game stays alike.
+    ; Both players join by themselves: Start held for the first ticks of
+    ; the initials screen, as a player holds it to join, and let go, so
+    ; that player 1 cannot start the race before player 2 is in. (With no
+    ; session the title's Start joins player 1; a session passes the title
+    ; by.) The same ticks on both consoles: the game stays alike.
     lda net_join
     beq :+
     lda NMI_MODE_NUMBER
     cmp #INITIALS_MODE
     bne :+
     dec net_join
+    lda PADS_HELD
+    ora #BUTTON_START
+    sta PADS_HELD
     lda PADS_HELD + 1
     ora #BUTTON_START
     sta PADS_HELD + 1
@@ -251,6 +403,14 @@ net_91ff:
 
 ; And their flags for a row and a column of tiles, which F17D has sent:
 ; cleared in a tick only, so that a stall leaves them for the tick after.
+; The race's split, after sprite 0's hit ($840C), with A = NT_A: and the
+; bank switches' screen the playfield's from here, if the IRQ at the
+; picture's foot had made it the status bar's.
+net_split:
+    sta MMC5_NT
+    sta net_nt
+    rts
+
 net_tiles_sent:
     bit net_ticking
     bpl :+
@@ -266,12 +426,22 @@ net_race:
     bit net_session
     bpl @go
     jsr net_exchange_once
-    bit net_ticking
-    bmi @go
+    bit net_irq_on              ; the split's IRQ, from the race's first NMI
+    bmi :+
+    lda #NET_IRQ_TOP
+    sta net_irq_at
+    sta MMC5_IRQ_LINE
+    lda #$80
+    sta net_irq_on
+    sta MMC5_IRQ_STAT
+:   bit net_ticking
+    bmi @tick
     pla
     pla
     jmp NMI_TAIL
 
+@tick:
+    cli                         ; the exchange is done: the split's IRQ may come
 @go:
     jmp RACE_FRAME
 
@@ -291,8 +461,11 @@ net_title:
     beq @own                    ; the order was spoiled
     lda #$01                    ; Start, as the title leaves it
     sta RACE_OVER
+    lda #$00
+    sta net_irq_on
     lda #$80
     sta net_session
+    cli                         ; for the split's IRQ, in the race
     bne @mode
 
 @own:
@@ -310,72 +483,6 @@ net_title:
     lda #$90                    ; the NMI on, as the title leaves it
     bit PPUSTATUS
     sta PPUCTRL
-    rts
-
-; $8EC1's delay: X units, each some 41,000 cycles of the main code's,
-; which with the NMI of the screens it is used on came to 1.5 frames.
-; Here 3 ticks for every 2. A and X are 0 after, as the original.
-net_tick_delay:
-    jsr net_units
-@tick:
-    jsr net_wait_tick
-    jsr net_count_down
-    bne @tick
-    lda #$00
-    tax
-    rts
-
-; $8E9E's: the same, but it ends at a button newly pressed on any of the
-; four controllers, looked at every tick, unless RACE_OVER. Then A is
-; what was pressed (not 0).
-net_tick_delay_press:
-    jsr net_units
-@tick:
-    lda RACE_OVER
-    bne @wait
-    lda PADS_PRESSED
-    ora PADS_PRESSED + 1
-    ora PADS_PRESSED + 2
-    ora PADS_PRESSED + 3
-    bne @done
-@wait:
-    jsr net_wait_tick
-    jsr net_count_down
-    bne @tick
-    lda #$00
-    tax
-@done:
-    rts
-
-; net_count = X + X / 2, at least 1.
-net_units:
-    txa
-    lsr a
-    sta net_count
-    lda #$00
-    sta net_count + 1
-    txa
-    clc
-    adc net_count
-    sta net_count
-    bcc @carry
-    inc net_count + 1
-@carry:
-    ora net_count + 1
-    bne @done
-    inc net_count
-@done:
-    rts
-
-; net_count down by 1: Z set at 0.
-net_count_down:
-    lda net_count
-    bne @low
-    dec net_count + 1
-@low:
-    dec net_count
-    lda net_count
-    ora net_count + 1
     rts
 
 ; Wait for the next tick.

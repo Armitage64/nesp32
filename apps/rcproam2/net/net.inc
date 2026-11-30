@@ -50,8 +50,17 @@ net_reset:
     stx net_ticking             ; net/ticks.inc's
     stx net_ticks
     stx net_session
+    stx net_irq_on
+    .assert NT_A = 0, error
+    stx net_nt
     stx net_mode                ; no session, nor menu, past a reset: one
     stx net_menu                ; ordered is in net_boot (net_title)
+    ldx #$00                    ; the split's IRQ handler, the delays and the
+:   lda __NETIRQ_LOAD__,x       ; table of waits into the PRG RAM
+    sta __NETIRQ_RUN__,x
+    inx
+    cpx #<__NETIRQ_SIZE__
+    bne :-
     lda #$80
     sta MMC5_PRG8               ; bank 0's first half
     lda #$82
@@ -61,14 +70,14 @@ net_reset:
 ; bank 0's.
 NET_RESET_SWITCH = $FF82
 
-net_irq:
-    rti
+.import __NETIRQ_LOAD__, __NETIRQ_RUN__, __NETIRQ_SIZE__
+.assert __NETIRQ_SIZE__ < $100, lderror, "the PRG RAM's code: the copy counts on fewer than 256 bytes"
 
 .segment "NETSTUB"
     NET_STUB NET_BANK, NET_STUB_RESET, NET_STUB_NMI, NET_STUB_FAR_CALL, NET_STUB_FAR_JUMP, NET_STUB_BANKS
 
 .segment "NETVECTORS"
-    .addr NET_STUB_NMI, NET_STUB_RESET, net_irq
+    .addr NET_STUB_NMI, NET_STUB_RESET, NET_IRQ
 
 ; Bank 8: the session (net/session.inc) and the menu (net/menu.inc), with
 ; the stub, which FAR_CALL goes on in as it switches.
@@ -79,8 +88,5 @@ net_irq:
     NET_STUB NET_CODE_BANK, NET8_RESET, NET8_NMI, NET8_FAR_CALL, NET8_FAR_JUMP, NET8_BANKS
 
 .segment "NETVECTORS8"
-    .addr NET8_NMI, NET8_RESET, net_irq8
+    .addr NET8_NMI, NET8_RESET, NET_IRQ
 
-.segment "NETCODE"
-net_irq8:
-    rti

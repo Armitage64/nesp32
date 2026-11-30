@@ -70,12 +70,12 @@ PLAYER_STATE = 0x90             # 4 on the initials screen: 0 not in, 1-3 a lett
 INITIALS_DONE = 4
 
 
-def test_player_2_is_in_as_the_initials_screen_comes_up(net_console):
-    """In a session player 2 has joined the race by itself, as if its Start
-    had been held, by the time the initials screen is up, with no button
-    pressed on either console: player 1 cannot start the race without
-    player 2. Player 2 is at its first letter, not done with them, and
-    the same on both consoles."""
+def test_both_players_are_in_as_the_initials_screen_comes_up(net_console):
+    """In a session both players have joined the race by themselves, as if
+    each one's Start had been held, by the time the initials screen is up,
+    with no button pressed on either console: player 1 cannot start the
+    race without player 2. Each is at their first letter, not done with
+    them, and the same on both consoles."""
     table = Table(net_console)
     table.start()
     for _ in range(600):
@@ -84,10 +84,29 @@ def test_player_2_is_in_as_the_initials_screen_comes_up(net_console):
         table.run(1)
     table.run(60)
     for console in table.consoles:
+        assert console.ram[PLAYER_STATE] not in (0, INITIALS_DONE)
         assert console.ram[PLAYER_STATE + 1] not in (0, INITIALS_DONE)
         assert console.ram[PLAYER_STATE + 2] == 0
         assert console.ram[PLAYER_STATE + 3] == 0
     assert table.same_game() > 50
+
+
+def test_the_status_bar_holds_in_frames_with_no_nmi(net_console):
+    """In a session's race some frames come while the NMI before is still
+    at work, and have no NMI of their own, which would have split the
+    screen: the MMC5's scanline IRQ makes the split in them (net_irq). In
+    every frame of the race the top 8 lines are the status bar's nametable,
+    the console's second."""
+    table = Table(net_console)
+    table.start()
+    to_race(table)
+    starts = [len(console.frames) for console in table.consoles]
+    drive(table, 400)
+    for side, console in enumerate(table.consoles):
+        frames = console.frames[starts[side]:]
+        assert sum(1 for frame in frames if not frame.nmi_cycles) > 5
+        assert [number for number, frame in enumerate(frames) if 0 in frame.top_pages] == []
+        assert console.irqs > len(frames)
 
 
 def _net_rate():
