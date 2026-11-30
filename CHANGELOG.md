@@ -6,8 +6,15 @@
 - Chip 'n Dale Rescue Rangers online co-op added, optimized for a steadier framerate and at the faster link speed (firmware 0.3.0 or newer; it also plays at the slower one with 0.2.0). It saves a crash dump to the nesp32 when the consoles desync, for the website's log page, with firmware 0.4.0 (#114)
 - Contra saves a crash dump to the nesp32 when the consoles desync, for collecting later on the website's log page. Requires firmware 0.4.0 (#112)
 
+### Cartridge
+- Jukebox: search Zophar's Domain for a game's music from the console, and play its tracks. Requires firmware 0.5.0 (#116)
+
 ### Firmware
+- The jukebox plays a game's NSF music from Zophar's Domain, fetched when asked for and not kept (#116)
 - Bugfix for generic ESP32-S3 boards: some sent the console phantom presses of the nesp32's button A, which kept restarting the throughput test (#113)
+
+### Protocol
+- JUKE SEARCH, OPEN and BACK: a ROM can search Zophar's Domain, open a game of the results and list its tracks. Requires firmware 0.5.0 (#116)
 
 ## 0.4.0 — 2026-11-26
 
