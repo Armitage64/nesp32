@@ -324,6 +324,15 @@ and the netplay's own. A wait not in it would leave its screen with no
 ticks, so no buttons, in a session. Screens the trace never reached (a
 game over, the high scores, if they have their own) are to be checked.
 
+**Done (2026-11-30), the session but for the menu:** `net/session.inc`
+and the hooks in `net/ticks.inc`, as README.md's "The session" has them,
+with the dump to the nesp32's flash when the digests differ. In the
+simulation only, the tests starting it as the menu will. Learned on the
+way: a stall in the race must leave out the tile queue (`F17D`, `91FF`)
+and its flags, not only the race's work; the race's NMI comes while the
+track is drawn, so the race's NMIs check the waits as every other; and a
+lag must not clear what was newly pressed. Left of step 4: the menu.
+
 ## The menu
 
 Decided (2026-11-30): Start on the title goes straight to the netplay's

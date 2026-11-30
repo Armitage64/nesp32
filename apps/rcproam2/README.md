@@ -5,16 +5,19 @@ two of them the players'. This is the work on its netplay ROM for
 nesp32: each player on a console of their own, each console with a
 nesp32 on controller port 2.
 
-**It is not finished: there is no session yet.** What there is, and what
-was tried where:
+**It is not finished: there is no menu yet**, so a session cannot be
+made on hardware. What there is, and what was tried where:
 
 - The game built from `baserom.nes` byte for byte (`make verify`), with no
   disassembly to start from ("Building").
 - The netplay ROM on an MMC5 ("The cartridge"), which with no session
   plays the original game. On hardware (2026-11-30) it played a race on
   the MiSTer and on a real NES with an EverDrive N8 replica.
-- In a session, the game going by its ticks and not by the board's speed
-  ("Ticks"). Tried only in the simulation.
+- The session ("The session"): two consoles, each with a nesp32, the same
+  game at every tick, from the initials screen through races and the
+  screens between them; and when the games differ, each console's RAM
+  sent to its nesp32, which keeps it in its flash. Tried only in the
+  simulation, the tests starting the session as the menu will.
 
 The plan, the measurements before any of this and what is left are in
 [PLAN.md](PLAN.md).
@@ -88,10 +91,46 @@ over the trace's games. Only a tick reads the controllers and counts
 tick, as on the original's board, so Rare's screens and the title are as
 they were.
 
-`tests/test_ticks.py` plays the same buttons by the tick on two consoles,
-one with its NMIs up to 4,000 cycles longer at random, and holds them to
-the same game at every tick, through a race, the screens after it and
-the next race, and through the last race and the season's end.
+## The session
+
+After Rescue Rangers' (`net/session.inc`, in bank 8; the hooks in the
+game are `net/ticks.inc`, in bank 0's free space). Both consoles run the
+whole game; only buttons cross, a byte a tick each way, by PEER's TICKS.
+A console takes a tick only with both players' buttons for it.
+
+- **A tick is decided as the NMI begins.** The game's work is in its NMI,
+  the race's before the split too (the cars' places, `EE1D`), but the
+  exchange can only come once the NMI's writes to the PPU are done: after
+  the split in the race, at the controllers' read elsewhere. So a tick is
+  taken with buttons that earlier NMIs' exchanges brought, which costs a
+  frame more of delay than Rescue Rangers' order.
+- **A stall** (the main code waiting, the other's buttons not here): in
+  the race the NMI draws, the status bar's split included, and plays the
+  music; the cars' places, the queue of tiles for the PPU (`F17D`,
+  `91FF`) and its flags (`$04DF`, `$04E0`) are a tick's only, or a console
+  that stalled is a row of tiles ahead. Elsewhere the music alone.
+- **The digest** (one tick in 256) is of the zero page and pages 4 to 6,
+  less the sound's memory, the link's bytes, and the scratch the game's
+  routines leave (`$83`-`$8F`, `$98`-`$A9`, `$D6`-`$FA`).
+- **When the digests differ**, each console sends its 2 KB to its nesp32
+  (PEER's DUMP, 32 pieces, the first tried for longer as the nesp32 goes
+  back to the link's rate), which logs it and keeps the last in its
+  flash, for the web site's log page; then the session is given up.
+- **A session starts** from a console cleared, all 2 KB, with the warm
+  boot's mark put back: the reset goes past Rare's screens, and the title
+  (`net_title`) is passed by, to the initials screen. Player 1 is the
+  host's console, player 2 joins by holding Start on its own.
+- The line runs at 14 cycles a bit once a session has begun (PEER's
+  RATE, `NET_RATE`), as Rescue Rangers' does.
+
+The tests (`tests/test_lockstep.py`, `tests/test_ticks.py`) run two
+consoles, each with nesp32's firmware built for this computer, with a
+network between: a race for two at 10 ms and 40 ms; a car moved under one
+console, which the next digest finds, with both dumps checked against
+each console's RAM at that tick; the line at its rate; a console's state
+before the session not in it; and one console with NMIs up to 4,000
+cycles longer at random, through a whole race, its results and into the
+next race, the same game at every tick.
 
 ## What has been learned
 
@@ -107,8 +146,19 @@ the next race, and through the last race and the season's end.
 - **The game's logic is in its NMI handlers**, in the race and on the
   initials screen at least, so a stall has to leave them out, not only the
   main code.
+- **The race's NMI comes before the race is under way**, while the main
+  code draws the track, and the original runs the race's work in each:
+  as many times as the drawing takes frames. In a session those are lags.
+- **A lag must not touch the buttons**, not even to clear what was newly
+  pressed: one console may lag where the other does not. The main code
+  waits for a tick, which reads them afresh, before it looks at them.
 
 ## To do
 
-The session, the menu and the rest: PLAN.md, "The work, in order", from
-step 4.
+- **The menu** (HOST GAME, JOIN GAME, LOCAL GAME), with its own letters
+  loaded into the CHR RAM: `net/menu.inc` is a stand-in that goes back
+  as LOCAL GAME. PLAN.md, "The menu".
+- Screens the trace never reached (a game over, the high scores) for waits
+  missing from `NET_WAITS`, which would leave them with no ticks.
+- The frame time (PLAN.md, step 5), and a session on hardware (step 6).
+- The race's exchange before its split, to take back the frame of delay.
