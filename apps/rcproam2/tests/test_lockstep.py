@@ -109,6 +109,48 @@ def test_the_status_bar_holds_in_frames_with_no_nmi(net_console):
         assert console.irqs > len(frames)
 
 
+SPRITES_OF_LINE_0 = 2273 + 113 + 22    # cycles into a frame: line 0's sprites are looked for
+
+
+def picture_in_time(frames):
+    """The frames whose NMI ran (net/ticks.inc, net_nmi; the stub's NMI)
+    but did not have the picture on as it began, so that the PPU took no
+    scroll for it and it jumped (the race's NMI turns it off to write its
+    tiles); or whose sprites' DMA was not done by line 0's sprites."""
+    return [number for number, frame in enumerate(frames)
+            if frame.scrolled is False
+            or (frame.dma_end is not None and frame.dma_end > SPRITES_OF_LINE_0)]
+
+
+def test_the_race_has_its_picture_on_in_time_in_a_session(net_console):
+    """The race's NMI writes its tiles with the picture off, and has to
+    turn it on before the PPU takes the frame's scroll, with its sprites'
+    DMA done before line 0's: the original does with little to spare, and
+    what the netplay adds to the NMI made the picture jump up and down.
+    In a session's race, every frame."""
+    table = Table(net_console)
+    table.start()
+    to_race(table)
+    starts = [len(console.frames) for console in table.consoles]
+    drive(table, 400)
+    for side, console in enumerate(table.consoles):
+        assert picture_in_time(console.frames[starts[side]:]) == []
+
+
+def test_the_race_has_its_picture_on_in_time_with_no_session(net_console):
+    """And with LOCAL GAME, a race for two on one console."""
+    from drive import local_game, probe_driving, to_title
+    nes = net_console()
+    to_title(nes)
+    local_game(nes)
+    start = len(nes.frames)
+    for pads in probe_driving(start=1450, frames=400):
+        nes.run(1, pads=pads)
+    frames = nes.frames[start:]
+    assert all(frame.scrolled is not None for frame in frames)
+    assert picture_in_time(frames) == []
+
+
 def test_the_race_writes_its_tiles_to_the_playfields_nametable(net_console):
     """The status bar's nametable, the console's second, is one tile
     throughout, and the race writes its new rows and columns of tiles to

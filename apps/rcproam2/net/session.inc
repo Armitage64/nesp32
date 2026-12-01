@@ -230,11 +230,11 @@ net_decide:
     lda net_read
     sec
     sbc net_tick
-    beq @stall                  ; this console's own for the tick are not read
-    bmi @stall
+    beq net_decide_stall                  ; this console's own for the tick are not read
+    bmi net_decide_stall
     lda net_have
     cmp net_tick
-    beq @late                   ; the other's are not here
+    beq net_decide_late                   ; the other's are not here
     sec
     sbc net_tick                ; how many ticks of them are
     cmp net_margin
@@ -246,7 +246,7 @@ net_decide:
     tax
     lda net_tick
     cmp #CHECK_TICK
-    bne @buttons
+    bne net_tick_taken
     ; A tick that carried the digests. If they are alike the game goes on
     ; with the buttons of the tick before, for both players.
     lda net_local,x
@@ -259,7 +259,8 @@ net_decide:
     and #RING-1
     tax
 
-@buttons:
+; The tick is taken.
+net_tick_taken:
     ldy net_role
     lda net_local,x
     sta net_pads,y
@@ -276,9 +277,9 @@ net_decide:
     sta net_ticking
     rts
 
-@late:
+net_decide_late:
     inc net_late
-@stall:
+net_decide_stall:
     inc net_stalls
     lda #NET_STALL
     sta net_stalled
@@ -371,7 +372,7 @@ net_store:
 ; and page 3); the scratch the game's routines leave, which is written
 ; before it is read again ($83-$8F, $98-$A9, $D6-$FA: PLAN.md, "Memory"),
 ; FAR_CALL's included ($A8, $A9); and the link's own zero page ($89, $9A,
-; $9B, $AC, $FE, $FF). Each byte goes in with A rotated, its
+; $9B, $AC, $FE, $FF), and net_nt ($AD). Each byte goes in with A rotated, its
 ; bits round and not through the carry, and EORed: a step that loses
 ; nothing, so that one byte that differs always makes the digest differ.
 net_digest:
@@ -410,10 +411,10 @@ net_digest:
 ; The zero page in the digest: from each first byte to before each second.
 net_digest_ranges:
     .byte $00, $81, $82, $83, $90, $98, $AA, nesp_tries
-    .byte nesp_tries + 1, $D6, $FB, nesp_ptr
+    .byte net_nt + 1, $D6, $FB, nesp_ptr
 net_digest_ranges_end:
 .assert nesp_rx_data = $89 && nesp_tx_data = $9A && nesp_rx_end = $9B, error
-.assert nesp_tries = $AC && nesp_ptr = $FE, error, "the digest's ranges"
+.assert nesp_tries = $AC && net_nt = $AD && nesp_ptr = $FE, error, "the digest's ranges"
 
 ; This console's controller into A, read twice; if the two differ, it is
 ; as it was the last time both were alike. The game plays no samples, so

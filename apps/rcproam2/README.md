@@ -177,6 +177,40 @@ notes the nametable of each frame's first lines: no frame of a session's
 race shows the playfield's there (`tests/test_lockstep.py`); in Mesen,
 none of 15 frames sampled, where 10 did before.
 
+## The race's NMI and the vblank
+
+The race's NMI turns the picture off, writes its new row and column of
+tiles, the status bar's nametable and the sprites' DMA, and turns the
+picture on again. The PPU takes a frame's scroll as the picture begins,
+some 2,370 cycles into the vblank, and only from a picture that is on:
+one turned on later has no scroll of its own, and the whole picture
+jumped up and down, every other frame. The original turns it on at most
+2,303 cycles in (race 1, in the simulation): 65 to spare. So what the
+netplay adds before that has to be small:
+
+- the stub's NMI switches to bank 0 in line (no call), and sets `net_nt`,
+  which is zero page (`$AD`) for the byte that leaves;
+- the race's NMI does nothing of the session's before its writes to the
+  PPU are done: `net_nmi` is at NMI_MODE's look up of the other modes'
+  handlers, and the race decides at the controllers' read, after;
+- the queue of tiles (`F17D`, `91FF`) is sent once after each tick's work
+  by one flag (`net_display`), set when the race's main code waits
+  (`net_race_wait`) and by each tick, which costs 9 cycles a call.
+
+Some 32 cycles at most are left, in a session or not
+(`tests/test_lockstep.py`, `picture_in_time`: the picture on in time and
+the DMA done before line 0's sprites, in every frame of a race).
+Turning the picture on before the sprites' DMA was tried: in Mesen the
+DMA then ran past the vblank, with the picture on, the PPU took none of
+it, sprite 0 never came, and the race's NMI waited for its hit for ever.
+The simulated console does not model that, nor whether sprite 0 has
+anything to hit: try such changes in Mesen too.
+
+The split's IRQ for a line comes, in Mesen, as the line before it
+begins; the race's own split is in the gap between the two, so the
+handler waits some 55 cycles before it writes. Without the wait the
+status bar's last line showed the playfield's from its middle.
+
 The tests (`tests/test_lockstep.py`, `tests/test_ticks.py`) run two
 consoles, each with nesp32's firmware built for this computer, with a
 network between: a race for two at 10 ms and 40 ms; a car moved under one

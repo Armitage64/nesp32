@@ -51,7 +51,11 @@ net_where       = $6004         ; 3 bytes: the bank and address the NMI came at
 net_session     = $6007         ; bit 7: in a session
 net_irq_at      = $6008         ; the line the MMC5's IRQ is set for
 net_irq_on      = $6009         ; bit 7: the split's IRQ is on (a session's race)
-net_nt          = $600A         ; the screen a bank switch picks (net/cart.inc): NT_A or NT_B
+net_nt          = $AD           ; the screen a bank switch picks (net/cart.inc): NT_A or NT_B.
+                                ; Zero page (one the game was never seen to read), for the
+                                ; NMI's stub, which has a byte for it
+net_display     = $600B         ; bit 7: the race's tiles are to be sent in this NMI
+net_waiting     = $600C         ; bit 7: the main code waits for this NMI (net_scan)
 NET_IRQ_RAM     = $7000         ; where net_irq runs: the reset copies it there
 
 ; --- the status bar's split, by the MMC5's scanline IRQ -------------------------
@@ -79,6 +83,7 @@ NET_IRQ_RAM     = $7000         ; where net_irq runs: the reset copies it there
 ; DMC's on, though it plays no samples) is only acknowledged.
 NET_IRQ_TOP     = 239
 NET_SPLIT_BELOW = 2             ; lines below sprite 0's Y: where the race's NMI splits
+NET_SPLIT_WAIT  = 8             ; 7 cycles each, before the split's write
 SPRITE0_Y       = $0200
 
 .pushseg
@@ -90,6 +95,16 @@ net_irq:
     lda net_irq_at
     cmp #NET_IRQ_TOP
     beq @top
+    ; The MMC5's IRQ for a line comes as the line before it begins (in
+    ; Mesen); the race's own split is in the gap between the two. So the
+    ; playfield's screen goes in some 95 cycles after the IRQ, dots 256 to
+    ; 320 of the line before, after its picture and before the next line's
+    ; first tiles are fetched: this waits 55 of them. (Half a line early,
+    ; the status bar's foot showed the playfield's.)
+    lda #NET_SPLIT_WAIT
+:   sec
+    sbc #$01
+    bne :-
     lda #NT_A                   ; the playfield's, from the split down
     sta MMC5_NT
     sta net_nt
@@ -213,39 +228,66 @@ net_count_down:
 ; The stack has this call's return, NMI_MODE's, then the stub's pushes
 ; (the bank, Y, X, A) and the interrupt's (P, then the address the main
 ; code goes on at).
+; NMI_MODE's look up of a mode's handler ($8018) on the screens but the
+; race, which goes to its own first: none of this is the race's. Its NMI
+; has to write its tiles and turn the picture on within the vblank, which
+; the original does with some 65 cycles to spare, and in a session it
+; decides at the controllers' read, after (net_read_pads). The stack has
+; this call's return, then NMI_MODE's. Y is NMI_MODE_NUMBER, and is again
+; after, with A its handler's address's low byte, as NMI_MODE wants them.
 net_nmi:
-    ; The playfield's screen, before the NMI writes its tiles: the split's
-    ; IRQ at the picture's foot made it the status bar's for the frame's
-    ; top, and the stub's switch into this bank kept that. The race's NMI
-    ; picks the status bar's itself once its tiles are written ($83D2).
-    lda #NT_A
-    sta net_nt
-    sta MMC5_NT
+    bit net_session
+    bmi @session
     bit net_menu
-    bpl :+
-    jmp @menu
-:   bit net_session
-    bmi :+
-    jmp @tick                   ; no session: every NMI, as the original
-:
+    bmi @menu
+@handler:
+    ldy NMI_MODE_NUMBER
+    lda NMI_MODES_LO,y          ; NMI_MODE's own
+    rts
+
+@menu:
+    pla                         ; none of the game's NMI
+    pla
+    ldx #NET_CODE_BANK
+    ldy #NET_MENU
+    jmp FAR_CALL
+
+@session:
     lda #$00
     sta net_exchanged
-    lda NMI_MODE_NUMBER
-    beq :+
+    sta net_ticking
     bit net_irq_on              ; no split but in the race
     bpl :+
-    lda #$00
     sta net_irq_on
     sta MMC5_IRQ_STAT
     .assert NT_A = 0, error
-    sta net_nt
     sta MMC5_NT
-:   tsx
-    lda $0105,x                 ; the bank
+:   jsr net_scan
+    jsr net_decide_here
+    cmp #NET_STALLS
+    bne @handler
+    pla                         ; a stall: none of the game's NMI, its music alone
+    pla
+    jsr net_exchange_once
+    lda NMI_MODE_NUMBER
+    cmp #MENU_MODE              ; its own end, with 8x16 sprites
+    bne :+
+    jmp MENU_MODE_TAIL
+:   jmp NMI_TAIL
+
+; In a session, whether the main code waits for this NMI (net_waiting $80)
+; or is at work, a lag (00): from net_nmi, and in the race from
+; net_read_pads. From both the stack has this call's return, another
+; (net_nmi's or READ_PADS's), NMI_MODE's, then the stub's pushes (the bank,
+; Y, X, A) and the interrupt's (P, then the address the main code goes on
+; at).
+net_scan:
+    tsx
+    lda $0107,x                 ; the bank
     sta net_where
-    lda $010A,x                 ; where the main code was
+    lda $010C,x                 ; where the main code was
     sta net_where + 1
-    lda $010B,x
+    lda $010D,x
     sta net_where + 2
     ldx #$00
 @entry:
@@ -274,39 +316,36 @@ net_nmi:
 @lag:
     inc net_lags
     lda #$00
-    sta net_ticking
-    bit PPUSTATUS               ; NMI_MODE's own first instruction
+    sta net_waiting
     rts
 
 @waiting:
-    ldx #NET_CODE_BANK
+    lda #$80
+    sta net_waiting
+    rts
+
+; Which this NMI is: a lag (A = NET_LAGS), a tick (net_ticking $80) or a
+; stall (A = NET_STALLS), once net_scan has looked. At the NMI's start, but
+; in the race at the controllers' read (net_read_pads).
+NET_LAGS        = 0
+NET_STALLS      = 1
+NET_TICKS       = 2
+net_decide_here:
+    bit net_waiting
+    bmi :+
+    lda #$00
+    sta net_ticking
+    .assert NET_LAGS = 0, error
+    rts
+:   ldx #NET_CODE_BANK
     ldy #NET_DECIDE
     jsr FAR_CALL                ; net_ticking: a tick, or a stall
     bit net_ticking
-    bmi @counted
-    lda NMI_MODE_NUMBER
-    beq @counted                ; the race draws in a stall: net_race
-    pla                         ; else none of the game's NMI: its music alone
-    pla
-    jsr net_exchange_once
-    jmp NMI_TAIL
-
-@tick:
-    lda #$80
-    sta net_ticking
-@counted:
-    bit net_ticking
-    bpl :+
-    inc net_ticks
-:   bit PPUSTATUS
+    bmi :+
+    lda #NET_STALLS
     rts
-
-@menu:
-    pla                         ; none of the game's NMI
-    pla
-    ldx #NET_CODE_BANK
-    ldy #NET_MENU
-    jmp FAR_CALL
+:   lda #NET_TICKS
+    rts
 
 ; This NMI's exchange, once.
 net_exchange_once:
@@ -337,7 +376,22 @@ net_read_pads:
     lda NMI_MODE_NUMBER
     beq :+
     jsr net_exchange_once
-:   bit net_ticking
+    jmp @decided
+:   sta net_exchanged           ; the race: here what net_nmi does for the rest
+    ; The screen the bank switches pick until the split, as $83D2 has it:
+    ; the status bar's (but in the frames before the race starts), for the
+    ; call into bank 8 to decide.
+    .assert NT_A = 0, error
+    ldx #NT_B
+    lda RACE_STARTING
+    cmp #$01
+    bne :+
+    ldx #NT_A
+:   stx net_nt
+    jsr net_scan                ; the race decides here, its PPU writes done
+    jsr net_decide_here
+@decided:
+    bit net_ticking
     bpl @not
     ldx #$03
 :   lda PADS_HELD,x
@@ -394,36 +448,73 @@ net_ee1d:
 :   rts
 
 ; The race's F17D and 91FF, before the split: a few more of the tiles
-; queued for the PPU each NMI ($04CF, $04D0, $04D1), in a tick only, so that
-; the queue is where it would be with no stalls.
+; queued for the PPU each NMI ($04CF, $04D0, $04D1), and the flags for a
+; row and a column of them cleared once sent. In a session, once for each
+; tick's work, in the NMI after it (net_display, set as the work begins),
+; and not while the track is drawn (net_race_wait): so the queue is where
+; it would be with no stalls. Not by the tick's decision, which in the race comes after
+; them, once the NMI's writes to the PPU are done. With no session
+; net_display stays set: every NMI.
 net_f17d:
-    bit net_ticking
+    bit net_display
     bpl :+
     jmp RACE_TILES
 :   rts
 
 net_91ff:
-    bit net_ticking
+    bit net_display
     bpl :+
     jmp RACE_ATTRIBUTES
 :   rts
 
-; And their flags for a row and a column of tiles, which F17D has sent:
-; cleared in a tick only, so that a stall leaves them for the tick after.
-; The race's split, after sprite 0's hit ($840C), with A = NT_A: and the
-; bank switches' screen the playfield's from here, if the IRQ at the
-; picture's foot had made it the status bar's.
+; And their flags for a row and a column of tiles, which F17D has sent.
+; The end of every NMI ($848A, and mode 2's own, $8E88), in place of its
+; call to $F495 (the sounds asked for): a tick counted for the delays.
+net_tail:
+    bit net_ticking
+    bpl :+
+    inc net_ticks
+:   jmp SOUND_ASKED
+
+; The race's split ($840C), with A = NT_A: and the bank switches from here
+; pick the playfield's screen, as net_read_pads may have made them pick the
+; status bar's.
 net_split:
     sta MMC5_NT
     sta net_nt
     rts
 
+; The main code's call of RACE_WAIT once a race is set up ($88A9), and its
+; call after it, once the race is over ($88AC): in a session, the race's
+; tiles are sent only between (net_display). Before, while the track is
+; drawn, the race's NMI comes as many times as the drawing takes frames,
+; and none of them is a tick. The first NMI after the call sends what the
+; drawing queued: the status bar's nametable among it, where sprite 0 has
+; to hit for the race's NMI to go on. No call is added: the stack has
+; little room.
+net_race_wait:
+    bit net_session
+    bpl :+
+    lda #$80
+    sta net_display
+:   jmp RACE_WAIT
+
+net_race_over:
+    bit net_session
+    bpl :+
+    lda #$00
+    sta net_display
+:   jmp RACE_RESULTS
+
 net_tiles_sent:
-    bit net_ticking
+    bit net_display
     bpl :+
     lda #$00
     sta TILES_ROW
     sta TILES_COLUMN
+    bit net_session
+    bpl :+
+    sta net_display             ; sent, until the race's work queues more
 :   rts
 
 ; The race's work for a frame (RACE_FRAME), from the NMI after the split.
@@ -448,6 +539,8 @@ net_race:
     jmp NMI_TAIL
 
 @tick:
+    lda #$80
+    sta net_display             ; the work queues tiles for the next NMI to send
     cli                         ; the exchange is done: the split's IRQ may come
 @go:
     jmp RACE_FRAME
@@ -470,6 +563,8 @@ net_title:
     sta RACE_OVER
     lda #$00
     sta net_irq_on
+    lda #$00
+    sta net_display             ; until the race's main code waits (net_race_wait)
     lda #$80
     sta net_session
     cli                         ; for the split's IRQ, in the race
@@ -504,10 +599,16 @@ HAVE_FREE_0_7D27 = 1
 
 TITLE           = $89AD         ; the title, until Start
 LOAD_MODE       = 1             ; the NMI's mode in a load
+MENU_MODE       = 2             ; the NMI's mode with 8x16 sprites, which has its own end
+MENU_MODE_TAIL  = $8E88
+SOUND_ASKED     = $F495
+RACE_RESULTS    = $BA6C         ; the main code's first call once the race is over
 INITIALS_MODE   = 3             ; the NMI's mode on the initials screen
 BUTTON_START    = $10
 NMI_TAIL        = $848A         ; the end of every mode's NMI: the music, the NMI on again
 RACE_PLACES     = $EE1D         ; in the race's NMI, before the split
+RACE_STARTING   = $0443         ; 1: the race's NMI leaves out the split
+NMI_MODES_LO    = $8024         ; NMI_MODE's table of handlers
 RACE_TILES      = $F17D
 RACE_ATTRIBUTES = $91FF
 TILES_ROW       = $04DF         ; set by the race's work, for F17D

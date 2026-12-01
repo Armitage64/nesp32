@@ -47,12 +47,15 @@ net_reset:
     lda #$01
     sta MMC5_RAM_P2
     sta MMC5_PRG_MODE           ; 16 KB banks: $C000 is still this, the last
-    stx net_ticking             ; net/ticks.inc's
+    lda #$80
+    sta net_ticking             ; net/ticks.inc's: with no session, every NMI a tick
     stx net_ticks
     stx net_session
     stx net_irq_on
     .assert NT_A = 0, error
     stx net_nt
+    lda #$80
+    sta net_display             ; with no session, in every NMI
     stx net_mode                ; no session, nor menu, past a reset: one
     stx net_menu                ; ordered is in net_boot (net_title)
     ldx #$00                    ; the split's IRQ handler, the delays and the

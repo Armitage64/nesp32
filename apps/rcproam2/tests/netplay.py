@@ -38,14 +38,14 @@ NET_MODE, NET_TICK, NET_DELAY = "net_mode", "net_tick", "net_delay"
 NET_STALLED = "net_stalled"
 NET_CODE_BANK = 8               # net/session.inc's bank
 # Memory that is not the game's: the link library's zero page ($89, $9A,
-# $9B, $AC, $FE, $FF; the rest of the netplay's memory is the PRG RAM,
+# $9B, $AC, $FE, $FF; and net_nt, $AD; the rest of the netplay's memory is the PRG RAM,
 # which is not compared). What keeps the frames' time, which is each
 # console's own in a session, as the sound engine runs in every NMI, a
 # stall's too: its zero page ($81, $83-$88) and page 3. The scratch the
 # game's routines leave, written before it is read again ($83-$8F,
 # $98-$A9, $D6-$FA, as net_digest leaves out). And page 1, the stack:
 # below it, dead bytes that depend on where an NMI landed.
-NOT_GAME = ((0x81, 0x82), (0x83, 0x90), (0x98, 0xAA), (0xAC, 0xAD), (0xD6, 0xFB),
+NOT_GAME = ((0x81, 0x82), (0x83, 0x90), (0x98, 0xAA), (0xAC, 0xAE), (0xD6, 0xFB),
             (0xFE, 0x100), (0x100, 0x200), (0x300, 0x400))
 
 
@@ -321,7 +321,8 @@ class Table:
             self.lan.add(stick, addresses[side])
             self.sticks.append(stick)
             self.ports.append(port)
-            console.on_vblank = lambda console, side=side: self._before_nmi(side, console)
+            console.hooks[console.labels["net_decide"]] = (
+                NET_CODE_BANK, lambda console, side=side: self._ticked(side, console))
         self.offsets = [0.0, 0.0]
 
     def restart(self, side):
@@ -387,13 +388,13 @@ class Table:
         for console in self.consoles:
             console.count_calls("net_decide", NET_CODE_BANK)
 
-    def _before_nmi(self, side, console):
-        """The game as it is before each tick: before the first NMI that
-        tries for the tick (the game waiting for it; the NMI before was a
-        tick, a stall or a lag, none of which changed the game but by the
-        tick)."""
-        if not console.byte(NET_MODE) or not console.waiting():
-            return
+    def _ticked(self, side, console):
+        """The game as it is as each tick is first tried for (net_decide):
+        at the NMI's start on the screens but the race, and in the race once
+        its NMI has sent the tiles the last tick's work queued. A stall
+        changes nothing of the game but the music, so the first try is as
+        good as the one that takes the tick; and a tick whose digests differ
+        is tried for (and its RAM dumped, net_differ) but never taken."""
         tick = self.ticks(side)
         if tick in self.traces[side]:
             return

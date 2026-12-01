@@ -144,6 +144,8 @@ class Frame:
         self.busy = 0           # cycles not spent waiting for the next NMI
         self.lag = False        # its vblank came with the NMI off, or in the NMI
         self.top_pages = set()  # the nametable pages lines 0 to 7 began with
+        self.scrolled = None    # the picture on as it began: the PPU took its scroll
+        self.dma_end = None     # the cycle of the frame its OAM DMA ended at, if one
         self.pads = (0, 0)
 
 
@@ -257,6 +259,7 @@ class Console:
         self.calls = {}             # address: times the program has come to it (count_calls)
         self.call_banks = {}        # address: the bank it must be in to count, if one
         self.marks = {}             # address: [(frame, cycle in it)] (mark)
+        self.hooks = {}             # address: (bank, function called with the console)
         self._idle = {}             # (bank, address): whether it is a wait for the NMI
         # AxROM powers on in bank 0 on most boards; the stub is in every
         # bank, so any would do. The MMC5 in PRG mode 3, with the last 8 KB
@@ -361,6 +364,7 @@ class Console:
             for offset in range(256):
                 self.oam[offset] = self.bus[page | offset]
             self.mpu.processorCycles += DMA_CYCLES
+            self.frame.dma_end = self.now - self.frame.start
         elif address == JOY1:
             if self.on_joy1 is not None:
                 self.on_joy1(self.now + 3, value & 1)
@@ -557,6 +561,8 @@ class Console:
                 self.calls[pc] += 1
             if pc in self.marks:
                 self.marks[pc].append((len(self.frames), mpu.processorCycles - self.frame.start))
+            if pc in self.hooks and self.bank == self.hooks[pc][0]:
+                self.hooks[pc][1](self)
             if PRG_RAM_START <= pc < PRG_START and self.irq_depth and bus[pc] == RTI:
                 self.irq_depth -= 1         # net_irq runs from the PRG RAM
             elif pc >= PRG_START:
@@ -651,6 +657,11 @@ class Console:
             self.line = 240
             return
         on = self.mask & PPUMASK_SHOW
+        if line == 0:
+            # A picture turned on later in the frame has no scroll of its
+            # own: the PPU takes it as the picture begins (MMC5 games only
+            # are watched, here).
+            self.frame.scrolled = bool(on)
         if line < 8 and on:
             self.frame.top_pages.add(self.pages[0])
         if on and line == self.mmc5.get(0x5203, 0) and line:

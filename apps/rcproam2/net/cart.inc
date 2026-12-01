@@ -59,7 +59,7 @@ NET_BANK        = 15            ; the netplay's bank with the reset
 ; original's single write, and the stack two bytes more for a moment,
 ; where the original's code goes deeper after it.
 .macro NET_STUB bank, reset, nmi, far_call, far_jump, table
-.local switch, banks
+.local switch, banks, nmi_tail
 ; $FF80, the reset vector: the netplay's last 16 KB at $C000, where this
 ; goes on at $FF85 (net_reset), whatever the bank was.
 reset:
@@ -75,8 +75,13 @@ reset:
 .endif
     .byte $FF
 
+; Bank 0 and the playfield's screen in line, not by a call to switch: the
+; race's NMI has to write its tiles and turn the picture on within the
+; vblank, with little to spare (net/ticks.inc, net_nmi). The carry is the
+; NMI's own until RTI.
 nmi:
     .assert * = $FF89, error
+    .assert NT_A = 0, error
     pha
     txa
     pha
@@ -84,19 +89,16 @@ nmi:
     pha
     lda #bank
     pha
-    ldx #$00
-    jsr switch
+    lda #$82
+    sta MMC5_PRGC
+    lda #$80
+    sta MMC5_PRG8
+    asl a                       ; NT_A
+    sta MMC5_NT
+    sta net_nt
     jsr NMI_MODE
-    pla
-    tax
-    jsr switch
-    pla
-    tay
-    pla
-    tax
-    pla
-    bit PPUSTATUS
-    rti
+    jmp nmi_tail
+    .res $FFA7 - $FF80 - (* - reset), $FF
 
 ; X the bank, Y the index into its table of addresses at $8000. As the
 ; original: A and X are 0 after, the flags of the last load of 0, and the
@@ -132,12 +134,25 @@ switch:
     rts
 
 ; $5117's value for each bank: its second 16 KB, as ROM; $5115's is its
-; first, without bit 1.
+; first, without bit 1. The game's eight and the netplay's code's; bank 15
+; is never switched to, nor has the NMI on.
 banks:
 table:
-.repeat 16, number
+.repeat NET_CODE_BANK + 1, number
     .byte $82 + number * 4
 .endrepeat
+
+nmi_tail:
+    pla
+    tax
+    jsr switch
+    pla
+    tay
+    pla
+    tax
+    pla
+    bit PPUSTATUS
+    rti
 
 ; inc FRAME_COUNT in each NMI that counts it, in bank 0 and bank 4: in a
 ; tick only (net/ticks.inc). Here, for the same address in every bank.
@@ -154,7 +169,7 @@ table:
     .res $FFFA - $FF80 - (* - reset), $FF
 .endmacro
 
-NET_COUNT_FRAME = $FFE3
-NET_IRQ         = $FFEC
+NET_COUNT_FRAME = $FFE9
+NET_IRQ         = $FFF2
 
 .include "ticks.inc"
