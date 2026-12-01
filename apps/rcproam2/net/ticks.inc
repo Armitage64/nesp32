@@ -240,10 +240,13 @@ net_count_down:
 ; look at (net_decide_start): those NMIs' writes to the PPU come after it,
 ; and have little time to spare.
 ;
-; net_fast as well: the buttons here, and the tick not the one that carries
-; the digests, which net_nmi checks as the tick begins. Then the screens'
-; NMIs (but the race's) take the tick at once, without looking first where
-; the main code is (net_nmi_fast).
+; net_fast as well: the buttons here, and on the tick that carries the
+; digests, the two alike. Then the screens' NMIs (but the race's) take the
+; tick at once, without looking first where the main code is
+; (net_nmi_fast). Digests that differ go the slow way, net_nmi_look, which
+; dumps the RAM as the tick begins. (The digests' tick went the slow way
+; whatever they were, once in 256 ticks: the continue screen's text, late
+; for it, flashed as wrong tiles.)
 net_ready_now:
     lda #$00
     sta net_ready
@@ -260,7 +263,13 @@ net_ready_now:
     sta net_ready
     lda net_tick
     cmp #CHECK_TICK
-    beq :+
+    bne @fast
+    and #RING-1
+    tax
+    lda net_local,x
+    cmp net_remote,x
+    bne :+
+@fast:
     lda #$80
     sta net_fast
 :   rts
