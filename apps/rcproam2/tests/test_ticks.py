@@ -44,6 +44,32 @@ def test_two_speeds_one_game(net_console):
     assert all(console.byte("net_mode") == 1 for console in table.consoles)
 
 
+def test_the_screens_draw_in_the_vblank_in_a_session(net_console):
+    """Through a race, its results and the upgrades' screen and into the
+    next race, in a session: no write to the PPU's memory while it draws
+    (the results' medals came out as wrong tiles), and on the race, the
+    results and the upgrades no picture turned on after the PPU took its
+    scroll (the upgrades' screen jumped up and down as its cursor moved).
+    What the session does before each screen's NMI writes to the PPU has
+    to be little (net/ticks.inc, net_nmi)."""
+    table = Table(net_console)
+    table.start()
+    to_race(table)
+    console = table.consoles[0]
+    frames = []
+    for pads in probe_driving(start=1500, frames=7500):
+        table.run(1, pads)
+        frames.append((console.frames[-1], console.byte(NMI_MODE_NUMBER)))
+        if console.byte("RACE") == 1 and console.byte(NMI_MODE_NUMBER) == 0:
+            break
+    modes = {mode for _, mode in frames}
+    assert {0, 2, 4} <= modes
+    assert [mode for frame, mode in frames if frame.late_writes] == []
+    assert [mode for frame, mode in frames
+            if mode in (0, 2, 4) and frame.scrolled is False and frame.turned_on is not None] == []
+    assert all(console.byte("net_mode") == 1 for console in table.consoles)
+
+
 def test_no_session_every_nmi_a_tick(net_console):
     """With no session every NMI is a tick, as on AxROM, the opening
     screens' too: Start at the title's frame reaches it."""

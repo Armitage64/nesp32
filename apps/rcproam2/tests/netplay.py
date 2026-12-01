@@ -321,8 +321,11 @@ class Table:
             self.lan.add(stick, addresses[side])
             self.sticks.append(stick)
             self.ports.append(port)
-            console.hooks[console.labels["net_decide"]] = (
-                NET_CODE_BANK, lambda console, side=side: self._ticked(side, console))
+            # The race's ticks are tried for in net_decide, in the PRG RAM;
+            # the other screens' at net_try_tick, in net_nmi.
+            for name in ("net_decide", "net_try_tick"):
+                console.hooks[console.labels[name]] = (
+                    None, lambda console, side=side: self._ticked(side, console))
         self.offsets = [0.0, 0.0]
 
     def restart(self, side):
@@ -386,10 +389,11 @@ class Table:
         stalls() count from."""
         self.started = [len(console.frames) for console in self.consoles]
         for console in self.consoles:
-            console.count_calls("net_decide", NET_CODE_BANK)
+            console.count_calls("net_decide")
 
     def _ticked(self, side, console):
-        """The game as it is as each tick is first tried for (net_decide):
+        """The game as it is as each tick is first tried for (net_decide,
+        net_try_tick):
         at the NMI's start on the screens but the race, and in the race once
         its NMI has sent the tiles the last tick's work queued. A stall
         changes nothing of the game but the music, so the first try is as

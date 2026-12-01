@@ -146,6 +146,8 @@ class Frame:
         self.top_pages = set()  # the nametable pages lines 0 to 7 began with
         self.scrolled = None    # the picture on as it began: the PPU took its scroll
         self.dma_end = None     # the cycle of the frame its OAM DMA ended at, if one
+        self.late_writes = 0    # writes to the PPU's memory while it drew (garbled)
+        self.turned_on = None   # the cycle of the frame the picture was last turned on at
         self.pads = (0, 0)
 
 
@@ -259,7 +261,7 @@ class Console:
         self.calls = {}             # address: times the program has come to it (count_calls)
         self.call_banks = {}        # address: the bank it must be in to count, if one
         self.marks = {}             # address: [(frame, cycle in it)] (mark)
-        self.hooks = {}             # address: (bank, function called with the console)
+        self.hooks = {}             # address: (bank or None for any, function called with the console)
         self._idle = {}             # (bank, address): whether it is a wait for the NMI
         # AxROM powers on in bank 0 on most boards; the stub is in every
         # bank, so any would do. The MMC5 in PRG mode 3, with the last 8 KB
@@ -346,6 +348,8 @@ class Console:
                 self.ctrl = value
                 self.t = (self.t & ~0x0C00) | (value & 3) << 10
             elif address == PPUMASK:
+                if value & PPUMASK_SHOW and not self.mask & PPUMASK_SHOW:
+                    self.frame.turned_on = self.now - self.frame.start
                 self.mask = value
             elif address == PPUSCROLL:
                 self.w ^= 1
@@ -357,6 +361,8 @@ class Console:
                     self.v = self.t
                 self.w ^= 1
             elif address == PPUDATA:
+                if self.drawing():
+                    self.frame.late_writes += 1
                 self.vram[self._mirror(self.v)] = value
                 self._step_v()
         elif address == OAMDMA:
@@ -413,6 +419,12 @@ class Console:
     def nametable(self):
         """The page of the console's two that the first nametable is."""
         return self.pages[0]
+
+    def drawing(self):
+        """Whether the PPU is drawing the picture now: on, and past the
+        vblank and the line before the picture."""
+        return bool(self.mask & PPUMASK_SHOW) and \
+            self.now >= self.frame.start + VBLANK_CYCLES + LINE_CYCLES
 
     def write_mapper(self, address, value):
         if self.mapper == MAPPER_MMC5:
@@ -561,7 +573,7 @@ class Console:
                 self.calls[pc] += 1
             if pc in self.marks:
                 self.marks[pc].append((len(self.frames), mpu.processorCycles - self.frame.start))
-            if pc in self.hooks and self.bank == self.hooks[pc][0]:
+            if pc in self.hooks and self.hooks[pc][0] in (None, self.bank):
                 self.hooks[pc][1](self)
             if PRG_RAM_START <= pc < PRG_START and self.irq_depth and bus[pc] == RTI:
                 self.irq_depth -= 1         # net_irq runs from the PRG RAM

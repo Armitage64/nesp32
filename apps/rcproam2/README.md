@@ -206,6 +206,27 @@ it, sprite 0 never came, and the race's NMI waited for its hit for ever.
 The simulated console does not model that, nor whether sprite 0 has
 anything to hit: try such changes in Mesen too.
 
+The other screens are as tight. The upgrades' screen turns its picture
+on at most 2,184 cycles in, and the race's results write their medals'
+tiles near the vblank's end too: with the session's decision before
+them (the scan of NET_WAITS and a call into bank 8, some 260 cycles)
+their tiles went in while the PPU drew, as wrong tiles, and the upgrades'
+screen jumped as its cursor moved. So on those screens the NMI's start
+only looks at where the main code was, by a map of the pages that have a
+wait (`NET_PAGE_MAP`), and at whether the next tick's buttons are here,
+which the NMI before worked out after its exchange (`net_ready`); the
+tick is taken at the controllers' read, after the writes to the PPU
+(`net_take_tick`). Some 130 cycles: the upgrades' picture at most 2,341
+cycles in. `tests/test_ticks.py` holds a session through a race, its
+results and the upgrades to no write to the PPU while it draws and no
+late picture.
+
+A tick taken in one place and this console's buttons read in another can
+part: an NMI that took a tick and read none (the one that asks for the
+line's rate) left the reading behind for good, and a session gave up
+after 240 stalls at the next race's start. The read now catches up, with
+the buttons as they were last read, one tick an NMI.
+
 The split's IRQ for a line comes, in Mesen, as the line before it
 begins; the race's own split is in the gap between the two, so the
 handler waits some 55 cycles before it writes. Without the wait the
@@ -248,5 +269,12 @@ next race, the same game at every tick.
   session is not passed by: what it should do there.
 - Screens the trace never reached (a game over, the high scores) for waits
   missing from `NET_WAITS`, which would leave them with no ticks.
-- The frame time (PLAN.md, step 5), and the patch for players (step 6).
+- **The frame time** (PLAN.md, step 5). On hardware a session's race felt
+  slow: with the exchange the race's NMI runs past the next vblank in some
+  18% of frames in the simulation (race 1), and each is a frame with no
+  tick, at some 82% of the speed.
+- **The delay.** A tick is decided as the NMI begins, before its
+  exchange, so it is a frame longer than Rescue Rangers'; and the delay
+  felt worse in places on hardware, likely where the frames run long.
+- The patch for players (step 6).
 - The race's exchange before its split, to take back the frame of delay.

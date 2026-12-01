@@ -22,10 +22,11 @@ APU_STATUS_DMC  = $10           ; in $4015: a sample has bytes still to fetch
 ; The netplay's code is in bank 8, called through FAR_CALL by the index
 ; of its entry in the table at the bank's start (net/session.inc).
 NET_CODE_BANK   = 8
-NET_DECIDE      = 0             ; at each NMI's start in a session: a tick or a stall
+NET_DIFFER      = 0             ; the games differ: the RAM to the nesp32, and the session given up
 NET_EXCHANGE    = 2             ; after the NMI's writes to the PPU: the exchange
 NET_MENU        = 4             ; an NMI of the menu's
 NET_BEGIN       = 6             ; from the reset: the session begins (net_title)
+NET_DROP        = 8             ; the session given up
 
 ; A button press is used net_delay ticks after the frame it was read in.
 ; It is the time the press has to cross to the other console. Each console

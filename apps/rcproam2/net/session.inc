@@ -30,9 +30,10 @@
 ; What bank 0 calls, by FAR_CALL with X = 8 and Y the index here: the
 ; stub's FAR_CALL reads each address from the bank's first bytes.
 net_entries:
-    .addr net_decide, net_exchange_nmi, menu_frame, net_session_begin
+    .addr net_differ, net_exchange_nmi, menu_frame, net_session_begin, net_drop
 .assert net_entries = $8000, error, "FAR_CALL reads the bank's table at $8000"
-.assert NET_DECIDE = 0 && NET_EXCHANGE = 2 && NET_MENU = 4 && NET_BEGIN = 6, error
+.assert NET_DIFFER = 0 && NET_EXCHANGE = 2 && NET_MENU = 4 && NET_BEGIN = 6, error
+.assert NET_DROP = 8, error
 
 .define NESP_APP "RCP2"
 NESP_APP_VERSION = 1
@@ -222,75 +223,6 @@ net_differ:
 
 ; --- an NMI --------------------------------------------------------------------
 
-; As an NMI of a session begins, with the main code waiting for it
-; (net_nmi): a tick, if both players' buttons for the next tick are here,
-; or a stall. In a tick they go to net_pads for the game's read
-; (net_read_pads), and net_ticking is $80; in a stall it is 00.
-net_decide:
-    lda net_read
-    sec
-    sbc net_tick
-    beq net_decide_stall                  ; this console's own for the tick are not read
-    bmi net_decide_stall
-    lda net_have
-    cmp net_tick
-    beq net_decide_late                   ; the other's are not here
-    sec
-    sbc net_tick                ; how many ticks of them are
-    cmp net_margin
-    bcs :+
-    sta net_margin
-:
-    lda net_tick
-    and #RING-1
-    tax
-    lda net_tick
-    cmp #CHECK_TICK
-    bne net_tick_taken
-    ; A tick that carried the digests. If they are alike the game goes on
-    ; with the buttons of the tick before, for both players.
-    lda net_local,x
-    cmp net_remote,x
-    beq :+
-    jmp net_differ
-:
-    dex
-    txa
-    and #RING-1
-    tax
-
-; The tick is taken.
-net_tick_taken:
-    ldy net_role
-    lda net_local,x
-    sta net_pads,y
-    tya
-    eor #$01
-    tay
-    lda net_remote,x
-    sta net_pads,y
-    inc net_tick
-    lda #$00
-    sta net_silent
-    sta net_stalled
-    lda #$80
-    sta net_ticking
-    rts
-
-net_decide_late:
-    inc net_late
-net_decide_stall:
-    inc net_stalls
-    lda #NET_STALL
-    sta net_stalled
-    lda #$00
-    sta net_ticking
-    inc net_silent
-    lda net_silent
-    cmp #SILENT_FRAMES
-    bcc :+
-    jmp net_drop
-:   rts
 
 ; Once in each NMI of a session, after its writes to the PPU
 ; (net_exchange_once): this console's controller read for the tick
@@ -299,36 +231,43 @@ net_decide_stall:
 ; CHECK_AT.
 net_exchange_nmi:
     bit net_ticking
-    bpl @rate
+    bpl @ticks
     lda net_tick
     cmp #CHECK_AT + 1           ; the tick just taken was CHECK_AT
-    bne @rate
+    bne @ticks
     jsr net_digest
     sta net_check
 
-@rate:
-    lda net_rate_ask
-    beq @ticks
-    dec net_rate_ask
-    bne @ticks
-    jmp net_rate                ; in place of this NMI's exchange
-
+; This console's buttons for the tick net_delay ahead of the next, read
+; now; and if the reading has fallen behind (an NMI that took a tick and
+; made no read), the ticks between with the buttons as they were last
+; read, one an NMI, until it has caught up. (Rescue Rangers' reads and
+; takes a tick in one place; here a tick is taken where the NMI's writes to
+; the PPU let it, and the read is made here.)
 @ticks:
-    lda net_tick
-    clc
-    adc net_delay
-    cmp net_read
-    bne @exchange               ; read already
+    lda net_read
     sec
     sbc net_acked
     cmp #RING-1
-    bcs @exchange               ; no room until the nesp32 has taken some
+    bcs @rate                   ; no room until the nesp32 has taken some
+    lda net_tick
+    clc
+    adc net_delay
+    sec
+    sbc net_read
+    bmi @rate                   ; read already
+    beq @now
+    lda net_pad                 ; behind
+    jsr net_store
+    jmp @rate
+
+@now:
     lda net_want
     cmp net_delay
     beq @read
     bcs @longer
     dec net_delay               ; a tick shorter: this read goes by
-    bne @exchange
+    bne @rate
 
 @longer:
     inc net_delay               ; a tick longer: the tick between has the buttons
@@ -338,6 +277,15 @@ net_exchange_nmi:
 @read:
     jsr net_read_pad
     jsr net_store
+
+; The line at the session's own rate is asked for in place of an exchange,
+; once the read is made.
+@rate:
+    lda net_rate_ask
+    beq @exchange
+    dec net_rate_ask
+    bne @exchange
+    jmp net_rate
 
 @exchange:
     jmp net_exchange

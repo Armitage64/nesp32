@@ -52,18 +52,36 @@ net_reset:
     stx net_ticks
     stx net_session
     stx net_irq_on
+    stx net_ready
+    stx net_take
     .assert NT_A = 0, error
     stx net_nt
     lda #$80
     sta net_display             ; with no session, in every NMI
     stx net_mode                ; no session, nor menu, past a reset: one
     stx net_menu                ; ordered is in net_boot (net_title)
-    ldx #$00                    ; the split's IRQ handler, the delays and the
-:   lda __NETIRQ_LOAD__,x       ; table of waits into the PRG RAM
-    sta __NETIRQ_RUN__,x
+    ldx #$00                    ; the split's IRQ handler, the delays, the table
+:   lda __NETIRQ_LOAD__,x       ; of waits and net_decide into the PRG RAM: two
+    sta __NETIRQ_RUN__,x        ; pages, whatever there is of them
+    lda __NETIRQ_LOAD__ + $100,x
+    sta __NETIRQ_RUN__ + $100,x
     inx
-    cpx #<__NETIRQ_SIZE__
     bne :-
+    txa                         ; NET_PAGE_MAP (net/ticks.inc, net_scan) from net_waits
+:   sta NET_PAGE_MAP,x
+    inx
+    bne :-
+    ldx #NET_WAITS_SIZE - 5     ; backwards: the first wait of a page is the one kept
+:   ldy net_waits + 2,x         ; the wait's page
+    txa
+    clc
+    adc #$01
+    sta NET_PAGE_MAP,y
+    txa
+    sec
+    sbc #$05
+    tax
+    bcs :-
     lda #$80
     sta MMC5_PRG8               ; bank 0's first half
     lda #$82
@@ -74,7 +92,7 @@ net_reset:
 NET_RESET_SWITCH = $FF82
 
 .import __NETIRQ_LOAD__, __NETIRQ_RUN__, __NETIRQ_SIZE__
-.assert __NETIRQ_SIZE__ < $100, lderror, "the PRG RAM's code: the copy counts on fewer than 256 bytes"
+.assert __NETIRQ_SIZE__ <= $200, lderror, "the PRG RAM's code: the copy is of two pages"
 
 .segment "NETSTUB"
     NET_STUB NET_BANK, NET_STUB_RESET, NET_STUB_NMI, NET_STUB_FAR_CALL, NET_STUB_FAR_JUMP, NET_STUB_BANKS
