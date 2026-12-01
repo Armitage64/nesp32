@@ -322,8 +322,10 @@ class Table:
             self.sticks.append(stick)
             self.ports.append(port)
             # The race's ticks are tried for in net_decide, in the PRG RAM;
-            # the other screens' at net_try_tick, in net_nmi.
-            for name in ("net_decide", "net_try_tick"):
+            # the other screens' are taken at net_read_take, at the
+            # controllers' read (a tick net_nmi took at once is made sure of
+            # only after the screen's writes to the PPU: net_resolve).
+            for name in ("net_decide", "net_read_take"):
                 console.hooks[console.labels[name]] = (
                     None, lambda console, side=side: self._ticked(side, console))
         self.offsets = [0.0, 0.0]
@@ -393,8 +395,9 @@ class Table:
 
     def _ticked(self, side, console):
         """The game as it is as each tick is first tried for (net_decide,
-        net_try_tick):
-        at the NMI's start on the screens but the race, and in the race once
+        net_read_take):
+        at the controllers' read on the screens but the race, once the tick
+        is sure (a lag before it changed nothing), and in the race once
         its NMI has sent the tiles the last tick's work queued. A stall
         changes nothing of the game but the music, so the first try is as
         good as the one that takes the tick; and a tick whose digests differ

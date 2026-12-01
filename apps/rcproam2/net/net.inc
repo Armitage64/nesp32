@@ -53,6 +53,7 @@ net_reset:
     stx net_session
     stx net_irq_on
     stx net_ready
+    stx net_fast                ; only ever set in a session (net_nmi looks first)
     stx net_take
     .assert NT_A = 0, error
     stx net_nt
@@ -61,10 +62,12 @@ net_reset:
     stx net_mode                ; no session, nor menu, past a reset: one
     stx net_menu                ; ordered is in net_boot (net_title)
     ldx #$00                    ; the split's IRQ handler, the delays, the table
-:   lda __NETIRQ_LOAD__,x       ; of waits and net_decide into the PRG RAM: two
-    sta __NETIRQ_RUN__,x        ; pages, whatever there is of them
+:   lda __NETIRQ_LOAD__,x       ; of waits, net_decide and FAR_CALL into the PRG
+    sta __NETIRQ_RUN__,x        ; RAM: three pages, whatever there is of them
     lda __NETIRQ_LOAD__ + $100,x
     sta __NETIRQ_RUN__ + $100,x
+    lda __NETIRQ_LOAD__ + $200,x
+    sta __NETIRQ_RUN__ + $200,x
     inx
     bne :-
     txa                         ; NET_PAGE_MAP (net/ticks.inc, net_scan) from net_waits
@@ -92,7 +95,8 @@ net_reset:
 NET_RESET_SWITCH = $FF82
 
 .import __NETIRQ_LOAD__, __NETIRQ_RUN__, __NETIRQ_SIZE__
-.assert __NETIRQ_SIZE__ <= $200, lderror, "the PRG RAM's code: the copy is of two pages"
+.assert __NETIRQ_SIZE__ <= $300, lderror, "the PRG RAM's code: the copy is of three pages"
+.assert __NETIRQ_RUN__ + $300 <= NET_PAGE_MAP, lderror, "the PRG RAM's code runs into NET_PAGE_MAP"
 
 .segment "NETSTUB"
     NET_STUB NET_BANK, NET_STUB_RESET, NET_STUB_NMI, NET_STUB_FAR_CALL, NET_STUB_FAR_JUMP, NET_STUB_BANKS

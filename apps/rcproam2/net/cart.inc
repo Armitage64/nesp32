@@ -100,21 +100,12 @@ nmi:
     jmp nmi_tail
     .res $FFA7 - $FF80 - (* - reset), $FF
 
-; X the bank, Y the index into its table of addresses at $8000. As the
-; original: A and X are 0 after, the flags of the last load of 0, and the
-; carry the routine's.
+; X the bank, Y the index into its table of addresses at $8000: in the PRG
+; RAM (net_far_call, net/ticks.inc), where the banks switch from under
+; nothing, so the switch is in line both ways.
 far_call:
     .assert * = $FFA7, error
-    jsr switch
-    lda $8000,y
-    sta FAR_TARGET
-    lda $8001,y
-    sta FAR_TARGET + 1
-    jsr far_jump
-    ldx #$00
-    jsr switch
-    tax
-    rts
+    jmp net_far_call
 
 far_jump:
     jmp (FAR_TARGET)
@@ -138,6 +129,7 @@ switch:
 ; is never switched to, nor has the NMI on.
 banks:
 table:
+    .assert * = NET_BANKS, error
 .repeat NET_CODE_BANK + 1, number
     .byte $82 + number * 4
 .endrepeat
@@ -169,7 +161,8 @@ nmi_tail:
     .res $FFFA - $FF80 - (* - reset), $FF
 .endmacro
 
-NET_COUNT_FRAME = $FFE9
-NET_IRQ         = $FFF2
+NET_BANKS       = $FFBE         ; the stub's table of $5117's values, read by net_far_call
+NET_COUNT_FRAME = $FFD5
+NET_IRQ         = $FFDE
 
 .include "ticks.inc"

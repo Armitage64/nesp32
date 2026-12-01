@@ -56,9 +56,12 @@ net_nt          = $AD           ; the screen a bank switch picks (net/cart.inc):
                                 ; NMI's stub, which has a byte for it
 net_display     = $600B         ; bit 7: the race's tiles are to be sent in this NMI
 net_waiting     = $600C         ; bit 7: the main code waits for this NMI (net_scan)
-NET_PAGE_MAP    = $7200         ; 256: for each page, its first wait's place in net_waits, plus 1
+NET_PAGE_MAP    = $7300         ; 256: for each page, its first wait's place in net_waits, plus 1
+                                ; (after the code the reset copies to $7000: IRQRAM)
 net_ready       = $600E         ; bit 7: the next tick's buttons are here (net_ready_now)
 net_take        = $600F         ; bit 7: this NMI's tick is to be taken at the controllers' read
+net_fast        = $6010         ; bit 7: the next NMI may take its tick at once (net_ready_now)
+net_fc          = $6011         ; FRAME_COUNT as net_nmi began, for a lag to put back
 NET_IRQ_RAM     = $7000         ; where net_irq runs: the reset copies it there
 
 ; --- the status bar's split, by the MMC5's scanline IRQ -------------------------
@@ -236,9 +239,15 @@ net_count_down:
 ; may have come, for the next NMI's start on the screens but the race to
 ; look at (net_decide_start): those NMIs' writes to the PPU come after it,
 ; and have little time to spare.
+;
+; net_fast as well: the buttons here, and the tick not the one that carries
+; the digests, which net_nmi checks as the tick begins. Then the screens'
+; NMIs (but the race's) take the tick at once, without looking first where
+; the main code is (net_nmi_fast).
 net_ready_now:
     lda #$00
     sta net_ready
+    sta net_fast
     lda net_read
     sec
     sbc net_tick
@@ -249,7 +258,120 @@ net_ready_now:
     beq :+                      ; the other's are not here
     lda #$80
     sta net_ready
+    lda net_tick
+    cmp #CHECK_TICK
+    beq :+
+    lda #$80
+    sta net_fast
 :   rts
+
+; FAR_CALL, from the stub at $FFA7 (net/cart.inc): bank X, its routine Y
+; in its table at $8000, and back to bank 0, as the original's. Here the
+; code is the same whatever the banks, so each switch is in line, $5117
+; then $5115 (an NMI between the two puts the bank at $C000 in both:
+; net/cart.inc), and the screen net_nt, as AxROM's write picks the first.
+; A and X are net_nt after (0 but in the race's status bar), the carry the
+; routine's.
+net_far_call:
+    lda NET_BANKS,x
+    sta MMC5_PRGC
+    and #<~$02
+    sta MMC5_PRG8
+    lda net_nt
+    sta MMC5_NT
+    lda $8000,y
+    sta FAR_TARGET
+    lda $8001,y
+    sta FAR_TARGET + 1
+    jsr net_far_jump
+    lda #$82                    ; bank 0's, NET_BANKS' first
+    sta MMC5_PRGC
+    lda #$80
+    sta MMC5_PRG8
+    lda net_nt
+    sta MMC5_NT
+    tax
+    rts
+
+net_far_jump:
+    jmp (FAR_TARGET)
+
+; Whether the NMI net_nmi took for a tick at once (net_ticking $C0) is one:
+; from net_tail or the controllers' read, whichever comes first, both after
+; the screen's writes to the PPU. The main code waits for it (net_scan, from
+; the stack as net_nmi found it): a tick, net_ticking $80. Or it is at work:
+; a lag, which takes nothing and counts nothing, and FRAME_COUNT goes back
+; to what it was (the screen's NMI counted it first thing). Each screen's
+; handler that ran meanwhile ran as in a lag of the original, which counted
+; it too: a lag changes nothing of the game, so the handler does nothing
+; there that the tick after would not do again.
+;
+; net_ticking $40: a lag net_nmi_look knew of already, whose FRAME_COUNT
+; goes back the same way. (The screens count it as the original does, at
+; their NMI's start: net_nmi does not know yet whether there is a tick.)
+net_resolve:
+    bit net_ticking
+    bvc @sure
+    bpl @lag
+    tsx                         ; from net_tail or READ_PADS, each called from the
+    jsr net_scan_x              ; handler itself: the stack as net_scan's has it
+    lda #$80
+    bit net_waiting
+    bmi @tick
+@lag:
+    lda net_fc
+    sta FRAME_COUNT
+    lda #$00
+    sta net_take
+@tick:
+    sta net_ticking
+@sure:
+    rts
+
+; In a session, whether the main code waits for this NMI (net_waiting $80)
+; or is at work, a lag (00): from net_nmi, and in the race from
+; net_read_pads. From both the stack has this call's return, another
+; (net_nmi's or READ_PADS's), NMI_MODE's, then the stub's pushes (the bank,
+; Y, X, A) and the interrupt's (P, then the address the main code goes on
+; at). In the PRG RAM: bank 0's free space is full. net_scan_x: with X as tsx would have it there (net_resolve).
+net_scan:
+    tsx
+net_scan_x:
+    ldy $010D,x                 ; the page the main code was in
+    lda NET_PAGE_MAP,y          ; its first wait's place in net_waits, plus 1, or none
+    beq @lag
+    tay
+@entry:
+    lda $0107,x                 ; the bank
+    cmp net_waits - 1,y
+    bne @next
+    lda $010C,x                 ; first <= address <= last, in the page
+    cmp net_waits + 1 - 1,y
+    bcc @next
+    cmp net_waits + 3 - 1,y
+    bcc @waiting
+    beq @waiting
+@next:
+    tya
+    clc
+    adc #5
+    tay
+    cpy #NET_WAITS_SIZE + 1
+    bcs @lag
+    lda $010D,x                 ; the next wait, if in the same page
+    cmp net_waits + 2 - 1,y
+    beq @entry
+
+@lag:
+    inc net_lags
+    lda #$00
+    sta net_waiting
+    rts
+
+@waiting:
+    lda #$80
+    sta net_waiting
+    rts
 
 ; In the race, at the controllers' read, once its writes to the PPU are
 ; done: a tick, taken, or a stall. In a tick both players' buttons go to
@@ -345,8 +467,10 @@ net_decide_stall:
 ; this call's return, then NMI_MODE's. Y is NMI_MODE_NUMBER, and is again
 ; after, with A its handler's address's low byte, as NMI_MODE wants them.
 net_nmi:
+    bit net_fast                ; in a session, a tick taken at once
+    bmi net_nmi_fast
     bit net_session
-    bmi net_nmi_session
+    bmi net_nmi_look
     bit net_menu
     bmi net_nmi_menu
 net_nmi_handler:
@@ -361,17 +485,31 @@ net_nmi_menu:
     ldy #NET_MENU
     jmp FAR_CALL
 
-net_nmi_session:
+; In a session, the next tick's buttons here (net_fast): a tick, taken at
+; once, and found out to be one or a lag after the screen's writes to the
+; PPU (net_resolve), for which FRAME_COUNT is kept. Looking at the main
+; code's place first came before those writes, on screens whose NMI has
+; no time to spare (the continue screen's picture shook).
+net_nmi_fast:
+    lda FRAME_COUNT
+    sta net_fc
+    lda #$C0                    ; a tick, to be made sure of
+    sta net_ticking
+    sta net_take
+    bne net_nmi_handler
+
+; The buttons not here, or the tick that carries the digests: where the main
+; code is first, for a stall or a lag.
+net_nmi_look:
     jsr net_scan                ; net_exchanged and net_ticking are 00: net_tail
     bit net_waiting
-    bpl net_nmi_handler                ; a lag: the game's NMI, but no tick
+    bpl net_nmi_lag             ; a lag: the game's NMI, but no tick
     ; A tick if the buttons for it are here (net_ready, worked out after
     ; the last exchange), taken at the controllers' read (net_take_tick),
     ; once the screen's writes to the PPU are done; and on the tick that
     ; carries the digests, whether they are alike, so that the RAM sent if
     ; not is as the tick began. In line: these screens' writes to the PPU
-    ; come after, with little time to spare. (The tests note the game here,
-    ; tests/netplay.py.)
+    ; come after, with little time to spare.
 net_try_tick:
     bit net_ready
     bpl net_nmi_stall
@@ -382,6 +520,12 @@ net_nmi_tick:
     lda #$80
     sta net_ticking
     sta net_take
+    bne net_nmi_handler
+net_nmi_lag:                    ; FRAME_COUNT, which the screen counts, put back
+    lda FRAME_COUNT             ; (net_resolve)
+    sta net_fc
+    lda #$40
+    sta net_ticking
     bne net_nmi_handler
 net_nmi_check:
     and #RING-1
@@ -400,50 +544,6 @@ net_nmi_stall:
     bne :+
     jmp MENU_MODE_TAIL
 :   jmp NMI_TAIL
-
-; In a session, whether the main code waits for this NMI (net_waiting $80)
-; or is at work, a lag (00): from net_nmi, and in the race from
-; net_read_pads. From both the stack has this call's return, another
-; (net_nmi's or READ_PADS's), NMI_MODE's, then the stub's pushes (the bank,
-; Y, X, A) and the interrupt's (P, then the address the main code goes on
-; at).
-net_scan:
-    tsx
-    ldy $010D,x                 ; the page the main code was in
-    lda NET_PAGE_MAP,y          ; its first wait's place in net_waits, plus 1, or none
-    beq @lag
-    tay
-@entry:
-    lda $0107,x                 ; the bank
-    cmp net_waits - 1,y
-    bne @next
-    lda $010C,x                 ; first <= address <= last, in the page
-    cmp net_waits + 1 - 1,y
-    bcc @next
-    cmp net_waits + 3 - 1,y
-    bcc @waiting
-    beq @waiting
-@next:
-    tya
-    clc
-    adc #5
-    tay
-    cpy #NET_WAITS_SIZE + 1
-    bcs @lag
-    lda $010D,x                 ; the next wait, if in the same page
-    cmp net_waits + 2 - 1,y
-    beq @entry
-
-@lag:
-    inc net_lags
-    lda #$00
-    sta net_waiting
-    rts
-
-@waiting:
-    lda #$80
-    sta net_waiting
-    rts
 
 ; In the race, at the controllers' read (net_read_pads), once net_scan has
 ; looked: a lag (A = NET_LAGS), a tick (net_ticking $80) or a stall (A =
@@ -495,10 +595,12 @@ net_read_pads:
 @session:
     lda NMI_MODE_NUMBER
     beq :+
+    jsr net_resolve             ; a tick or a lag, if net_tail has not said
     bit net_take                ; the tick net_nmi decided, taken now
-    bpl @take_none
+    bpl net_read_none
+net_read_take = *               ; (the tests note the game here, tests/netplay.py)
     jsr net_take_tick
-@take_none:
+net_read_none:
     jsr net_exchange_once
     jmp @decided
 :   sta net_exchanged           ; the race: here what net_nmi does for the rest
@@ -595,7 +697,10 @@ net_91ff:
 ; The end of every NMI ($848A, and mode 2's own, $8E88), in place of its
 ; call to $F495 (the sounds asked for): a tick counted for the delays.
 net_tail:
-    bit net_ticking
+    bit net_session
+    bpl :+
+    jsr net_resolve             ; a tick or a lag (mode 2's comes before its read)
+:   bit net_ticking
     bpl :+
     inc net_ticks
 :   bit net_session             ; in a session, for the next NMI: neither

@@ -83,8 +83,11 @@ else of the game moves.
 - **The N8's header**, `20 00 52 08 00 00 B0 0D` (512 KB, battery), and
   its set-up order, in the reset in bank 15, the last, which the MMC5 has
   at `$E000` at power-on.
-- The switch keeps the carry, as the original's single write does, and
-  takes some 40 cycles more.
+- `FAR_CALL` is the stub's jump to the PRG RAM (`net_far_call`), where
+  the code stays put as the banks switch, so both switches are in line.
+  It keeps the carry, as the original's single write does, and takes
+  some 35 cycles more than the original's (the stub's own, with a call
+  for each switch, took some 60 more, and the continue screen shook).
 
 ## Ticks
 
@@ -229,6 +232,23 @@ tick is taken at the controllers' read, after the writes to the PPU
 cycles in. `tests/test_ticks.py` holds a session through a race, its
 results and the upgrades to no write to the PPU while it draws and no
 late picture.
+
+That was still too much for the continue screen after a lost race (mode
+5), whose NMI writes a block of text every other four frames before it
+turns the picture on: at most 2,225 cycles in, in the original, and 2,454
+in a session (simulation), past the scroll, so on hardware (2026-12-01,
+the MiSTer and Mesen) it shook up and down. Now, when the next tick's
+buttons are here and it is not the tick that carries the digests
+(`net_fast`, worked out after the exchange before), the NMI's start
+takes the tick at once and keeps `FRAME_COUNT`; whether it was a tick is
+found out after the writes to the PPU, at `net_tail` or the controllers'
+read, whichever comes first (`net_resolve`): a lag takes nothing and puts
+`FRAME_COUNT` back. The screens count `FRAME_COUNT` as the original does.
+With `FAR_CALL` in the PRG RAM, the continue screen's picture is on at
+most some 2,340 cycles in, the screen's handler starting 126 cycles in
+(the original's, 67). An NMI that has to look first (the buttons late, or
+the digests' tick, one in 256) still starts its handler some 220 cycles
+in, and may jump that frame.
 
 A tick taken in one place and this console's buttons read in another can
 part: an NMI that took a tick and read none (the one that asks for the
