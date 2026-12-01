@@ -137,6 +137,45 @@ ones do. Building the scroll's row a frame later when a column is built
 in the same frame would take more off the worst frames, but could show a
 row late on screen: try it in Mesen before trusting it.
 
+**Measured in a session (2026-12-01), `make bench`** (`tools/bench.py`:
+each race poked in, 1,500 frames of `probes/common.lua`'s driving from 240
+frames after the race's NMI begins, the original on one console against a
+session on two, simulation): over the 40 races the original drops 0.4
+frames in 100 and the session 19.5, so the race runs at 80.6% of its
+speed. Worst: race 20 (37.8 dropped), 38 (32.6), 35 (31.3), 3 (29.1);
+races 9, 18, 27 and 34, which keep `$0443` at 1 and have no split, under
+1. The table above, from the Mesen profiles at +2,500, said 3 to 7: the
+exchange costs more than that. In race 1 the race's NMI is 23,600 cycles
+in the original and 26,480 in a session; one exchange, from
+`net_exchange_once` to the race's work, is some 3,285:
+
+| Part | Cycles |
+|---|---|
+| the reply on the wire, and the wait for it (`nesp_fast_rx_bytes`) | 827 |
+| the request on the wire (`nesp_fast_tx_byte`) | 782 |
+| the short frame and its CRC (`nesp_short`, `_sum`, `_new`) | 610 |
+| the session's own (`net_exchange`, `net_exchange_nmi`, `net_ready_now`, `net_store`, ...) | ~480 |
+| this console's controller, read twice alike (`net_read_port`, `net_read_pad`) | 386 |
+| the split's IRQ, let in after the exchange though the NMI split already (`net_irq`) | 107 |
+| into bank 8 (`net_far_call`) | 69 |
+
+At 14 cycles a bit (both consoles in the simulation switch to it at once).
+Half of it is the console's own work, which can go before the split, into
+the sprite-0 wait (some 600 cycles idle there), or go altogether. In
+order, each measured with `make bench`:
+
+1. the request's half (the controller's read, the request's bytes and
+   their CRC) in the sprite-0 wait: up to 600 to 800;
+2. the split's IRQ re-armed for the picture's foot when the NMI has made
+   the split: 107;
+3. one read of the controller, if the game's DMC never plays a sample (to
+   be made sure of first): 170;
+4. the exchange where no bank switch is needed: 69;
+5. the session's own work tightened: 100 to 200;
+
+then the table's C and G. A full-duplex exchange, both wires at once, is
+in `docs/TODO.md`, for all the games that use short frames.
+
 ## The cartridge: MMC5
 
 AxROM has no PRG RAM. The session's state would fit in the 2 KB (below),

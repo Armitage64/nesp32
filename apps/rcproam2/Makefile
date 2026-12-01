@@ -7,6 +7,8 @@
 #   make test       the simulation's tests (needs requirements-dev.txt)
 #   make trace      tools/entries.txt again, from the game run on the
 #                   simulated console (tools/trace.py)
+#   make bench      the race's dropped frames, the original against a
+#                   session, for each race (tools/bench.py)
 #   make patches    write patches/ again from the sources in build/src
 #   make clean
 #
@@ -48,7 +50,7 @@ NET_OBJECTS := $(NAMES:%=$(BUILD)/net/%.o)
 NET_SOURCES := $(wildcard net/*.inc) $(BUILD)/link.inc $(BUILD)/font.chr $(NESP_LIB) $(NESP)
 NET_INCLUDES := -I net -I $(BUILD) -I $(NESP_BUILD) -I $(NESP32)/nes/lib
 
-.PHONY: all verify test trace patches clean FORCE
+.PHONY: all verify test trace bench patches clean FORCE
 
 all: $(ROM) $(NET_ROM)
 
@@ -126,6 +128,11 @@ test:
 
 trace: $(BASEROM)
 	$(PYTHON) tools/trace.py $(BASEROM) tools/entries.txt
+
+# The race's dropped frames, the original against a session, race by race:
+# make bench BENCH_OPTIONS="--races 1,16,32 --frames 1500"
+bench: $(ROM) $(NET_ROM) $(NESP)
+	$(PYTHON) tools/bench.py $(ROM) $(BUILD)/rcproam2.dbg $(NET_ROM) $(BUILD)/rcproam2_net.dbg $(BENCH_OPTIONS)
 
 # What a source in build/src has that the converted one has not.
 PATCH_OF = diff -U0 --label a/src/$(1).asm --label b/src/$(1).asm \
