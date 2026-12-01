@@ -97,6 +97,32 @@ on it. Each program in `apps/` keeps its own list in its README.
   (46.6 frames a second against 48.2 in level 2), where a model of one
   console had it faster: the early exchange seldom has the other
   console's buttons.
+- **A full-duplex exchange.** For later consideration (December 2026).
+  The two directions are separate wires (OUT0 out, D0 in), but a short
+  frame goes one way and then the other. Measured in R.C. Pro-Am II's
+  simulation at 14 cycles a bit, a race's exchange is some 3,300 cycles,
+  of which the request on the wire is 780 and the reply 830 with the wait
+  for it; the rest is the console's own work (its README and PLAN.md).
+  With the nesp32 starting its reply as the request begins, both would
+  go at once. What it wants:
+  1. *A routine that sends a bit and takes one in the same period*
+     (`nes/lib/gen_link.py`), with the NMI's timeout as today. Both in one
+     bit is some 20 to 24 cycles, so not at 14: five bytes each way at 22
+     would be some 1,100 cycles against 1,610 now, about 500 saved a frame.
+  2. *PEER's short frames changed* (`docs/PROTOCOL.md`, `peer.c`): a
+     reply that cannot depend on the request it overlaps, so its CRC no
+     longer covers the request's first byte, and the guard against a
+     damaged request made up by the next one looked at again.
+  3. *The simulated wire* both ways at once (`host/nesp_host.c`, each
+     program's `tests/wire.py`).
+  4. *The ten programs on short frames* moved to it, or kept on the old
+     way: Bubble Bobble, Contra, Dr. Mario, Jackal, R.C. Pro-Am II, River
+     City Ransom, Rescue Rangers, Tecmo Super Bowl, Tetris and TMNT II.
+     Tens of lines each; then each tried on a real NES and on the MiSTer
+     with SNAC, whose margins at faster rates have differed.
+
+  Worth it once the cuts a game can make alone are done: in R.C. Pro-Am
+  II those come to some 900 to 1,200 cycles, without the link changing.
 - **Games for three or four, a console each.** For later consideration
   (November 2026); a big lift. Everything today is for two: a room holds
   a host and one more (`ROOM IS FULL`), PEER talks to one other nesp32,
