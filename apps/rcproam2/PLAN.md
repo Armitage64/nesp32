@@ -367,7 +367,24 @@ screen; the upgrades' screen works (but see 2).
    was (the NMI's mode at `$0755`, the race at `$0750`, the tick); for two,
    play the next game over with two consoles, or first make the bridge log
    a DUMP and keep the last in `bridge-data` as the firmware keeps it in
-   its flash (`host/nesp.py` has `kept_dump`). Then reach a game over in the
+   its flash (`host/nesp.py` has `kept_dump`).
+
+   **The real console's dump** (read 2026-11-30 off its StickC Plus2's
+   serial port, by restarting it: the log page's way; kept dump 5,
+   firmware 0.4.0-dev): tick 12287, a check tick, so the digests differed
+   at the one before (at most 255 ticks earlier). The game was on NMI mode
+   5 (`$0755`), the screen after some races' results (the game over's, or
+   its continue), in race 1 (`$0750`), the main code in the post-race
+   routine (`$B925`, by the stack), with no button held. Mode 5's NMI
+   handler (`$D44B`) has the game's logic in it, not only drawing: it
+   writes `$90`, `$91` and `$9C`, and calls bank 3's `#8` and bank 4's
+   `#6`. A lag runs the handler whole (`net/ticks.inc`: a lag is meant to
+   change nothing), so if the main code is at work in mode 5 (a lag),
+   its NMIs run that logic as many times as each console takes frames:
+   that would part the games, and explain the flicker. The first thing to
+   check: where the main code is in mode 5's NMIs (`console.waiting()`,
+   or a mark on `net_scan`'s lag), and whether mode 5's handler is to be
+   left out of a lag, as the race's work is of a stall. Then reach a game over in the
    simulation, which the trace never has: lose a race on purpose (a
    session that holds no buttons; or poke the race's result), and see
    which of these it is:
