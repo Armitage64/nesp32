@@ -359,9 +359,15 @@ screen; the upgrades' screen works (but see 2).
    several times, then the games differed and both consoles went back to
    the title. Each nesp32 keeps the last dump in its flash (PEER's DUMP,
    `docs/PROTOCOL.md`, "A kept dump") and says it in its log when the
-   console is next switched on: get both from the web site's log page
-   (`web/log/`) or `firmware/deploy.sh watch`, and compare them (the
-   bytes that differ, and the tick). Then reach a game over in the
+   console is next switched on: get it from the web site's log page
+   (`web/log/`) or `firmware/deploy.sh watch`. In that game the second
+   player was Mesen (`host/mesen`), and the bridge keeps a dump only in
+   its memory, and writes it neither to its log nor to `bridge-data`: only
+   the real console's was kept. One dump still says where that console
+   was (the NMI's mode at `$0755`, the race at `$0750`, the tick); for two,
+   play the next game over with two consoles, or first make the bridge log
+   a DUMP and keep the last in `bridge-data` as the firmware keeps it in
+   its flash (`host/nesp.py` has `kept_dump`). Then reach a game over in the
    simulation, which the trace never has: lose a race on purpose (a
    session that holds no buttons; or poke the race's result), and see
    which of these it is:
@@ -396,23 +402,31 @@ screen; the upgrades' screen works (but see 2).
      AxROM's single write: a quicker switch there (the plan's item B).
    Check LOCAL GAME's upgrades' screen too: if it jumps as well, the stub
    is the cause, not the session.
-3. **The frame time** (step 5 below). In a session the race's NMI runs
+3. **The line's rate with Mesen.** In a session with Mesen as the second
+   player, the bridge's log (2026-11-30) has the line at the session's
+   own rate (14 cycles a bit) fail and fall back to the link's (21) three
+   times in three seconds, after which the console asks no more
+   (`NET_RATE_TRIES`): each fall back is half a second of exchanges with
+   no reply, so stalls. See whether two consoles do it too (the nesp32's
+   log), and whether Mesen's bridge hears 14 at all; `NET_RATE` 21 is the
+   way to tell whether it costs the frame rate or the delay.
+4. **The frame time** (step 5 below). In a session the race's NMI runs
    past the next vblank in some 18% of frames on race 1 (simulation): each
    is a frame with no tick, and the race runs at some 82% of its speed,
    which on hardware felt slow. `make bench` over the 40 races first, then
    the cuts the plan lists (A, C, G, then B, D, E), each measured.
-4. **The delay.** A tick is decided as the NMI begins, before its
+5. **The delay.** A tick is decided as the NMI begins, before its
    exchange, from the buttons earlier exchanges brought: a frame more than
    Rescue Rangers'. In the race the decision is already after the PPU's
    writes (`net_read_pads`): the exchange could move before it too, at the
    controllers' read, if the frame time leaves room, which takes the frame
    back. On hardware the delay felt worse in places: probably where frames
-   run long (3).
-5. **The season's end in a session** goes to the title, which a session
+   run long (4), or where the line fell back (3).
+6. **The season's end in a session** goes to the title, which a session
    does not pass by (`net_title` passes it only for a session just
    begun): decide what a session does there (back to the initials, or the
    menu), and test it (`tests/test_ticks.py` reaches the season's end).
-6. Then the plan's step 6: hardware for all of it, `make bps`, and every
+7. Then the plan's step 6: hardware for all of it, `make bps`, and every
    document that lists the programs (the nes-netplay-port skill's
    "Shipping a change"), the CHANGELOG line, and a pull request.
 
