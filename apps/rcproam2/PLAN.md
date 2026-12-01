@@ -400,6 +400,31 @@ screen; the upgrades' screen works (but see 2).
      flicker): `frame.late_writes` and `frame.scrolled` in
      `tests/console.py`, as `tests/test_ticks.py` checks after a race.
    Add the game over to `tests/test_ticks.py`'s course once it is reached.
+
+   **What the simulation said (2026-11-30, second session):** mode 5 is
+   the continue screen, not the game over. Race 1 (`RACE` 0) can never be
+   lost (`$B925` returns at once), so it comes after race 2 at the
+   earliest; with `RACE` poked to 1 on the initials screen and the gas
+   held half the time, both consoles came to it in step, with one console's
+   NMIs slower (`test_ticks.slow`): with no button there, player 1 was
+   out (`$0763` 2 to 1) and the game went on to race 3; with Start, A and B
+   pressed, player 1 continued. In step both ways. Every one of mode 5's
+   NMIs was a tick (none a lag): the screen is set up with the NMI off,
+   which `$841A`'s wait turns on, so its handler's logic (bank 4 `$80DD`:
+   the timer `$0430`/`$0431`, the continues `$8295`, the players put out
+   at `$816A`) runs only in ticks. The real console's dump fits: it was 41
+   ticks into that wait (`$04CF` $17 of $40), the timer just set
+   (`$0430`/`$0431` $FF $0A), player 1 at state 1 (`$05EA`) with 2
+   continues (`$0771`). So the games parted in the 255 ticks before: the
+   race's end, the results, or this screen; and the flicker was probably
+   the screen's own blinking (`$81AB`, `$823D`, on `FRAME_COUNT` bit 2).
+   The game over itself (both players out: `$88CE`, the high scores,
+   mode 7's wait at `$88DD`, then the title at `$8813`) was not reached:
+   the one player left never finished race 3 with the probe's driving.
+   With Mesen as the other player the bridge now keeps its dump too
+   (`bridge-data/kept-dump.bin`, and the lines in `bridge.log`): the next
+   desync with Mesen gives both halves. Mesen and a real console are two
+   machines; a difference between them (not the session) may be the cause.
 2. **The upgrades' screen jumps on a button press** on hardware, though
    in the simulation its picture is on by 2,341 cycles (29 to spare) and
    no frame is late. The console's timing is near, not exact; measure in
