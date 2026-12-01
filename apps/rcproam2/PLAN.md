@@ -167,9 +167,10 @@ order, each measured with `make bench`:
 1. the request's half (the controller's read, the request's bytes and
    their CRC) in the sprite-0 wait: up to 600 to 800;
 2. the split's IRQ re-armed for the picture's foot when the NMI has made
-   the split: 107;
-3. one read of the controller, if the game's DMC never plays a sample (to
-   be made sure of first): 170;
+   the split: 107. Done (`e1a1905`): races 1 to 10, 19.3 dropped in 100
+   to 18.8;
+3. one read of the controller, if the game's DMC never plays a sample:
+   170. It never starts the DMC. Done (`3be1d22`): 18.8 to 16.1;
 4. the exchange where no bank switch is needed: 69;
 5. the session's own work tightened: 100 to 200;
 
