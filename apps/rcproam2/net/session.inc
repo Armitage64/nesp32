@@ -367,18 +367,14 @@ net_digest_ranges_end:
 ; This console's controller into A, read twice; if the two differ, it is
 ; as it was the last time both were alike. The game plays no samples, so
 ; nothing should spoil a read, but the check costs little.
+; Once: the read is made twice and kept if alike where a game plays DPCM
+; samples, whose fetches can spoil a read on a real NES (Dr. Mario's phantom
+; Right). This game never starts the DMC: its only write to $4015 is the
+; sound's reset, $0F, pulse, triangle and noise (bank 0 $C557), and the
+; sound engine writes $4000-$400F, by channel. The second read was some 180
+; cycles of every race NMI (PLAN.md, "The frame time").
 net_read_pad:
     jsr net_read_port
-    lda net_temp
-    pha
-    jsr net_read_port
-    pla
-    cmp net_temp
-    beq @once
-    lda net_pad
-    rts
-
-@once:
     lda net_temp
     sta net_pad
     rts
