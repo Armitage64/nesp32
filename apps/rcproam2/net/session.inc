@@ -31,9 +31,10 @@
 ; stub's FAR_CALL reads each address from the bank's first bytes.
 net_entries:
     .addr net_differ, net_exchange_nmi, menu_frame, net_session_begin, net_drop
+    .addr net_exchange_early
 .assert net_entries = $8000, error, "FAR_CALL reads the bank's table at $8000"
 .assert NET_DIFFER = 0 && NET_EXCHANGE = 2 && NET_MENU = 4 && NET_BEGIN = 6, error
-.assert NET_DROP = 8, error
+.assert NET_DROP = 8 && NET_EARLY = 10, error
 
 .define NESP_APP "RCP2"
 NESP_APP_VERSION = 1
@@ -228,8 +229,12 @@ net_differ:
 ; (net_exchange_once): this console's controller read for the tick
 ; net_delay ahead of the next, and the exchange. The digest is taken here,
 ; at the same place in the same tick on both consoles, in the tick
-; CHECK_AT.
+; CHECK_AT. In the race the read and the request may have been made
+; already, in the sprite-0 wait (net_exchange_early): then the request is
+; only sent.
 net_exchange_nmi:
+    bit net_made
+    bmi @made
     bit net_ticking
     bpl @ticks
     lda net_tick
@@ -237,50 +242,11 @@ net_exchange_nmi:
     bne @ticks
     jsr net_digest
     sta net_check
-
-; This console's buttons for the tick net_delay ahead of the next, read
-; now; and if the reading has fallen behind (an NMI that took a tick and
-; made no read), the ticks between with the buttons as they were last
-; read, one an NMI, until it has caught up. (Rescue Rangers' reads and
-; takes a tick in one place; here a tick is taken where the NMI's writes to
-; the PPU let it, and the read is made here.)
 @ticks:
-    lda net_read
-    sec
-    sbc net_acked
-    cmp #RING-1
-    bcs @rate                   ; no room until the nesp32 has taken some
-    lda net_tick
-    clc
-    adc net_delay
-    sec
-    sbc net_read
-    bmi @rate                   ; read already
-    beq @now
-    lda net_pad                 ; behind
-    jsr net_store
-    jmp @rate
-
-@now:
-    lda net_want
-    cmp net_delay
-    beq @read
-    bcs @longer
-    dec net_delay               ; a tick shorter: this read goes by
-    bne @rate
-
-@longer:
-    inc net_delay               ; a tick longer: the tick between has the buttons
-    lda net_pad                 ; as they were last read
-    jsr net_store
-
-@read:
-    jsr net_read_pad
-    jsr net_store
+    jsr net_exchange_reads
 
 ; The line at the session's own rate is asked for in place of an exchange,
 ; once the read is made.
-@rate:
     lda net_rate_ask
     beq @exchange
     dec net_rate_ask
@@ -289,6 +255,87 @@ net_exchange_nmi:
 
 @exchange:
     jmp net_exchange
+
+@made:
+    lda #$00
+    sta net_made
+    jsr nesp_short_send
+    bcc :+
+    jsr nesp_short_send         ; once more, as net_ask
+:   jmp net_exchange_heard
+
+; In the race's wait for sprite 0 (net_s0_wait, net/ticks.inc), before the
+; split, where the NMI has some 600 cycles with nothing to do: the read and
+; the request made, net_made set, and only the sending left for after the
+; split. Not in the tick that takes the digest, which is to be taken in the
+; same place on both consoles, nor in the NMI that asks for the line's rate,
+; a request at the link's rate that nothing may break into: those go as
+; before, after the split. Called with the I flag set, and left so; it is
+; clear meanwhile, so that the split's IRQ makes the split if this runs
+; past it.
+net_exchange_early:
+    bit net_ticking
+    bpl :+
+    lda net_tick
+    cmp #CHECK_AT + 1
+    beq @none                   ; the digest's
+:   lda net_rate_ask
+    cmp #$01
+    beq @none                   ; the rate's
+    cli
+    jsr net_exchange_reads
+    lda net_rate_ask
+    beq :+
+    dec net_rate_ask            ; 2 or more: not 0 after
+:   jsr net_exchange_make
+    jsr nesp_short_make
+    sei
+    lda #$80
+    sta net_made
+@none:
+    rts
+
+; This console's buttons for the tick net_delay ahead of the next, read
+; now; and if the reading has fallen behind (an NMI that took a tick and
+; made no read), the ticks between with the buttons as they were last
+; read, one an NMI, until it has caught up. (Rescue Rangers' reads and
+; takes a tick in one place; here a tick is taken where the NMI's writes to
+; the PPU let it, and the read is made here.)
+net_exchange_reads:
+    lda net_read
+    sec
+    sbc net_acked
+    cmp #RING-1
+    bcs @done                   ; no room until the nesp32 has taken some
+    lda net_tick
+    clc
+    adc net_delay
+    sec
+    sbc net_read
+    bmi @done                   ; read already
+    beq @now
+    lda net_pad                 ; behind
+    jmp net_store
+
+@now:
+    lda net_want
+    cmp net_delay
+    beq @read
+    bcs @longer
+    dec net_delay               ; a tick shorter: this read goes by
+    bne @done
+
+@longer:
+    inc net_delay               ; a tick longer: the tick between has the buttons
+    lda net_pad                 ; as they were last read
+    jsr net_store
+
+@read:
+    jsr net_read_pad
+    jmp net_store
+
+@done:
+    rts
 
 ; A into this console's buttons, for the next tick that has none: or, if
 ; that is the tick that carries the digest, the digest. One tick in 128 is
@@ -404,7 +451,16 @@ net_read_port:
 ; bits in one byte. In: one tick of the other's, if it is there. With
 ; net_tune set the request's count is NESP_PEER_TUNE: one tick of buttons
 ; and then this console's report, and the reply has the delay advised.
+; In three: net_exchange_make (the request's data, its count in A and its
+; reply's bytes in Y, for nesp_short), the asking, and net_exchange_heard
+; (the reply, from nesp_short's carry and A); the race makes its request
+; before the split and asks after it (net_exchange_early).
 net_exchange:
+    jsr net_exchange_make
+    jsr net_ask
+    jmp net_exchange_heard
+
+net_exchange_make:
     lda net_acked
     and #RING-1
     tax
@@ -454,14 +510,31 @@ net_exchange:
     ora net_temp
     sta nesp_tx+3
     ldx #$01                    ; one tick of buttons goes with it
-    stx net_temp
+    stx net_sent
+    stx net_told                ; and the report
     lda #NESP_PEER_TUNE
     ldy #$02
-    jsr net_ask
+    rts
+
+@plain:
+    jsr net_unsent
+    cmp #PER_FRAME+1
+    bcc :+
+    lda #PER_FRAME
+:
+    sta net_sent                ; how many ticks of buttons go
+    ldy #$00
+    sty net_told
+    iny
+    rts
+
+net_exchange_heard:
     bcs @missed
     cmp #NESP_SHORT_NONE
-    beq @drop
-    pha
+    beq @drop                   ; the other console is gone, or the nesp32 was switched off and on
+    pha                         ; whether one of the other's buttons came
+    lda net_told
+    beq @acks
     lda #$00                    ; a new report begins
     sta net_late
     lda #$ff
@@ -471,28 +544,13 @@ net_exchange:
     cmp #NET_DELAY_MAX+1
     bcs @acks
     sta net_want
-    bcc @acks
-
-@plain:
-    jsr net_unsent
-    cmp #PER_FRAME+1
-    bcc :+
-    lda #PER_FRAME
-:
-    sta net_temp                ; how many ticks of buttons go
-    ldy #$01
-    jsr net_ask
-    bcs @missed
-    cmp #NESP_SHORT_NONE
-    beq @drop                   ; the other console is gone, or the nesp32 was switched off and on
-    pha                         ; whether one of the other's buttons came
 
 @acks:
     lda #$00
     sta net_rate_misses
     lda net_acked               ; the nesp32 holds what it was sent
     clc
-    adc net_temp
+    adc net_sent
     sta net_acked
     pla
     beq @exit

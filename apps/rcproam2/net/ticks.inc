@@ -62,6 +62,9 @@ net_ready       = $600E         ; bit 7: the next tick's buttons are here (net_r
 net_take        = $600F         ; bit 7: this NMI's tick is to be taken at the controllers' read
 net_fast        = $6010         ; bit 7: the next NMI may take its tick at once (net_ready_now)
 net_fc          = $6011         ; FRAME_COUNT as net_nmi began, for a lag to put back
+net_made        = $6012         ; bit 7: the exchange's request is made, to be sent (net_exchange_early)
+net_sent        = $6013         ; ticks of this console's buttons in the request
+net_told        = $6014         ; not 0: the request has this console's report
 NET_IRQ_RAM     = $7000         ; where net_irq runs: the reset copies it there
 
 ; --- the status bar's split, by the MMC5's scanline IRQ -------------------------
@@ -273,6 +276,24 @@ net_ready_now:
     lda #$80
     sta net_fast
 :   rts
+
+; The race's wait for sprite 0 ($83F5), in place of its loop: in a session
+; the exchange's request is made first (net_exchange_early, in bank 8),
+; where the NMI would only wait. Some 600 cycles of the frame, of the
+; 3,300 the exchange took after the split (PLAN.md, "The frame time"). If
+; it runs past the line, the split's IRQ makes the split (net_irq), as in
+; a frame with no NMI. The call and its return put 6 cycles between the hit
+; and the split, which $8405's wait takes back.
+net_s0_wait:
+    bit net_session
+    bpl @wait
+    ldx #NET_CODE_BANK
+    ldy #NET_EARLY
+    jsr FAR_CALL
+@wait:
+    bit PPUSTATUS
+    bvc @wait
+    rts
 
 ; FAR_CALL, from the stub at $FFA7 (net/cart.inc): bank X, its routine Y
 ; in its table at $8000, and back to bank 0, as the original's. Here the

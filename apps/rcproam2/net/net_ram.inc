@@ -27,6 +27,7 @@ NET_EXCHANGE    = 2             ; after the NMI's writes to the PPU: the exchang
 NET_MENU        = 4             ; an NMI of the menu's
 NET_BEGIN       = 6             ; from the reset: the session begins (net_title)
 NET_DROP        = 8             ; the session given up
+NET_EARLY       = 10            ; in the race's sprite-0 wait: the exchange's request made
 
 ; A button press is used net_delay ticks after the frame it was read in.
 ; It is the time the press has to cross to the other console. Each console
@@ -55,6 +56,7 @@ NESP_NMI_ONLY   = 1             ; every exchange is made in an NMI
 NESP_OWN_MEMORY = 1
 NESP_CRC_TABLE  = 1
 NESP_SHORT_FRAMES = 1           ; a session's exchange is a short one
+NESP_SHORT_MAKE = 1             ; made in the sprite-0 wait, sent after the split
 
 ; Zero page the game was never seen to read (PLAN.md, "Memory"). It may
 ; write them; the link uses them only within an exchange, and the menu,

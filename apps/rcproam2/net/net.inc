@@ -54,6 +54,7 @@ net_reset:
     stx net_irq_on
     stx net_ready
     stx net_fast                ; only ever set in a session (net_nmi looks first)
+    stx net_made
     stx net_take
     .assert NT_A = 0, error
     stx net_nt
