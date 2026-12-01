@@ -165,7 +165,12 @@ the sprite-0 wait (some 600 cycles idle there), or go altogether. In
 order, each measured with `make bench`:
 
 1. the request's half (the controller's read, the request's bytes and
-   their CRC) in the sprite-0 wait: up to 600 to 800;
+   their CRC) in the sprite-0 wait: up to 600 to 800. Done (`2003efa`,
+   after 2 and 3): 16.1 to 13.8. It runs past the sprite-0 line in some
+   60% of race 1's NMIs, and then the split's IRQ makes the split, as in
+   a frame with no NMI: to be watched on hardware at the status bar's
+   foot. With 1 to 3, all 40 races: 14.2 dropped in 100 against 19.5
+   (worst race 20, 32.5; race 25, 25.0);
 2. the split's IRQ re-armed for the picture's foot when the NMI has made
    the split: 107. Done (`e1a1905`): races 1 to 10, 19.3 dropped in 100
    to 18.8;
