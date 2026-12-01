@@ -246,9 +246,12 @@ read, whichever comes first (`net_resolve`): a lag takes nothing and puts
 `FRAME_COUNT` back. The screens count `FRAME_COUNT` as the original does.
 With `FAR_CALL` in the PRG RAM, the continue screen's picture is on at
 most some 2,340 cycles in, the screen's handler starting 126 cycles in
-(the original's, 67). An NMI that has to look first (the buttons late, or
-the digests' tick, one in 256) still starts its handler some 220 cycles
-in, and may jump that frame.
+(the original's, 67). The tick that carries the digests goes the same
+way when they are alike (`net_ready_now` compares them): it went the slow
+way, and the continue screen's text flashed as wrong tiles every 4
+seconds or so. An NMI that has to look first (the other's buttons late,
+or digests that differ) still starts its handler some 220 cycles in, and
+may jump that frame.
 
 A tick taken in one place and this console's buttons read in another can
 part: an NMI that took a tick and read none (the one that asks for the

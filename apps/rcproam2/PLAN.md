@@ -350,6 +350,20 @@ with a nesp32 and an EverDrive N8 replica; everything else is the
 simulation (`make test PYTHON=../../.venv/bin/python`, 27 tests) and
 Mesen.
 
+**Since (2026-12-01, the MiSTer as player 1 and Mesen as player 2):**
+items 1 and 2 are done. The desync on the continue screen was the
+MiSTer's sprite drawing spoiled on the results screen, in a busy loop
+with the NMI off, by the IRQs the session left on everywhere: now only
+in the race (`d2787b7`). The continue screen shook, and the upgrades'
+jumped, for the session's work before their NMI's writes to the PPU:
+the screens' NMIs now take the tick at once and settle tick or lag after
+them, and FAR_CALL runs in the PRG RAM (`ffe382a`, `8c3265f`; README.md,
+"The race's NMI and the vblank"). On hardware the upgrades' screen and the continue
+screen were steady, and 4 or 5 races stayed in step; the continue
+screen's flash every 4 seconds (the digests' tick, the slow way) is
+fixed in `8c3265f`, not yet tried on hardware. Items 3 to 7 below are
+still to do.
+
 **Working on hardware:** a session made from the menu; both players in
 as the initials screen comes up; races in step, with the status bar's
 split held by the MMC5's IRQ and no picture jumping; the race results'
