@@ -174,7 +174,11 @@ goes): at line 239, the status bar's nametable for the next frame's top;
 at the line below sprite 0, the playfield's. In a frame whose NMI runs
 the NMI has split by the time its IRQ can come: the NMI holds the I flag
 until the exchange is done (the serial routines count cycles), and the
-main code runs with it clear in a session. Every bank switch picks the
+main code runs with it clear in a session's race, from its wait for the
+race to start to the race's end, and nowhere else: the original runs with
+IRQs off all through, and the other screens were written for that (with
+them on all through a session, the MiSTer's console spoiled a byte of the
+results screen's sprite drawing, and the games parted). Every bank switch picks the
 first nametable, as AxROM's write does, and the race's work makes many,
 so the stub's switch picks `net_nt`, which the IRQ at line 239 makes the
 status bar's until the split. The simulated console models the IRQ and

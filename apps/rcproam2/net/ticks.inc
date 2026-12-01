@@ -79,7 +79,7 @@ NET_IRQ_RAM     = $7000         ; where net_irq runs: the reset copies it there
 ; by the time its IRQ can come (the NMI holds the I flag until the
 ; exchange is done, net_race: the serial routines count cycles), and the
 ; IRQ changes nothing. The main code runs with the I flag clear in a
-; session (net_title). Every bank switch picks the first screen, as
+; session's race, and only there (net_race_wait, net_race_over). Every bank switch picks the first screen, as
 ; AxROM's write does (the race's work makes many), so between the IRQ at
 ; the picture's foot and the split the stub's switches pick the status
 ; bar's (net_nt). An IRQ that is not the MMC5's (the game turns the
@@ -621,16 +621,25 @@ net_split:
 ; drawing queued: the status bar's nametable among it, where sprite 0 has
 ; to hit for the race's NMI to go on. No call is added: the stack has
 ; little room.
+;
+; The main code takes IRQs only between the two, for the split's (net_irq):
+; the original runs with them off (its reset's sei), and the screens
+; before and after a race were written for that. With them on all through
+; a session, the MiSTer's console (2026-12-01) went wrong on the results'
+; screen, a byte of the sprites' drawing ($B7) spoiled in a busy loop with
+; the NMI off, and its picture shook on the continue screen after.
 net_race_wait:
     bit net_session
     bpl :+
     lda #$80
     sta net_display
+    cli
 :   jmp RACE_WAIT
 
 net_race_over:
     bit net_session
     bpl :+
+    sei
     lda #$00
     sta net_display
     sta net_irq_on              ; and the status bar's split by the IRQ, off
@@ -703,8 +712,7 @@ net_title:
     sta net_exchanged
     lda #$80
     sta net_session
-    cli                         ; for the split's IRQ, in the race
-    bne @mode
+    bne @mode                   ; IRQs off: only the race takes them (net_race_wait)
 
 @own:
     jsr TITLE
