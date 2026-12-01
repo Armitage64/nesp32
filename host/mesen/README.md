@@ -58,7 +58,11 @@ log is `bridge.log` in Mesen's folder for the script's data (on macOS
 script's message at the top of the screen names it while the bridge does
 not answer. What the nesp32 keeps over power-off (below) a bridge the
 script starts keeps in `bridge-data` in the same folder, so a paired
-keyboard is still paired the next time Mesen starts.
+keyboard is still paired the next time Mesen starts. When a netplay
+session's games differ, the last dump of the console's RAM (PEER's DUMP,
+which a nesp32 keeps in its flash) is kept there too, as
+`kept-dump.bin` with its tick and app in `kept-dump.json`, and its lines
+are in `bridge.log` as a nesp32 writes them to its serial port.
 Settings at the top of `nesp32.lua`: `BRIDGE_START = false`
 to start it by hand, `BRIDGE_DIR` for a script copied away from the bridge (Mesen's Script
 Window gives a script only its file's name, so the script finds its
