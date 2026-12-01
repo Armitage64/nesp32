@@ -722,10 +722,22 @@ net_tail:
 ; The race's split ($840C), with A = NT_A: and the bank switches from here
 ; pick the playfield's screen, as net_read_pads may have made them pick the
 ; status bar's.
+;
+; In a session's race the split is the IRQ's too (net_irq), at the line
+; below sprite 0: once this has made it, the IRQ is set for the picture's
+; foot, and one already due is acknowledged. Else it came after the
+; exchange, which holds the I flag, and made the split again for nothing,
+; some 107 cycles of the frame (PLAN.md, "The frame time").
 net_split:
     sta MMC5_NT
     sta net_nt
-    rts
+    bit net_irq_on
+    bpl :+
+    lda #NET_IRQ_TOP
+    sta net_irq_at
+    sta MMC5_IRQ_LINE
+    bit MMC5_IRQ_STAT
+:   rts
 
 ; The main code's call of RACE_WAIT once a race is set up ($88A9), and its
 ; call after it, once the race is over ($88AC): in a session, the race's
