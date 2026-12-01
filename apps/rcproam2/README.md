@@ -19,14 +19,19 @@ nesp32 on controller port 2.
   simulation.
 - The menu ("The menu"): drawn and LOCAL GAME tried in Mesen; HOST GAME
   and JOIN GAME, by a room's code and by an address, in the simulation.
-- On hardware (2026-11-30): a session between two consoles, the second
-  joining. There the status bar's split went every other frame, which
-  the scanline IRQ ("The status bar's split") has fixed in the
-  simulation and in Mesen, not yet on hardware. In Mesen with the bridge
-  (`host/mesen`), against `host/peer_player.py` on this computer, Mesen
-  joined both by an address and by a room's code (at the rendezvous's
-  stand-in) and played on in step; with a real NES hosting, Mesen was
-  seen to stay on the menu, which has not been made to happen here.
+- On hardware, two consoles in a session (2026-11-30, each build in
+  turn, last `6bea100`): both join on the initials screen; races play,
+  the status bar's split holds and the picture no longer jumps; the race's
+  results screen draws right. Still wrong there: the race is slow and its
+  delay can be felt, worse in places; the upgrades' screen jumps up and
+  down when a button is pressed, though it works; and at a game over the
+  screen flickered several times, then the games differed and both went
+  back to the title. (In the simulation the upgrades' screen turns its
+  picture on in time, with 29 cycles to spare: the simulation's timing is
+  not the console's to the cycle.)
+- In Mesen with the bridge (`host/mesen`; run `make host` in the checkout
+  the bridge is started from), against `host/peer_player.py`: Mesen
+  joined by an address and by a room's code, and played races in step.
 
 The plan, the measurements before any of this and what is left are in
 [PLAN.md](PLAN.md).
@@ -264,11 +269,15 @@ next race, the same game at every tick.
 
 ## To do
 
-- **A session on hardware**: two consoles, two nesp32s.
+PLAN.md, "Next session", has these in order, with what to try first.
+
+- **The game over desyncs** (hardware): the two kept dumps say where.
+- **The upgrades' screen jumps on a button press** (hardware).
 - **The season's end in a session** goes back to the title, which in a
   session is not passed by: what it should do there.
 - Screens the trace never reached (a game over, the high scores) for waits
-  missing from `NET_WAITS`, which would leave them with no ticks.
+  missing from `NET_WAITS`, which would leave them with no ticks, and for
+  delays still counted in CPU time.
 - **The frame time** (PLAN.md, step 5). On hardware a session's race felt
   slow: with the exchange the race's NMI runs past the next vblank in some
   18% of frames in the simulation (race 1), and each is a frame with no

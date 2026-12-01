@@ -1,12 +1,12 @@
 # R.C. Pro-Am II for two consoles: the plan
 
 What was found out about R.C. Pro-Am II (Rare, 1992) before any work on
-its netplay ROM, and the plan for that work. Steps 1 to 3 of "The work"
-are done (2026-11-30): the build, the simulated console and the MMC5
-cartridge with no session yet, which played a race on the MiSTer and on a
-real NES with the N8 replica ("Where it stands", below). Everything else here was measured in Mesen on the
-original ROM, unless it says otherwise; the only hardware so far is the
-MMC5 check (`tools/mmc5test`) on a MiSTer and an EverDrive N8 replica.
+its netplay ROM, the plan for that work, and where it stands. **Start a
+new session from "Next session", below.** Steps 1 to 4 of "The work" are
+done (2026-11-30): the build, the simulated console, the MMC5 cartridge,
+and the session with its menu, which two consoles have played races in on
+hardware. The measurements in "The ROM" to "Memory" were made in Mesen on
+the original ROM before any of it, unless they say otherwise.
 
 The short of it: the delay a session adds should not spoil the racing; the
 frame time is where the work is; and the game moves from AxROM to an MMC5,
@@ -340,6 +340,104 @@ by address, to one game). In a session player 2 is in the race as the
 initials screen comes up (its Start held for 8 ticks, on both consoles),
 so that player 1 cannot start without it. Step 4 is done but for a
 session on hardware.
+
+## Next session
+
+Where the work stands at the end of 2026-11-30 (branch `rcproam2`, last
+commit `6bea100`, nothing pushed, no pull request yet), and what to do
+next, in order. Hardware results are the user's, on two consoles each
+with a nesp32 and an EverDrive N8 replica; everything else is the
+simulation (`make test PYTHON=../../.venv/bin/python`, 27 tests) and
+Mesen.
+
+**Working on hardware:** a session made from the menu; both players in
+as the initials screen comes up; races in step, with the status bar's
+split held by the MMC5's IRQ and no picture jumping; the race results'
+screen; the upgrades' screen works (but see 2).
+
+1. **The game over desyncs.** On hardware the game over screen flickered
+   several times, then the games differed and both consoles went back to
+   the title. Each nesp32 keeps the last dump in its flash (PEER's DUMP,
+   `docs/PROTOCOL.md`, "A kept dump") and says it in its log when the
+   console is next switched on: get both from the web site's log page
+   (`web/log/`) or `firmware/deploy.sh watch`, and compare them (the
+   bytes that differ, and the tick). Then reach a game over in the
+   simulation, which the trace never has: lose a race on purpose (a
+   session that holds no buttons; or poke the race's result), and see
+   which of these it is:
+   - a wait of the game over's screens missing from `NET_WAITS`
+     (`net/ticks.inc`): its NMIs are lags, no ticks, and the main code's
+     view of the buttons stands;
+   - a delay there still counted in CPU time, like `$8E9E`, `$8EC1` and
+     bank 4's `$EA30` were (`probes/run.sh profile` or the console's
+     `waiting()` show where the main code spends its frames);
+   - a mode's NMI whose handler has logic that a stall or a lag must leave
+     out, as the race's tile queue had (`F17D`, `91FF`);
+   - its screens' writes to the PPU running past the vblank (the
+     flicker): `frame.late_writes` and `frame.scrolled` in
+     `tests/console.py`, as `tests/test_ticks.py` checks after a race.
+   Add the game over to `tests/test_ticks.py`'s course once it is reached.
+2. **The upgrades' screen jumps on a button press** on hardware, though
+   in the simulation its picture is on by 2,341 cycles (29 to spare) and
+   no frame is late. The console's timing is near, not exact; measure in
+   Mesen: a Lua probe (`probes/`) noting the cycle of each PPUMASK write
+   that turns the picture on, in mode 2, with a session against
+   `host/peer_player.py`, pressing Up and Down. Then make it fit:
+   - the netplay's work at the NMI's start for these screens (`net_nmi`,
+     some 130 cycles: the stub's in-line switch, `net_scan`, the
+     `net_ready` check) can go: decide the tick at the NMI's end for the
+     next NMI, where nothing is pressed for time, and leave the start
+     only `bit` a flag. The main code's place is the hard part: ask
+     whether it waits from the main code itself (each wait in
+     NET_WAITS setting a flag as it loops, clearing it as it leaves),
+     not from the stack;
+   - the screen's own handler (bank 4's `FAR_CALL 4,#0` at `$8E7B`) runs
+     its bank switches through the stub, each some 40 cycles more than
+     AxROM's single write: a quicker switch there (the plan's item B).
+   Check LOCAL GAME's upgrades' screen too: if it jumps as well, the stub
+   is the cause, not the session.
+3. **The frame time** (step 5 below). In a session the race's NMI runs
+   past the next vblank in some 18% of frames on race 1 (simulation): each
+   is a frame with no tick, and the race runs at some 82% of its speed,
+   which on hardware felt slow. `make bench` over the 40 races first, then
+   the cuts the plan lists (A, C, G, then B, D, E), each measured.
+4. **The delay.** A tick is decided as the NMI begins, before its
+   exchange, from the buttons earlier exchanges brought: a frame more than
+   Rescue Rangers'. In the race the decision is already after the PPU's
+   writes (`net_read_pads`): the exchange could move before it too, at the
+   controllers' read, if the frame time leaves room, which takes the frame
+   back. On hardware the delay felt worse in places: probably where frames
+   run long (3).
+5. **The season's end in a session** goes to the title, which a session
+   does not pass by (`net_title` passes it only for a session just
+   begun): decide what a session does there (back to the initials, or the
+   menu), and test it (`tests/test_ticks.py` reaches the season's end).
+6. Then the plan's step 6: hardware for all of it, `make bps`, and every
+   document that lists the programs (the nes-netplay-port skill's
+   "Shipping a change"), the CHANGELOG line, and a pull request.
+
+**Lessons for the work (2026-11-30):**
+
+- The race's NMI, and the other screens', have to write to the PPU and
+  turn the picture on within the vblank, and the original leaves little
+  room: about 65 cycles in the race, 185 on the upgrades' screen. Anything
+  the netplay adds before those writes is paid for there. The simulated
+  console checks it now (`frame.scrolled`, `frame.late_writes`,
+  `frame.dma_end`, `frame.top_pages`), but it does not model what happens
+  when the timing is missed: an OAM DMA past the vblank with the picture
+  on, which the PPU drops, or sprite 0 with nothing to hit, on which the
+  race's NMI waits for ever. Try every change to the NMI's timing in
+  Mesen too (`tools/mesen_run.py --bridge`, against `host/peer_player.py
+  HOST --by-address --port 6505` with the bridge's `--peer-port 6505`).
+- Every bank switch picks AxROM's first screen; in a session the stub's
+  switch picks `net_nt`, and whatever sets it (the split's IRQ, the race's
+  controllers' read) has to put it back before the NMI writes tiles.
+- A tick taken in one place and the buttons read in another can part:
+  the read now catches up, but anything else counted per NMI and per
+  tick is to be checked the same way.
+- In a session, NMI modes whose handler has the game's logic (the race,
+  the initials, the results) must leave it out of a stall and a lag, and
+  so must anything that queues work for the PPU (the race's tiles).
 
 ## The menu
 
