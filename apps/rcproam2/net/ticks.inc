@@ -1154,12 +1154,48 @@ net_shop_work:
 .ifdef NET_SHOP_DUMP
     ; The debug build (make debug): Select and Start held on either
     ; controller in the shop, both consoles' RAM to their nesp32s as for a
-    ; desync (net_differ), and the session ends.
+    ; desync (net_differ), and the session ends. With Select and B, the
+    ; screen's nametable (the first 1 KB at $2000) in place of $0400-$07FF:
+    ; what the console drew, which the dump of the RAM does not say.
     lda PADS_HELD
     ora PADS_HELD + 1
     and #BUTTON_START | $20
     cmp #BUTTON_START | $20
+    beq @dump
+    lda PADS_HELD
+    ora PADS_HELD + 1
+    and #$40 | $20
+    cmp #$40 | $20
     bne :+
+    lda #$00
+    sta PPUMASK
+    lda #$20
+    sta PPUCTRL                 ; +1 a write, as the shop has it
+    sta PPUADDR
+    lda #$00
+    sta PPUADDR
+    lda PPUDATA                 ; the read's buffer
+    ldx #$00
+@screen:
+    lda PPUDATA
+    sta $0400,x
+    lda PPUDATA
+    sta $0500,x
+    inx
+    bne @screen
+    lda #$22
+    sta PPUADDR
+    lda #$00
+    sta PPUADDR
+    lda PPUDATA
+@screen2:
+    lda PPUDATA
+    sta $0600,x
+    lda PPUDATA
+    sta $0700,x
+    inx
+    bne @screen2
+@dump:
     ldx #NET_CODE_BANK
     ldy #NET_DIFFER
     jmp FAR_CALL
