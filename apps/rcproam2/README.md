@@ -325,6 +325,21 @@ RAM from the shop (Select and Start), or the screen's nametable in place
 of `$0400`-`$07FF` (Select and B); its dumps showed the game and the
 nametable right, which left the CHR.
 
+With the tables right, the shop's upper half then changed its tiles now
+and then with nobody pressing anything, and the screen jumped as buttons
+were pressed (a real NES, 2026-12-02). A frame with none of the shop's
+NMI keeps the lower half's table and the pattern table from its top. Two
+made such frames: the digest, some 10,000 cycles at the end of the NMI
+of the tick `CHECK_AT`, after the split, ran past the next vblank (in the
+simulation a frame in 256 had no NMI); and a stall, which ran none of the
+shop's NMI, only its music. Now the digest is taken in the shop's own
+wait before its split (`net_shop_wait`, in place of its 5,000-cycle busy
+loop; bank 4 has its own copy of the digest's code, `net/digest.inc`,
+since `FAR_CALL` comes back to bank 0), and a stall in the shop runs its
+NMI as a lag (`net_nmi_stall`). In the simulation, with replies late,
+no shop frame went without its NMI. The jumps were not seen there; that
+they were these frames is a guess.
+
 Chasing that, a Start left over into the shop was found and cleared
 (`net_shop_begin`): the shop's work reads the buttons the last tick read,
 and its load is all lags, which read none, so the Start that left the

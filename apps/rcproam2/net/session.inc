@@ -141,6 +141,7 @@ net_session_begin:
     sta net_unheard
     sta net_end
     sta net_skips
+    sta net_checked
     lda #$ff
     sta net_margin
     lda #NET_JOIN_TICKS
@@ -244,6 +245,8 @@ net_exchange_nmi:
     lda net_tick
     cmp #CHECK_AT + 1           ; the tick just taken was CHECK_AT
     bne @ticks
+    asl net_checked             ; taken already, in the shop's wait (net_shop_wait)
+    bcs @ticks
     bit net_irq_on              ; in the race, the split's IRQs may come meanwhile:
     bpl :+                      ; some 10,000 cycles, which may run past its lines
     cli
@@ -424,43 +427,7 @@ net_store:
 ; bits round and not through the carry, and EORed: a step that loses
 ; nothing, so that one byte that differs always makes the digest differ.
 net_digest:
-    lda #$00
-    ldy #$00
-@range:
-    ldx net_digest_ranges+1,y
-    stx net_temp                ; where it ends
-    ldx net_digest_ranges,y
-@zero:
-    cmp #$80                    ; bit 7 into carry: a rotate of A alone
-    rol a
-    eor $00,x
-    inx
-    cpx net_temp
-    bne @zero
-    iny
-    iny
-    cpy #net_digest_ranges_end - net_digest_ranges
-    bne @range
-    ldx #$00
-@pages:
-    cmp #$80
-    rol a
-    eor $0400,x
-    cmp #$80
-    rol a
-    eor $0500,x
-    cmp #$80
-    rol a
-    eor $0600,x
-    inx
-    bne @pages
-    rts
-
-; The zero page in the digest: from each first byte to before each second.
-net_digest_ranges:
-    .byte $00, $81, $82, $83, $90, $98, $AA, nesp_tries
-    .byte net_nt + 1, $D6, $FB, nesp_ptr
-net_digest_ranges_end:
+    NET_DIGEST_CODE
 .assert nesp_rx_data = $89 && nesp_tx_data = $9A && nesp_rx_end = $9B, error
 .assert nesp_tries = $AC && net_nt = $AD && nesp_ptr = $FE, error, "the digest's ranges"
 

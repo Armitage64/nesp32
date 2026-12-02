@@ -132,4 +132,6 @@ net_boot        = NET_RAM + $E00
 NET_BOOT_MARK   = $4E
 NET_BOOT_CHECK  = $B1
 
+.include "digest.inc"
+
 .endif
