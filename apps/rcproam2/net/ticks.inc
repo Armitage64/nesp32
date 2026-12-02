@@ -52,7 +52,9 @@ net_count       = $6002         ; 2 bytes: a delay's ticks to go
 net_where       = $6004         ; 3 bytes: the bank and address the NMI came at
 net_session     = $6007         ; bit 7: in a session
 net_irq_at      = $6008         ; the line the MMC5's IRQ is set for
-net_irq_on      = $6009         ; bit 7: the split's IRQ is on (a session's race)
+net_irq_on      = $6009         ; bit 7: the split's IRQ is on (a session's race);
+                                ; NET_IRQ_OVER: off, the race over, until the next
+NET_IRQ_OVER    = $40
 net_nt          = $AD           ; the screen a bank switch picks (net/cart.inc): NT_A or NT_B.
                                 ; Zero page (one the game was never seen to read), for the
                                 ; NMI's stub, which has a byte for it
@@ -394,8 +396,17 @@ net_resolve_x:                  ; handler itself: the stack as net_scan's has it
 ; (net_made, in the sprite-0 wait): the tick that takes the digest, and
 ; the NMI that asks for the line's rate, go as before. In a stall the
 ; exchange is made at the split (net_race). The serial routines count
-; cycles: the I flag is set for it, and clear again after, as the work
-; had it, so that an IRQ held meanwhile comes.
+; cycles: the late NMI's send is made with the I flag set, and clear again
+; after, as the work had it, so that an IRQ held meanwhile comes.
+;
+; The exchange at the work's end is made with the I flag clear: a reply late
+; on the nesp32 (up to NESP_TIMEOUT, 4.15 ms) held the split's IRQs past
+; line 239 with it set, and the next frame's top was the playfield's screen
+; (seen on a real NES, 2026-12-02; in the simulation, 3 ms one reply in
+; ten, 5 frames in 600). Begun before NET_IRQ_MARK, it ends before line 239
+; unless the reply is that late, and then NET_IRQ_TOP's IRQ, which comes in
+; the middle of it, spoils the reply, which is not heard; the next NMI
+; catches up (net_decide).
 net_race_end:
     lda NMI_MODE_NUMBER
     bne @done
@@ -423,13 +434,20 @@ net_race_end:
     rts
 @now:
     lda #$80                    ; one try, and not heard until it is: a reply
-    sta net_end                 ; waited for twice, with the I flag set, could
-    sta net_unheard             ; hold the split's IRQs into the next frame
+    sta net_end                 ; waited for twice could run into the next frame
+    sta net_unheard
     sei
+    bit net_past                ; and the IRQ for the picture's foot set now, not
+    bmi :+                      ; by NET_IRQ_MARK's, which only sets it
+    lda #NET_IRQ_TOP
+    sta net_irq_at
+    sta MMC5_IRQ_LINE
+    bit MMC5_IRQ_STAT
+:   cli                         ; and taken during the exchange: see below
     jsr net_exchange_once
     lda #$00
     sta net_end
-    cli
+    cli                         ; the digest's sets it (net_exchange_nmi)
 @done:
     rts
 
@@ -867,11 +885,25 @@ net_split:
 ; a session, the MiSTer's console (2026-12-01) went wrong on the results'
 ; screen, a byte of the sprites' drawing ($B7) spoiled in a busy loop with
 ; the NMI off, and its picture shook on the continue screen after.
+;
+; The race's NMI comes once more after net_race_over, and turned the IRQ on
+; again (net_race): on the results' screen and the shop, set for the
+; status bar's lines, it came when the digest cleared the I flag
+; (net_exchange_nmi), and the screen was the status bar's nametable from
+; then on, the screen's own writes going to it too. On a real NES the
+; results flashed once, and a player's options in the shop were missing
+; (2026-12-02). So the race over leaves it off (NET_IRQ_OVER) until this.
+; Both in the NETIRQ code, for bank 0's room.
+.pushseg
+.segment "NETIRQ"
 net_race_wait:
     bit net_session
     bpl :+
     lda #$80
     sta net_display
+    lda net_irq_on              ; a race again: its NMI turns the split's IRQ on
+    and #$80
+    sta net_irq_on
     cli
 :   jmp RACE_WAIT
 
@@ -879,14 +911,16 @@ net_race_over:
     bit net_session
     bpl :+
     sei
+    lda #NET_IRQ_OVER           ; the status bar's split by the IRQ, off, and not
+    sta net_irq_on              ; on again until the next race (net_race)
     lda #$00
     sta net_display
-    sta net_irq_on              ; and the status bar's split by the IRQ, off
     sta MMC5_IRQ_STAT
     .assert NT_A = 0, error
     sta net_nt
     sta MMC5_NT
 :   jmp RACE_RESULTS
+.popseg
 
 net_tiles_sent:
     bit net_display
@@ -907,9 +941,11 @@ net_race:
     bpl @go
     bit net_irq_on              ; the split's IRQ, from the race's first NMI
     bmi :+
+    bvs :+                      ; not after it is over (net_race_over)
     lda #NET_IRQ_TOP
     sta net_irq_at
     sta MMC5_IRQ_LINE
+    bit MMC5_IRQ_STAT           ; one its line set while it was off, not now
     lda #$80
     sta net_irq_on
     sta MMC5_IRQ_STAT
@@ -1026,16 +1062,46 @@ net_delay_4_wait:
 ; by FAR_CALL from $8E74. Like the race's, it runs the screen: each player's
 ; choice and the shop's end (A136), its pictures, drawn a part an NMI
 ; ($BF, $FB: A085, A568), and $04D0, counted down at its end. So a lag,
-; which may come on one console and not the other, does none of that:
-; here, once the writes to the PPU are done, it is found out whether this
-; NMI is a tick (net_resolve), and the work is done in a tick only; the
-; delay and the split after it as ever. What comes before, over again in a
-; lag, does the same the second time ($C8 and $C4 set, the pictures sent
-; again). On hardware (2026-12-02) a session went apart in the shop, one
+; which may come on one console and not the other, does none of that: it
+; is found out whether this NMI is a tick (net_resolve), and the work is
+; done in a tick only (net_shop_work); the delay and the split after it as
+; ever. On hardware (2026-12-02) a session went apart in the shop, one
 ; console's $BF, $D0, $D3 and $04D0 a step ahead of the other's.
-; The stack here has this call's return, net_far_call's, the handler's
+;
+; Nor is what comes before the work drawn in a lag (net_shop_draw): it is
+; not the same the second time. A picture is sent a part an NMI ($0125-
+; $0127, its place and rows, set by the work, A568), and the sending counts
+; the rows down (A09B): after a lag that sent them, the next tick sent 256
+; rows from where the last ended, 4 KB over the screen. On a real NES, with
+; the work in a tick only, player 1's choices were missing from the shop
+; (2026-12-02), likely that. So the tick is found out at the NMI's start:
+; the shop has time to spare, its NMI waiting some 5,000 cycles for the
+; split.
+;
+; The stack in both has this call's return, net_far_call's, the handler's
 ; call of FAR_CALL, then NMI_MODE's: net_resolve's from net_tail, but two
 ; more.
+net_shop_draw:
+    bit net_session
+    bpl @tick
+    tsx
+    inx
+    inx
+    jsr net_resolve_x
+    bit net_ticking
+    bpl @none
+@tick:
+    jsr L4_A09B
+    lda $BF
+    bne @none
+    jsr L4_A066
+    jsr L4_9BA4
+    jsr L4_9AF0
+    jsr L4_9FC8
+    jsr L4_A8EB
+@none:
+    rts
+
 net_shop_work:
     bit net_session
     bpl @tick

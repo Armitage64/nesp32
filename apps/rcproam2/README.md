@@ -279,10 +279,24 @@ a time in the replies after: the console asks the nesp32 for PEER's WIDE
 ticks (`docs/PROTOCOL.md`). At a delay of 2 the next tick is needed at the
 next decision, so if it is not there the race's read makes an exchange
 first (`net_decide`, `NET_CATCH`), where the race's exchange used to be.
-The exchange at the work's end is tried once (`net_end`), and the digest
-is taken with the IRQs let in: either held with the I flag set past line
-239 would leave the next frame's top with the playfield's screen (the mark's IRQ, if
-it comes in the vblank, switches to the status bar's at once).
+The exchange at the work's end is tried once (`net_end`), and it and the
+digest are made with the IRQs let in: either held with the I flag set past
+line 239 would leave the next frame's top with the playfield's screen (the
+mark's IRQ, if it comes in the vblank, switches to the status bar's at
+once). The first version set the I flag for the exchange, and on a real
+NES (2026-12-02) the top of the screen flashed now and then: a reply late
+on the nesp32 held the IRQs with it. In the simulation, with one reply in
+ten 3 ms late, 5 frames in 600 a side had the playfield's screen at the
+top; with the IRQ for line 239 set before the exchange and let in during
+it, none. An IRQ in the middle of a reply spoils it, which then counts as
+not heard, and the next NMI catches up.
+
+The race's NMI comes once more after the race is over, and turned the
+split's IRQ on again (`net_race`): it came on the results' screen and in
+the shop whenever the digest let IRQs in, and switched the screen to the
+status bar's nametable. The results' screen flashed once on a real NES
+(2026-12-02). Now the race over leaves it off (`NET_IRQ_OVER`) until the
+next race's `net_race_wait`; in the simulation no IRQ comes between.
 
 The shop between races (mode 2) is run from its NMI, as the race is:
 bank 4's `$9F45`, by `FAR_CALL` from `$8E74`, takes each player's choice,
@@ -293,8 +307,19 @@ that lagged where the other did not went a step ahead: on hardware
 `$D0`, `$D3` and `$04D0` a step ahead of the other's (both nesp32s'
 kept dumps). Now the shop's NMI finds out whether it is a tick once its
 writes to the PPU are done (`net_shop_work`, with `net_resolve`), and
-does the shop's work in a tick only; a lag still sends the pictures and
-makes the split, which do the same the second time.
+does the shop's work in a tick only.
+
+That was not all: the pictures are sent a part an NMI, from a buffer the
+work fills (`$0125`-`$0127`: where, and how many rows), and the sending
+counts the rows down (`A09B`). A lag that sent them left the count at 0,
+and the next tick sent 256 rows, 4 KB over the screen. On a real NES
+(2026-12-02) player 1's choices were missing from the shop, likely that.
+Now the shop's NMI finds out whether it is a tick at its start
+(`net_shop_draw`; it waits some 5,000 cycles for its split, so has time),
+and in a lag draws nothing either. The simulation's shop has no lags, so
+a test made one fast tick in four a lag on one console: with the drawing
+in lags the two screens differed in 645 tiles; without, in none, and the
+games stayed alike.
 
 The tests (`tests/test_lockstep.py`, `tests/test_ticks.py`) run two
 consoles, each with nesp32's firmware built for this computer, with a
