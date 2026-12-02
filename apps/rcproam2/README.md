@@ -53,13 +53,6 @@ lines, all under `.ifdef NETPLAY`, each the length of what it replaces,
 so that `build/rcproam2.nes` stays the original. `make` builds it and
 `build/rcproam2_net.nes`, the netplay ROM.
 
-`make delay3` builds `build/rcproam2_net_delay3.nes`: the same, but its
-delay is never below 3 (`NET_DELAY_MIN`), whatever the nesp32 advises. At
-3 a late NMI's exchange is left out with a tick to spare
-(`net_race_end`). In the simulation (race 1, 1,500 frames) it had 4.7
-frames in 100 without a tick against 6.4 at the delay of 2 the nesp32
-advises there; on hardware it is still to be tried (2026-12-02).
-
 Edit `build/src`, then `make patches`, and `make` straight after: until
 `make` has run, `patches/` is newer than the copy, and the next `make`
 copies the sources afresh from it.
@@ -358,6 +351,11 @@ next race, the same game at every tick.
 - **The game's RAM is all cleared at `$8813`**, but for the stack's page,
   just before the title: a session can start there from any console's
   state.
+- **A delay of 3 is not worth it.** A build held at 3 (commit 4de506a,
+  taken out again) dropped fewer frames in the simulation (race 1: 4.7 in
+  100 against 6.4), but on a real NES (2026-12-02) its input delay was
+  plainly worse and its frame rate felt little better. The session stays
+  at the nesp32's advice.
 - **The game's logic is in its NMI handlers**, in the race and on the
   initials screen at least, so a stall has to leave them out, not only the
   main code.

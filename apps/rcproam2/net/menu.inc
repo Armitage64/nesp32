@@ -261,7 +261,7 @@ menu_enter:
     bpl @clear
     lda #STATE_NONE             ; and no hello yet: whatever the nesp32
     sta menu_state              ; was doing ends with that
-    lda #.max(NET_DELAY, NET_DELAY_MIN)
+    lda #NET_DELAY
     sta menu_delay
     ; No sprites but the cursor, the title's own. The game's NMI puts the
     ; title's back as the game goes on.
@@ -821,13 +821,8 @@ menu_link:
     lda nesp_reply+5
     beq :+
     cmp #NET_DELAY_MAX+1
-    bcs :++
-.if NET_DELAY_MIN > 1
-    cmp #NET_DELAY_MIN
     bcs :+
-    lda #NET_DELAY_MIN
-.endif
-:   sta menu_delay
+    sta menu_delay
 :
     ldx #12
     jsr menu_octets_to_digits
