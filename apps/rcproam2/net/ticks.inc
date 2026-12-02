@@ -1104,6 +1104,20 @@ net_shop_begin:
     rts
 
 net_shop_draw:
+    ; The shop has 8x16 sprites, the background's table at $0000 above its
+    ; split and at $1000 below ($20, then $38 at $9FB0): the MMC5 fetches
+    ; the background by its second set then, one 4 KB bank for both tables,
+    ; and with $512B always 1 the upper half showed the lower's tiles. The
+    ; pictures of players 1 and 3 have the same tiles, one in each table,
+    ; so player 1's panel showed player 3's picture, the car at the start
+    ; line, whatever player 1 chose (Mesen and a real NES, 2026-12-02; the
+    ; simulated console keeps no CHR banks). So $512B is 0 from here to the
+    ; split, where net_shop_tail makes it 1; and $5127 after, so that the
+    ; first set is the one written last, which $2007 goes by.
+    lda #$00
+    sta MMC5_CHR_BG
+    lda #$01
+    sta MMC5_CHR_HI
     bit net_session
     bpl @tick
     lda #$00
@@ -1223,6 +1237,9 @@ net_shop_work:
 ; Its end, after the split ($9FB3): in a lag, back to net_far_call, past
 ; $04D0 and A291. Else $04CF, which it looks at.
 net_shop_tail:
+    lda #$01                    ; the lower half's background, the table at $1000
+    sta MMC5_CHR_BG             ; (net_shop_draw), and the first set written
+    sta MMC5_CHR_HI             ; last again, for $2007 (net/cart.inc)
     bit net_ticking
     bmi :+
     pla
