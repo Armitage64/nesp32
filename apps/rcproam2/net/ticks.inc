@@ -67,6 +67,11 @@ net_fc          = $6011         ; FRAME_COUNT as net_nmi began, for a lag to put
 net_made        = $6012         ; bit 7: the exchange's request is made, to be sent (net_exchange_early)
 net_sent        = $6013         ; ticks of this console's buttons in the request
 net_told        = $6014         ; not 0: the request has this console's report
+net_past        = $6015         ; bit 7: the race's NMI is past NET_IRQ_MARK (net_irq)
+net_wide        = $6016         ; bit 7: the nesp32's short replies have two ticks' room (WIDE)
+net_skips       = $6017         ; the race's exchanges left out, late (net_race_end)
+net_unheard     = $6018         ; bit 7: the last race NMI's reply was not heard
+net_end         = $6019         ; bit 7: the exchange at the race's work's end: one try
 NET_IRQ_RAM     = $7000         ; where net_irq runs: the reset copies it there
 
 ; --- the status bar's split, by the MMC5's scanline IRQ -------------------------
@@ -93,6 +98,13 @@ NET_IRQ_RAM     = $7000         ; where net_irq runs: the reset copies it there
 ; bar's (net_nt). An IRQ that is not the MMC5's (the game turns the
 ; DMC's on, though it plays no samples) is only acknowledged.
 NET_IRQ_TOP     = 239
+; The line past which the race's NMI, once its work is done, leaves its
+; exchange out (net_race_end): the exchange and the music after it would
+; run past the vblank, and the frame after would have no NMI. Some 1,850
+; cycles of exchange and 1,400 of music, 29 lines, before line 241.
+.ifndef NET_IRQ_MARK
+NET_IRQ_MARK    = 208
+.endif
 NET_SPLIT_BELOW = 2             ; lines below sprite 0's Y: where the race's NMI splits
 NET_SPLIT_WAIT  = 8             ; 7 cycles each, before the split's write
 SPRITE0_Y       = $0200
@@ -106,6 +118,8 @@ net_irq:
     lda net_irq_at
     cmp #NET_IRQ_TOP
     beq @top
+    cmp #NET_IRQ_MARK
+    beq @mark
     ; The MMC5's IRQ for a line comes as the line before it begins (in
     ; Mesen); the race's own split is in the gap between the two. So the
     ; playfield's screen goes in some 95 cycles after the IRQ, dots 256 to
@@ -119,6 +133,13 @@ net_irq:
     lda #NT_A                   ; the playfield's, from the split down
     sta MMC5_NT
     sta net_nt
+    lda #NET_IRQ_MARK
+    bne @set
+@mark:
+    lda #$80                    ; late for the exchange (net_race_end)
+    sta net_past
+    bit PPUSTATUS               ; held into the vblank by an exchange's I flag:
+    bmi @top                    ; the status bar's screen now, the line passed
     lda #NET_IRQ_TOP
     bne @set
 @top:
@@ -364,6 +385,54 @@ net_resolve_x:                  ; handler itself: the stack as net_scan's has it
 @sure:
     rts
 
+; The end of the race's NMI in a tick, its work done (net_tail): its
+; exchange, which came before the work, after the split, and made the
+; frames that ran long run past the next vblank. Here it is left out when
+; the NMI is past NET_IRQ_MARK (net_past), as the frames whose work ran
+; long are: the ticks it would have brought come two at a time in the
+; exchanges after (WIDE, net_wide). Only once the request is made
+; (net_made, in the sprite-0 wait): the tick that takes the digest, and
+; the NMI that asks for the line's rate, go as before. In a stall the
+; exchange is made at the split (net_race). The serial routines count
+; cycles: the I flag is set for it, and clear again after, as the work
+; had it, so that an IRQ held meanwhile comes.
+net_race_end:
+    lda NMI_MODE_NUMBER
+    bne @done
+    bit net_ticking
+    bpl @done
+    bit net_made
+    bpl @now
+    bit net_wide
+    bpl @now
+    bit net_past
+    bpl @now
+    lda #$00                    ; late: sent, but not heard; made again in
+    sta net_made                ; the next NMI
+    inc net_skips
+    lda #$80
+    sta net_unheard
+    lda net_delay               ; at a delay of 3 or more the other console has a
+    cmp #$03                    ; tick to spare, and the request waits for the next
+    bcs @done                   ; NMI; at 2 it is sent now, or the other would stall
+    sei
+    ldx #NET_CODE_BANK
+    ldy #NET_SEND
+    jsr FAR_CALL
+    cli
+    rts
+@now:
+    lda #$80                    ; one try, and not heard until it is: a reply
+    sta net_end                 ; waited for twice, with the I flag set, could
+    sta net_unheard             ; hold the split's IRQs into the next frame
+    sei
+    jsr net_exchange_once
+    lda #$00
+    sta net_end
+    cli
+@done:
+    rts
+
 ; In a session, whether the main code waits for this NMI (net_waiting $80)
 ; or is at work, a lag (00): from net_nmi, and in the race from
 ; net_read_pads. From both the stack has this call's return, another
@@ -416,7 +485,21 @@ net_scan_x:
 net_decide:
     jsr net_ready_now
     bit net_ready
+    bmi @ready
+    ; Not here, after a late NMI whose reply was not waited for (net_race_end):
+    ; an exchange now, before the decision, as the race's came before its
+    ; work, and the NMI's own at its end as ever.
+    bit net_unheard
     bpl net_decide_stall
+    lda #$00
+    sta net_unheard
+    ldx #NET_CODE_BANK
+    ldy #NET_CATCH
+    jsr FAR_CALL
+    jsr net_ready_now
+    bit net_ready
+    bpl net_decide_stall
+@ready:
     lda net_tick
     cmp #CHECK_TICK
     bne net_take_tick
@@ -736,6 +819,7 @@ net_tail:
     bit net_session
     bpl :+
     jsr net_resolve             ; a tick or a lag (mode 2's comes before its read)
+    jsr net_race_end            ; the race's exchange, if there is time
 :   bit net_ticking
     bpl :+
     inc net_ticks
@@ -760,10 +844,12 @@ net_split:
     sta net_nt
     bit net_irq_on
     bpl :+
-    lda #NET_IRQ_TOP
+    lda #NET_IRQ_MARK
     sta net_irq_at
     sta MMC5_IRQ_LINE
     bit MMC5_IRQ_STAT
+    lda #$00
+    sta net_past
 :   rts
 
 ; The main code's call of RACE_WAIT once a race is set up ($88A9), and its
@@ -819,7 +905,6 @@ net_tiles_sent:
 net_race:
     bit net_session
     bpl @go
-    jsr net_exchange_once
     bit net_irq_on              ; the split's IRQ, from the race's first NMI
     bmi :+
     lda #NET_IRQ_TOP
@@ -830,6 +915,7 @@ net_race:
     sta MMC5_IRQ_STAT
 :   bit net_ticking
     bmi @tick
+    jsr net_exchange_once       ; a stall: the exchange now (a tick's: net_race_end)
     pla
     pla
     jmp NMI_TAIL

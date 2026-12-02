@@ -31,10 +31,10 @@
 ; stub's FAR_CALL reads each address from the bank's first bytes.
 net_entries:
     .addr net_differ, net_exchange_nmi, menu_frame, net_session_begin, net_drop
-    .addr net_exchange_early
+    .addr net_exchange_early, net_exchange_send, net_exchange
 .assert net_entries = $8000, error, "FAR_CALL reads the bank's table at $8000"
 .assert NET_DIFFER = 0 && NET_EXCHANGE = 2 && NET_MENU = 4 && NET_BEGIN = 6, error
-.assert NET_DROP = 8 && NET_EARLY = 10, error
+.assert NET_DROP = 8 && NET_EARLY = 10 && NET_SEND = 12 && NET_CATCH = 14, error
 
 .define NESP_APP "RCP2"
 NESP_APP_VERSION = 1
@@ -137,6 +137,10 @@ net_session_begin:
     sta net_late
     sta net_tune
     sta net_silent
+    sta net_wide                ; one tick a reply, until WIDE is answered (net_rate)
+    sta net_unheard
+    sta net_end
+    sta net_skips
     lda #$ff
     sta net_margin
     lda #NET_JOIN_TICKS
@@ -240,7 +244,11 @@ net_exchange_nmi:
     lda net_tick
     cmp #CHECK_AT + 1           ; the tick just taken was CHECK_AT
     bne @ticks
-    jsr net_digest
+    bit net_irq_on              ; in the race, the split's IRQs may come meanwhile:
+    bpl :+                      ; some 10,000 cycles, which may run past its lines
+    cli
+:   jsr net_digest
+    sei
     sta net_check
 @ticks:
     jsr net_exchange_reads
@@ -261,6 +269,8 @@ net_exchange_nmi:
     sta net_made
     jsr nesp_short_send
     bcc :+
+    bit net_end
+    bmi :+                      ; once only at the race's work's end
     jsr nesp_short_send         ; once more, as net_ask
 :   jmp net_exchange_heard
 
@@ -293,6 +303,30 @@ net_exchange_early:
     lda #$80
     sta net_made
 @none:
+    rts
+
+; A late race NMI's end (net_race_end): the request made in the sprite-0
+; wait is sent, so that this console's buttons go on time, but its reply
+; is not waited for, some 830 cycles. It is not heard, so the nesp32 is
+; not taken to hold what it was sent: the next request sends the same
+; again, which the nesp32 passes over, and the other's buttons it would
+; have brought come in the replies after, two at a time (WIDE).
+net_exchange_send:
+    ldx #$00
+@send:
+    lda nesp_tx,x
+.ifdef NESP_SHORT_PERIOD
+    bit nesp_fast
+    bpl @link
+    jsr nesp_fast_tx_byte       ; at the session's rate; preserves X
+    jmp @sent
+@link:
+.endif
+    jsr nesp_tx_byte            ; preserves X
+@sent:
+    inx
+    cpx nesp_tx_len
+    bne @send
     rts
 
 ; This console's buttons for the tick net_delay ahead of the next, read
@@ -526,7 +560,10 @@ net_exchange_make:
     ldy #$00
     sty net_told
     iny
-    rts
+    bit net_wide
+    bpl :+
+    iny                         ; room for two of the other's (WIDE)
+:   rts
 
 net_exchange_heard:
     bcs @missed
@@ -548,23 +585,22 @@ net_exchange_heard:
 @acks:
     lda #$00
     sta net_rate_misses
+    sta net_unheard             ; heard: nothing to catch up (net_decide)
     lda net_acked               ; the nesp32 holds what it was sent
     clc
     adc net_sent
     sta net_acked
     pla
     beq @exit
-    lda net_have
-    sec
-    sbc net_tick
-    cmp #RING
-    bcs @exit                   ; no room: it is asked for again
-    lda net_have
-    and #RING-1
-    tax
+    sta net_temp                ; how many of the other's came: 1, or 2 (WIDE)
     lda nesp_rx+3
-    sta net_remote,x
-    inc net_have
+    jsr net_heard_one
+    bcs @exit
+    lda net_temp
+    cmp #$02
+    bne @exit
+    lda nesp_rx+4
+    jsr net_heard_one
 
 @exit:
     rts
@@ -575,6 +611,28 @@ net_exchange_heard:
 @drop:
     jmp net_drop
 
+; A tick of the other's buttons (A), the next it lacks, kept if there is
+; room: carry set if not, and it is asked for again.
+net_heard_one:
+    pha
+    lda net_have
+    sec
+    sbc net_tick
+    cmp #RING
+    bcs @full
+    lda net_have
+    and #RING-1
+    tax
+    pla
+    sta net_remote,x
+    inc net_have
+    clc
+    rts
+@full:
+    pla
+    sec
+    rts
+
 ; A short request of count A, whose reply is to have Y bytes of data, and
 ; the same once more if no reply to it is heard. Carry and A as nesp_short
 ; leaves them.
@@ -582,9 +640,16 @@ net_ask:
     pha
     jsr nesp_short
     bcc @heard
+    bit net_end
+    bmi @once                   ; once only at the race's work's end
     pla
     ldy nesp_count              ; as it was asked
     jmp nesp_short
+
+@once:
+    pla
+    sec
+    rts
 
 @heard:
     tax
@@ -602,6 +667,24 @@ net_rate:
     sta net_rate_ask
     sta net_rate_misses
     inc net_rate_tries
+    ; And WIDE: a reply with room for two ticks of the other's, so that the
+    ; race may leave out a late NMI's exchange (net_race_end) and catch up.
+    ; A nesp32 without it says NO_OP, and the replies stay one tick's.
+    lda #NESP_SVC_PEER
+    ldx #NESP_PEER_WIDE
+    ldy #$00
+    jsr nesp_call
+    bcs @rate
+    cmp #NESP_ST_OK
+    bne @rate
+    lda nesp_reply_len
+    cmp #$01
+    bne @rate
+    lda nesp_reply
+    beq @rate
+    lda #$80
+    sta net_wide
+@rate:
     lda #NESP_SHORT_PERIOD
     sta nesp_request
     lda #NESP_SVC_PEER

@@ -182,6 +182,39 @@ order, each measured with `make bench`:
 then the table's C and G. A full-duplex exchange, both wires at once, is
 in `docs/TODO.md`, for all the games that use short frames.
 
+On hardware (2026-12-02, two nesp32s) the race still felt slow, worse in
+places, with 1 to 3 in. The cuts left would come to some 900 to 1,200
+cycles, and the full-duplex link to some 500: not enough. So the
+exchange moved instead, out of the frames that run long (README, "The
+race's exchange comes after its work"), with PEER's WIDE in the
+firmware. A prototype, in the simulation only so far. `make bench`, the
+same frames:
+
+| | Delay 2 (the session's own) | Delay 3 (held: `--delay 3`) |
+|---|---|---|
+| races 1 to 10, before (`c322570`) | 13.8 | 13.7 |
+| races 1 to 10, the exchange after the work | 9.8 | 5.6 |
+| all 40, before | 14.2 | |
+| all 40, the exchange after the work | 9.7 | 5.2 |
+
+Worst at delay 2: race 20 (32.9), 3 (22.8), 29 (21.6); at 3: race 20
+(17.8), 3 (14.0), 35 (10.2).
+
+At delay 2 a frame whose reply is not waited for needs the tick it would
+have brought at the next decision, and the exchange made there for it
+often makes that frame late too. At 3 there is a tick to spare. What is
+left: the frames whose work alone ends past line 220 or so, where the
+music still has to come before the vblank. Some of that is the session's
+too: in race 1 the split comes some 4.5 lines later than the original's,
+and `net_far_call` costs some 30 cycles a call more than the original's
+stub, 13 calls a frame. (The session's race also draws more sprites than
+the original's in the same frames: a different race, not the netplay's
+cost.)
+
+Before hardware: the firmware with WIDE on both nesp32s (without it the
+ROM asks, gets NO_OP, and makes every exchange at the work's end, never
+leaving one out).
+
 ## The cartridge: MMC5
 
 AxROM has no PRG RAM. The session's state would fit in the 2 KB (below),

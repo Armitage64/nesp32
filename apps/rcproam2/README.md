@@ -264,6 +264,26 @@ begins; the race's own split is in the gap between the two, so the
 handler waits some 55 cycles before it writes. Without the wait the
 status bar's last line showed the playfield's from its middle.
 
+**The race's exchange comes after its work** (2026-12-02, simulation
+only). After the split it cost some 2,000 cycles of every frame, and the
+frames whose work runs long ran past the next vblank and lost the frame
+after. Now, in a tick, the exchange is made once the race's work is done
+(`net_race_end`, from `net_tail`), where most frames have time to spare:
+the split's IRQ has a third line, `NET_IRQ_MARK` (208), whose IRQ sets
+`net_past`, and an NMI past it leaves its exchange out. At a delay of 2
+it still sends its request (`net_exchange_send`), so that its buttons
+reach the other console on time, but does not wait for the reply; at 3
+or more it sends nothing. The ticks of the other's it missed come two at
+a time in the replies after: the console asks the nesp32 for PEER's WIDE
+(with the line's rate), after which a short TICKS reply has room for two
+ticks (`docs/PROTOCOL.md`). At a delay of 2 the next tick is needed at the
+next decision, so if it is not there the race's read makes an exchange
+first (`net_decide`, `NET_CATCH`), where the race's exchange used to be.
+The exchange at the work's end is tried once (`net_end`), and the digest
+is taken with the IRQs let in: either held with the I flag set past line
+239 would leave the next frame's top with the playfield's screen (the mark's IRQ, if
+it comes in the vblank, switches to the status bar's at once).
+
 The shop between races (mode 2) is run from its NMI, as the race is:
 bank 4's `$9F45`, by `FAR_CALL` from `$8E74`, takes each player's choice,
 ends the shop, draws the players' pictures a part an NMI (`$BF`, `$FB`,

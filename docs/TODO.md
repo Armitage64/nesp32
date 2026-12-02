@@ -123,6 +123,10 @@ on it. Each program in `apps/` keeps its own list in its README.
 
   Worth it once the cuts a game can make alone are done: in R.C. Pro-Am
   II those come to some 900 to 1,200 cycles, without the link changing.
+  R.C. Pro-Am II then moved its exchange after its frame's work instead,
+  left out when the frame runs late (PEER's WIDE): 14.2 frames dropped in
+  100 to 9.7 at a delay of 2, 5.2 at 3 (simulation, its PLAN.md), more
+  than 500 cycles a frame would give.
 - **Games for three or four, a console each.** For later consideration
   (November 2026); a big lift. Everything today is for two: a room holds
   a host and one more (`ROOM IS FULL`), PEER talks to one other nesp32,

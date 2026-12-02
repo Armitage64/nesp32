@@ -28,6 +28,8 @@ NET_MENU        = 4             ; an NMI of the menu's
 NET_BEGIN       = 6             ; from the reset: the session begins (net_title)
 NET_DROP        = 8             ; the session given up
 NET_EARLY       = 10            ; in the race's sprite-0 wait: the exchange's request made
+NET_CATCH       = 14            ; the race's read, after a late NMI's exchange was not heard
+NET_SEND        = 12            ; a late race NMI's end: the request sent, its reply not waited for
 
 ; A button press is used net_delay ticks after the frame it was read in.
 ; It is the time the press has to cross to the other console. Each console

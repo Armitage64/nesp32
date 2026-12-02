@@ -2,7 +2,7 @@
 """How R.C. Pro-Am II's race keeps up, the original against a session, on
 the simulated consoles.
 
-    bench.py ROM DBG NET_ROM NET_DBG [--races 1-40] [--frames 1500] [--jobs N]
+    bench.py ROM DBG NET_ROM NET_DBG [--races 1-40] [--frames 1500] [--jobs N] [--delay N]
 
 For each race (RACE poked in on the initials screen, as the tests do): on
 the original by its own screens, one console with both controllers; on the
@@ -94,9 +94,11 @@ def original(rom, dbg, race, frames):
     return {"frames": len(counted), "dropped": sum(1 for f in counted if f.lag)}
 
 
-def session(rom, dbg, race, frames):
+def session(rom, dbg, race, frames, delay=None):
     """A session on two consoles: player 1's console's dropped frames and
-    stalls, and the ticks the race took, in `frames` of the race."""
+    stalls, and the ticks the race took, in `frames` of the race. With
+    `delay`, the delay is held there: the nesp32's advice (net_want) is
+    overwritten every frame."""
     from netplay import Table
     from test_lockstep import to_race
 
@@ -120,11 +122,18 @@ def session(rom, dbg, race, frames):
         table.run(1)
     else:
         raise AssertionError("race %d: the session's race never started" % (race + 1))
-    table.run(SETTLE)
+    for _ in range(SETTLE):
+        if delay:
+            for each in table.consoles:
+                each.bus.prg_ram[each.labels["net_want"] - 0x6000] = delay
+        table.run(1)
     console = table.consoles[0]
     start = len(console.frames)
     ticks = table.ticks(0)
     for pads in driving(frames):
+        if delay:
+            for each in table.consoles:
+                each.bus.prg_ram[each.labels["net_want"] - 0x6000] = delay
         table.run(1, pads)
     counted = console.frames[start:]
     table.same_game()
@@ -132,9 +141,9 @@ def session(rom, dbg, race, frames):
             "ticks": table.ticks(0) - ticks, "in_session": console.byte("net_mode") == 1}
 
 
-def bench_race(roms, frames, race):
+def bench_race(roms, frames, delay, race):
     rom, dbg, net_rom, net_dbg = roms
-    return race, original(rom, dbg, race, frames), session(net_rom, net_dbg, race, frames)
+    return race, original(rom, dbg, race, frames), session(net_rom, net_dbg, race, frames, delay)
 
 
 def races(text):
@@ -154,9 +163,10 @@ def main():
     parser.add_argument("--races", default="1-40", help="1 to 40, as 1,16,32 or 1-40")
     parser.add_argument("--frames", type=int, default=1500)
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
+    parser.add_argument("--delay", type=int, help="the session's delay held at this many ticks")
     args = parser.parse_args()
     roms = (args.rom, args.dbg, args.net_rom, args.net_dbg)
-    run = functools.partial(bench_race, roms, args.frames)
+    run = functools.partial(bench_race, roms, args.frames, args.delay)
     print("race  original dropped | session dropped  speed  (in 100 frames)")
     totals = [0, 0, 0, 0, 0]
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
