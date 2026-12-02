@@ -22,7 +22,9 @@
 ;   a lag       the main code is at work (a load), not waiting for the NMI.
 ;               The game's NMI runs, but does not read the controllers, which
 ;               stay as they were with nothing newly pressed, nor count
-;               FRAME_COUNT. Nothing else it does in a load changes the game
+;               FRAME_COUNT. Nothing else it does in a load changes the game;
+;               the shop's NMI, which runs the shop, does its work in a
+;               tick only (net_shop_work)
 ;   a tick      the main code waits for the NMI (in one of NET_WAITS: in the
 ;               race, RACE_WAIT), and both players' buttons for the tick
 ;               are here: the game's NMI runs, with them as its controllers
@@ -339,12 +341,16 @@ net_far_jump:
 ; net_ticking $40: a lag net_nmi_look knew of already, whose FRAME_COUNT
 ; goes back the same way. (The screens count it as the original does, at
 ; their NMI's start: net_nmi does not know yet whether there is a tick.)
+;
+; net_resolve_x: with X as tsx would have it in net_resolve called from
+; the handler itself (net_shop_work, deeper by a FAR_CALL).
 net_resolve:
+    tsx                         ; from net_tail or READ_PADS, each called from the
+net_resolve_x:                  ; handler itself: the stack as net_scan's has it
     bit net_ticking
     bvc @sure
     bpl @lag
-    tsx                         ; from net_tail or READ_PADS, each called from the
-    jsr net_scan_x              ; handler itself: the stack as net_scan's has it
+    jsr net_scan_x
     lda #$80
     bit net_waiting
     bmi @tick
@@ -928,6 +934,51 @@ net_delay_4_wait:
     ldy #$00
     lda #$00
     sec
+    rts
+
+; Mode 2's NMI (MENU_MODE: the shop's, between races) is bank 4's $9F49,
+; by FAR_CALL from $8E74. Like the race's, it runs the screen: each player's
+; choice and the shop's end (A136), its pictures, drawn a part an NMI
+; ($BF, $FB: A085, A568), and $04D0, counted down at its end. So a lag,
+; which may come on one console and not the other, does none of that:
+; here, once the writes to the PPU are done, it is found out whether this
+; NMI is a tick (net_resolve), and the work is done in a tick only; the
+; delay and the split after it as ever. What comes before, over again in a
+; lag, does the same the second time ($C8 and $C4 set, the pictures sent
+; again). On hardware (2026-12-02) a session went apart in the shop, one
+; console's $BF, $D0, $D3 and $04D0 a step ahead of the other's.
+; The stack here has this call's return, net_far_call's, the handler's
+; call of FAR_CALL, then NMI_MODE's: net_resolve's from net_tail, but two
+; more.
+net_shop_work:
+    bit net_session
+    bpl @tick
+    tsx
+    inx
+    inx
+    jsr net_resolve_x
+    bit net_ticking
+    bpl @none
+@tick:
+    inc FRAME_COUNT
+    jsr L4_A085
+    jsr L4_A136
+    jsr L4_9C92
+    jsr L4_9C3B
+    jsr L4_A568
+    jsr L4_A9B7
+@none:
+    rts
+
+; Its end, after the split ($9FB3): in a lag, back to net_far_call, past
+; $04D0 and A291. Else $04CF, which it looks at.
+net_shop_tail:
+    bit net_ticking
+    bmi :+
+    pla
+    pla
+    rts
+:   lda $04CF
     rts
 .endmacro
 HAVE_FREE_4_6A40 = 1

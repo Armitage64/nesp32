@@ -185,68 +185,78 @@
 +.else
 @@ -23485,0 +23614 @@
 +.endif
-@@ -25046,0 +25176,3 @@
+@@ -25046,0 +25176,5 @@
 +.ifdef NETPLAY
-+    jsr NET_COUNT_FRAME         ; net/cart.inc: in a tick only
++    jsr net_shop_work           ; net/ticks.inc: the screen's work, in a tick only
++    jmp L4_9F99
++    .res 15, $FF
 +.else
-@@ -25047,0 +25180 @@
+@@ -25053,0 +25188,3 @@
 +.endif
-@@ -27482,0 +27616,4 @@
++L4_9F99:
++    .assert * = $9F99, error
+@@ -25075,0 +25213,3 @@
++.ifdef NETPLAY
++    jsr net_shop_tail           ; net/ticks.inc: in a lag, no more
++.else
+@@ -25076,0 +25217 @@
++.endif
+@@ -27482,0 +27624,4 @@
 +.ifdef NETPLAY
 +    jmp net_delay_4             ; net/ticks.inc: the delay in ticks
 +    nop
 +.else
-@@ -27484,0 +27622 @@
+@@ -27484,0 +27630 @@
 +.endif
-@@ -27500,0 +27639,3 @@
+@@ -27500,0 +27647,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 4, RESET_4, NMI_4, FAR_CALL_4, FAR_JUMP_4, BANK_TABLE_4
 +.else
-@@ -27550,0 +27692 @@
+@@ -27550,0 +27700 @@
 +.endif
-@@ -27553,0 +27696,3 @@
+@@ -27553,0 +27704,3 @@
 +.ifdef NETPLAY
 +    .addr NMI_4, RESET_4, NET_IRQ         ; net/cart.inc: the split's IRQ
 +.else
-@@ -27554,0 +27700 @@
+@@ -27554,0 +27708 @@
 +.endif
-@@ -34019,0 +34166,3 @@
+@@ -34019,0 +34174,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 5, RESET_5, NMI_5, FAR_CALL_5, FAR_JUMP_5, BANK_TABLE_5
 +.else
-@@ -34069,0 +34219 @@
+@@ -34069,0 +34227 @@
 +.endif
-@@ -34072,0 +34223,3 @@
+@@ -34072,0 +34231,3 @@
 +.ifdef NETPLAY
 +    .addr NMI_5, RESET_5, NET_IRQ         ; net/cart.inc: the split's IRQ
 +.else
-@@ -34073,0 +34227 @@
+@@ -34073,0 +34235 @@
 +.endif
-@@ -38008,0 +38163,3 @@
+@@ -38008,0 +38171,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 6, RESET_6, NMI_6, FAR_CALL_6, FAR_JUMP_6, BANK_TABLE_6
 +.else
-@@ -38058,0 +38216 @@
+@@ -38058,0 +38224 @@
 +.endif
-@@ -38061,0 +38220,3 @@
+@@ -38061,0 +38228,3 @@
 +.ifdef NETPLAY
 +    .addr NMI_6, RESET_6, NET_IRQ         ; net/cart.inc: the split's IRQ
 +.else
-@@ -38062,0 +38224 @@
+@@ -38062,0 +38232 @@
 +.endif
-@@ -40365,0 +40528,3 @@
+@@ -40365,0 +40536,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 7, RESET_7, NMI_7, FAR_CALL_7, FAR_JUMP_7, BANK_TABLE_7
 +.else
-@@ -40415,0 +40581 @@
+@@ -40415,0 +40589 @@
 +.endif
-@@ -40418,0 +40585,3 @@
+@@ -40418,0 +40593,3 @@
 +.ifdef NETPLAY
 +    .addr NMI_7, RESET_7, NET_IRQ         ; net/cart.inc: the split's IRQ
 +.else
-@@ -40419,0 +40589 @@
+@@ -40419,0 +40597 @@
 +.endif
-@@ -40420,0 +40591,4 @@
+@@ -40420,0 +40599,4 @@
 +
 +.ifdef NETPLAY
 +.include "net.inc"

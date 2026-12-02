@@ -264,6 +264,18 @@ begins; the race's own split is in the gap between the two, so the
 handler waits some 55 cycles before it writes. Without the wait the
 status bar's last line showed the playfield's from its middle.
 
+The shop between races (mode 2) is run from its NMI, as the race is:
+bank 4's `$9F45`, by `FAR_CALL` from `$8E74`, takes each player's choice,
+ends the shop, draws the players' pictures a part an NMI (`$BF`, `$FB`,
+`$D0`-`$D5`) and counts `$04D0` down. A lag ran all of it, so a console
+that lagged where the other did not went a step ahead: on hardware
+(2026-12-02) a session went apart in the shop, one console's `$BF`,
+`$D0`, `$D3` and `$04D0` a step ahead of the other's (both nesp32s'
+kept dumps). Now the shop's NMI finds out whether it is a tick once its
+writes to the PPU are done (`net_shop_work`, with `net_resolve`), and
+does the shop's work in a tick only; a lag still sends the pictures and
+makes the split, which do the same the second time.
+
 The tests (`tests/test_lockstep.py`, `tests/test_ticks.py`) run two
 consoles, each with nesp32's firmware built for this computer, with a
 network between: a race for two at 10 ms and 40 ms; a car moved under one
