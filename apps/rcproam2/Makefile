@@ -110,6 +110,20 @@ $(NET_ROM): $(NET_OBJECTS) net/rcproam2_net.cfg
 	ld65 -C net/rcproam2_net.cfg --dbgfile $(BUILD)/rcproam2_net.dbg \
 		-m $(BUILD)/rcproam2_net.map -o $@ $(NET_OBJECTS)
 
+# The netplay ROM with a dump of both consoles' RAM on Select and Start in
+# the shop (NET_SHOP_DUMP), for looking at a shop on hardware.
+DEBUG_ROM := $(BUILD)/rcproam2_net_debug.nes
+DEBUG_OBJECTS := $(NAMES:%=$(BUILD)/netdebug/%.o)
+.PHONY: debug
+debug: $(DEBUG_ROM)
+$(BUILD)/netdebug:
+	mkdir -p $@
+$(BUILD)/netdebug/%.o: $(SRC)/%.asm $(NET_SOURCES) | $(BUILD)/netdebug
+	ca65 -D NETPLAY -D NET_SHOP_DUMP --debug-info --bin-include-dir $(BUILD) $(NET_INCLUDES) -o $@ $<
+$(DEBUG_ROM): $(DEBUG_OBJECTS) net/rcproam2_net.cfg
+	ld65 -C net/rcproam2_net.cfg --dbgfile $(BUILD)/rcproam2_net_debug.dbg \
+		-m $(BUILD)/rcproam2_net_debug.map -o $@ $(DEBUG_OBJECTS)
+
 $(ROM): $(OBJECTS) rcproam2.cfg
 	ld65 -C rcproam2.cfg --dbgfile $(BUILD)/rcproam2.dbg -o $@ $(OBJECTS)
 

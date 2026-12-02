@@ -1151,6 +1151,20 @@ net_shop_work:
     bit net_ticking
     bpl @lag
 @tick:
+.ifdef NET_SHOP_DUMP
+    ; The debug build (make debug): Select and Start held on either
+    ; controller in the shop, both consoles' RAM to their nesp32s as for a
+    ; desync (net_differ), and the session ends.
+    lda PADS_HELD
+    ora PADS_HELD + 1
+    and #BUTTON_START | $20
+    cmp #BUTTON_START | $20
+    bne :+
+    ldx #NET_CODE_BANK
+    ldy #NET_DIFFER
+    jmp FAR_CALL
+:
+.endif
     inc FRAME_COUNT
     jsr L4_A085
     jsr L4_A136
