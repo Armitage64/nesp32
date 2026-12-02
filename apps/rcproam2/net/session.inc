@@ -31,7 +31,7 @@
 ; stub's FAR_CALL reads each address from the bank's first bytes.
 net_entries:
     .addr net_differ, net_exchange_nmi, menu_frame, net_session_begin, net_drop
-    .addr net_exchange_early, net_exchange_send, net_exchange
+    .addr net_exchange_early, net_exchange_send, net_catch
 .assert net_entries = $8000, error, "FAR_CALL reads the bank's table at $8000"
 .assert NET_DIFFER = 0 && NET_EXCHANGE = 2 && NET_MENU = 4 && NET_BEGIN = 6, error
 .assert NET_DROP = 8 && NET_EARLY = 10 && NET_SEND = 12 && NET_CATCH = 14, error
@@ -311,6 +311,25 @@ net_exchange_early:
 ; not taken to hold what it was sent: the next request sends the same
 ; again, which the nesp32 passes over, and the other's buttons it would
 ; have brought come in the replies after, two at a time (WIDE).
+; The race's read, after a late NMI's exchange was not heard (net_decide,
+; NET_CATCH): an exchange before the decision. Made at once, with the I flag
+; set, it came before the split, some 20 lines late: the status bar's screen
+; down over the playfield's top for a frame, 88 frames in 1,413 of race 1 in
+; the simulation, and the status bar seen flashing on a real NES
+; (2026-12-02). So the split's IRQ, set for the line below sprite 0, is let
+; in first, and waited for (at most some 30 lines, in case it does not
+; come): its handler sets NET_IRQ_MARK's after.
+net_catch:
+    cli
+    ldx #$00
+:   lda net_irq_at
+    cmp #NET_IRQ_MARK
+    beq :+
+    dex
+    bne :-
+:   sei
+    jmp net_exchange
+
 net_exchange_send:
     ldx #$00
 @send:

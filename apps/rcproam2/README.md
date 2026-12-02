@@ -316,14 +316,24 @@ kept dumps). Now the shop's NMI finds out whether it is a tick once its
 writes to the PPU are done (`net_shop_work`, with `net_resolve`), and
 does the shop's work in a tick only.
 
+The catch-up exchange (`net_decide`) came before the split, with the I
+flag set, and the split some 20 lines late: the status bar's screen over
+the playfield's top for that frame, 88 frames in 1,413 of race 1 in the
+simulation (the test of the status bar looks only at its 8 lines), and the
+status bar seen flashing on a real NES (2026-12-02). Now `net_catch` lets
+the split's IRQ in and waits for it first. Races 1 to 10 in the
+simulation: 10.2 frames dropped in 100, against 9.6 without the wait.
+
 That was not all: the pictures are sent a part an NMI, from a buffer the
 work fills (`$0125`-`$0127`: where, and how many rows), and the sending
 counts the rows down (`A09B`). A lag that sent them left the count at 0,
 and the next tick sent 256 rows, 4 KB over the screen. On a real NES
 (2026-12-02) player 1's choices were missing from the shop, likely that.
 Now the shop's NMI finds out whether it is a tick at its start
-(`net_shop_draw`; it waits some 5,000 cycles for its split, so has time),
-and in a lag draws nothing either. The simulation's shop has no lags, so
+on step 0 (`net_shop_draw`), and in a lag draws nothing either. On the
+other steps finding out first made the longest pictures run past the
+vblank (a test saw the picture turned on late), so there it draws as the
+original, and a lag puts back the two bytes the drawing changed. The simulation's shop has no lags, so
 a test made one fast tick in four a lag on one console: with the drawing
 in lags the two screens differed in 645 tiles; without, in none, and the
 games stayed alike.

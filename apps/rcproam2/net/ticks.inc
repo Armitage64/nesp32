@@ -74,6 +74,9 @@ net_wide        = $6016         ; bit 7: the nesp32's short replies have two tic
 net_skips       = $6017         ; the race's exchanges left out, late (net_race_end)
 net_unheard     = $6018         ; bit 7: the last race NMI's reply was not heard
 net_end         = $6019         ; bit 7: the exchange at the race's work's end: one try
+net_shop_kept   = $601A         ; bit 7: the shop drew before it knew (net_shop_draw):
+net_shop_c8     = $601B         ; its player's $C8 and the rows, $0127, as they were,
+net_shop_rows   = $601C         ; for a lag to put back
 NET_IRQ_RAM     = $7000         ; where net_irq runs: the reset copies it there
 
 ; --- the status bar's split, by the MMC5's scanline IRQ -------------------------
@@ -1074,9 +1077,12 @@ net_delay_4_wait:
 ; the rows down (A09B): after a lag that sent them, the next tick sent 256
 ; rows from where the last ended, 4 KB over the screen. On a real NES, with
 ; the work in a tick only, player 1's choices were missing from the shop
-; (2026-12-02), likely that. So the tick is found out at the NMI's start:
-; the shop has time to spare, its NMI waiting some 5,000 cycles for the
-; split.
+; (2026-12-02), likely that. So the tick is found out at the NMI's start,
+; on step 0 ($BF), whose drawing is short and changes $C4, $0751 and some of
+; the zero page. On the other steps, the drawing only A09B's, finding out
+; first made the longest pictures run past the vblank (a test saw its
+; picture turned on late): there the drawing is as the original's, and a
+; lag puts back the two bytes it changed, $0127 and its player's $C8.
 ;
 ; The stack in both has this call's return, net_far_call's, the handler's
 ; call of FAR_CALL, then NMI_MODE's: net_resolve's from net_tail, but two
@@ -1084,10 +1090,27 @@ net_delay_4_wait:
 net_shop_draw:
     bit net_session
     bpl @tick
+    lda #$00
+    sta net_shop_kept
+    lda net_ticking
+    cmp #$C0
+    bne @known                  ; a tick or a lag already
+    lda $BF
+    beq @find                   ; step 0's drawing changes more ($C4, $0751, ...)
+    ldx $FB                     ; else only A09B's, kept for a lag to put back:
+    lda $C8,x                   ; finding out first made the picture's rows run
+    sta net_shop_c8             ; past the vblank (its picture turned on late)
+    lda $0127
+    sta net_shop_rows
+    lda #$80
+    sta net_shop_kept
+    bne @tick
+@find:
     tsx
     inx
     inx
     jsr net_resolve_x
+@known:
     bit net_ticking
     bpl @none
 @tick:
@@ -1110,7 +1133,7 @@ net_shop_work:
     inx
     jsr net_resolve_x
     bit net_ticking
-    bpl @none
+    bpl @lag
 @tick:
     inc FRAME_COUNT
     jsr L4_A085
@@ -1120,6 +1143,15 @@ net_shop_work:
     jsr L4_A568
     jsr L4_A9B7
 @none:
+    rts
+@lag:
+    bit net_shop_kept
+    bpl @none
+    ldx $FB
+    lda net_shop_c8
+    sta $C8,x
+    lda net_shop_rows
+    sta $0127
     rts
 
 ; Its end, after the split ($9FB3): in a lag, back to net_far_call, past
