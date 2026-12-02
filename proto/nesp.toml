@@ -113,6 +113,7 @@ SAVE = 0x0B             # sum (2), length (2): this console's save; and how the 
 SAVE_PUT = 0x0C         # offset (2), bytes: the host's save, for the other; and where it has got to (2)
 SAVE_GET = 0x0D         # offset (2): the host's save, as far as it has come, from there
 SAVE_DONE = 0x0E        # the other console has the host's save: the session may begin (enum SAVE)
+WIDE = 0x0F             # this session's short TICKS replies have two ticks' room
 
 [services.DIAG]
 id = 0x05

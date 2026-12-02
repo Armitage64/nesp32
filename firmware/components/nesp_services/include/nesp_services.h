@@ -933,6 +933,10 @@ typedef struct {
      * for the link's; and when a good frame was last heard at it. */
     uint8_t rate_wanted;
     uint8_t rate;
+    /* WIDE: the session's short TICKS replies have two bytes of data, room
+     * for two ticks of the other's, for a console that sometimes leaves an
+     * exchange out and has to catch up. */
+    bool wide;
     uint32_t rate_heard_at;
     /* A game's save, the host's copied to the other before the first tick
      * (SAVE). Each nesp32 sends its console's sum and length, and, if the

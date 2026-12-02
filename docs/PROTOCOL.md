@@ -354,6 +354,7 @@ Internet with no port forwarded, by a room's code at the rendezvous
 | `$0C` | SAVE_PUT | `OFFSET[2]`, `BYTES` ... | `NEXT[2]`: the host's save, for the other, and how far it has gone |
 | `$0D` | SAVE_GET | `OFFSET[2]` | `BYTES` ...: the host's save from there, as much as has come |
 | `$0E` | SAVE_DONE | | `SAVE`: the other console has the host's save |
+| `$0F` | WIDE | | `1`: this session's short TICKS replies have room for two ticks; `0` with no session |
 | short | TICKS again, in five bytes and four | `N` ticks: `FIRST` and `WANTED`, `BUTTONS[1 or 2]` | `N` ticks: `BUTTONS[1]` |
 
 In every reply but LAST's, `ADDRESS` is the nesp32's own IPv4 address.
@@ -571,7 +572,12 @@ first it has kept. Then come the buttons, one tick's, or two with an `N`
 of 2: five bytes, or six.
 
 The reply is four bytes: one tick of the other console's buttons, if its
-`N` is 1. It names no ticks. That it comes at all says the nesp32 holds
+`N` is 1. Once the console has asked WIDE in a session, the reply to a
+plain request (not a report's) is five bytes instead: room for two ticks,
+and its `N` (0, 1 or 2) says how many are there, the second byte 0 if not
+both. That is for a console that sometimes does not wait for a reply
+(R.C. Pro-Am II's race, when its frame runs late) and has to catch up
+after; the nesp32 hands over two when it holds two. It names no ticks. That it comes at all says the nesp32 holds
 every tick it was sent, and the console counts them as held; if the nesp32
 could not take them all it makes no reply. An `N` of 3 is `LOST`. The two
 forms may be mixed in one session. nes-contra's ROM, nes-drmario's and

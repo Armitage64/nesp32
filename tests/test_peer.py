@@ -769,6 +769,45 @@ def test_a_short_reply_is_checked_against_its_request(pair):
         nesp.parse_short(reply, other)
 
 
+def wide_quick(stick, first, wanted, buttons=b""):
+    """quick() once WIDE is on: (lost, the other's buttons, two ticks' at
+    the most), the reply always with two bytes of data."""
+    reply = stick.quick(len(buttons), bytes(((first & 15) << 4 | wanted & 15,)) + bytes(buttons))
+    if reply is None:
+        return None
+    count, data = reply
+    assert len(data) == 2
+    return (1, b"") if count == p.NESP_SHORT_NONE else (0, data[:count])
+
+
+def test_wide_replies_carry_two_ticks(pair):
+    """A console that asked WIDE is handed two ticks of the other's when
+    the nesp32 holds two, so that it catches up after a reply it did not
+    wait for; the reply has room for two whatever it carries."""
+    host, guest = pair
+    connect(host, guest)
+    reply = host.ask(PEER, p.NESP_PEER_WIDE)
+    assert reply.ok and reply.payload == b"\x01"
+    assert wide_quick(host, 0, 0, b"\x81") == (0, b"")
+    assert quick(guest, 0, 0, b"\x42\x43") == (0, b"")      # the other's are as ever
+    carry(host, guest)
+    assert wide_quick(host, 1, 0) == (0, b"\x42\x43")
+    assert wide_quick(host, 1, 1) == (0, b"\x43")              # one not taken: again
+    assert wide_quick(host, 1, 2) == (0, b"")
+
+
+def test_wide_is_not_for_a_report_nor_with_no_session(pair):
+    host, guest = pair
+    reply = host.ask(PEER, p.NESP_PEER_WIDE)
+    assert reply.ok and reply.payload == b"\x00"                # no session yet
+    connect(host, guest)
+    assert host.ask(PEER, p.NESP_PEER_WIDE).payload == b"\x01"
+    reply = host.quick(p.NESP_PEER_TUNE, b"\x00\x00\x40")
+    assert reply is not None and len(reply[1]) == 2            # a tick and the delay advised
+    host.conn = CONN_LOST
+    assert wide_quick(host, 1, 0) == (1, b"")                  # LOST, as wide as the rest
+
+
 def test_a_short_frame_with_no_session_says_so(peer):
     assert quick(peer, 0, 0, b"\x55") == (1, b"")
     assert peer.conn_take() == b""
