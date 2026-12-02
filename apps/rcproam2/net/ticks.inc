@@ -1075,9 +1075,8 @@ net_delay_4_wait:
 ; not the same the second time. A picture is sent a part an NMI ($0125-
 ; $0127, its place and rows, set by the work, A568), and the sending counts
 ; the rows down (A09B): after a lag that sent them, the next tick sent 256
-; rows from where the last ended, 4 KB over the screen. On a real NES, with
-; the work in a tick only, player 1's choices were missing from the shop
-; (2026-12-02), likely that. So the tick is found out at the NMI's start,
+; rows from where the last ended, 4 KB over the screen (in the simulation,
+; with lags made in the shop). The tick is found out at the NMI's start,
 ; on step 0 ($BF), whose drawing is short and changes $C4, $0751 and some of
 ; the zero page. On the other steps, the drawing only A09B's, finding out
 ; first made the longest pictures run past the vblank (a test saw its
@@ -1087,6 +1086,23 @@ net_delay_4_wait:
 ; The stack in both has this call's return, net_far_call's, the handler's
 ; call of FAR_CALL, then NMI_MODE's: net_resolve's from net_tail, but two
 ; more.
+; The shop's setting up, its last lines (A is 0). Its NMI's work reads the
+; buttons the last tick read (A136), before its own read; and while the
+; shop loads every NMI is a lag, which reads none. So the Start that left
+; the results' screen, read in the last tick before, was still newly
+; pressed in the shop's first tick, and readied that player at once: on a
+; real NES (2026-12-02) player 1's choices never showed, the panel at
+; ENTER RACE as the computer players'. (The original's NMIs read the
+; controllers through the load, and the press was gone.) Made in the main
+; code, so at the same point of the game on both consoles.
+net_shop_begin:
+    sta $FB
+    sta PADS_PRESSED
+    sta PADS_PRESSED + 1
+    sta PADS_PRESSED + 2
+    sta PADS_PRESSED + 3
+    rts
+
 net_shop_draw:
     bit net_session
     bpl @tick

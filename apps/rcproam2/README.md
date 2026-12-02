@@ -309,6 +309,17 @@ kept dumps). Now the shop's NMI finds out whether it is a tick once its
 writes to the PPU are done (`net_shop_work`, with `net_resolve`), and
 does the shop's work in a tick only.
 
+Player 1's choices never showed in the shop on a real NES (2026-12-02),
+the panel at ENTER RACE as the computer players'. The shop's work reads
+the buttons the last tick read, before its own read, and the shop's load
+is all lags, which read none: the Start that left the results' screen was
+still newly pressed in the shop's first tick, and readied player 1 at
+once. The original reads the controllers through the load, and the press
+is gone. Now the shop's setting up clears the newly pressed buttons
+(`net_shop_begin`); in the simulation, with Start pressed through the
+results, player 1 came into the shop at ENTER RACE before and at the
+first choice after.
+
 The catch-up exchange (`net_decide`) came before the split, with the I
 flag set, and the split some 20 lines late: the status bar's screen over
 the playfield's top for that frame, 88 frames in 1,413 of race 1 in the
@@ -321,7 +332,8 @@ That was not all: the pictures are sent a part an NMI, from a buffer the
 work fills (`$0125`-`$0127`: where, and how many rows), and the sending
 counts the rows down (`A09B`). A lag that sent them left the count at 0,
 and the next tick sent 256 rows, 4 KB over the screen. On a real NES
-(2026-12-02) player 1's choices were missing from the shop, likely that.
+(2026-12-02) player 1's choices were missing from the shop, which turned
+out to be something else (below).
 Now the shop's NMI finds out whether it is a tick at its start
 on step 0 (`net_shop_draw`), and in a lag draws nothing either. On the
 other steps finding out first made the longest pictures run past the
