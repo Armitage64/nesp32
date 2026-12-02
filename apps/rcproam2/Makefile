@@ -110,6 +110,20 @@ $(NET_ROM): $(NET_OBJECTS) net/rcproam2_net.cfg
 	ld65 -C net/rcproam2_net.cfg --dbgfile $(BUILD)/rcproam2_net.dbg \
 		-m $(BUILD)/rcproam2_net.map -o $@ $(NET_OBJECTS)
 
+# The netplay ROM with the delay held at 3 or more (NET_DELAY_MIN), to try
+# on hardware beside the one that takes the nesp32's advice down to 1.
+DELAY3_ROM := $(BUILD)/rcproam2_net_delay3.nes
+DELAY3_OBJECTS := $(NAMES:%=$(BUILD)/net3/%.o)
+.PHONY: delay3
+delay3: $(DELAY3_ROM)
+$(BUILD)/net3:
+	mkdir -p $@
+$(BUILD)/net3/%.o: $(SRC)/%.asm $(NET_SOURCES) | $(BUILD)/net3
+	ca65 -D NETPLAY -D NET_DELAY_MIN=3 --debug-info --bin-include-dir $(BUILD) $(NET_INCLUDES) -o $@ $<
+$(DELAY3_ROM): $(DELAY3_OBJECTS) net/rcproam2_net.cfg
+	ld65 -C net/rcproam2_net.cfg --dbgfile $(BUILD)/rcproam2_net_delay3.dbg \
+		-m $(BUILD)/rcproam2_net_delay3.map -o $@ $(DELAY3_OBJECTS)
+
 $(ROM): $(OBJECTS) rcproam2.cfg
 	ld65 -C rcproam2.cfg --dbgfile $(BUILD)/rcproam2.dbg -o $@ $(OBJECTS)
 

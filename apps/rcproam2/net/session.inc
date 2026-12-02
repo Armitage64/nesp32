@@ -580,6 +580,12 @@ net_exchange_heard:
     beq @acks
     cmp #NET_DELAY_MAX+1
     bcs @acks
+.if NET_DELAY_MIN > 1
+    cmp #NET_DELAY_MIN
+    bcs :+
+    lda #NET_DELAY_MIN
+:
+.endif
     sta net_want
 
 @acks:

@@ -53,6 +53,13 @@ lines, all under `.ifdef NETPLAY`, each the length of what it replaces,
 so that `build/rcproam2.nes` stays the original. `make` builds it and
 `build/rcproam2_net.nes`, the netplay ROM.
 
+`make delay3` builds `build/rcproam2_net_delay3.nes`: the same, but its
+delay is never below 3 (`NET_DELAY_MIN`), whatever the nesp32 advises. At
+3 a late NMI's exchange is left out with a tick to spare
+(`net_race_end`). In the simulation (race 1, 1,500 frames) it had 4.7
+frames in 100 without a tick against 6.4 at the delay of 2 the nesp32
+advises there; on hardware it is still to be tried (2026-12-02).
+
 Edit `build/src`, then `make patches`, and `make` straight after: until
 `make` has run, `patches/` is newer than the copy, and the next `make`
 copies the sources afresh from it.

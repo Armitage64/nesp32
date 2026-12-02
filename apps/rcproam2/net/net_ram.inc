@@ -36,6 +36,13 @@ NET_SEND        = 12            ; a late race NMI's end: the request sent, its r
 ; keeps its own, and changes it as its nesp32 advises (net/session.inc).
 NET_DELAY       = 2             ; with no advice to begin with
 NET_DELAY_MAX   = 5             ; the most the rings have room for
+; The least: the nesp32's advice below it is taken as this. The build with
+; DELAY_MIN=3 (make delay3) holds the race at 3, so that a late NMI's
+; exchange can be left out without the next stalling (net_race_end).
+.ifndef NET_DELAY_MIN
+NET_DELAY_MIN   = 1
+.endif
+.assert NET_DELAY_MIN <= NET_DELAY_MAX, error
 TUNE_AT         = $40           ; the report goes with the buttons after this, one tick in 128
 RING            = 8             ; ticks of buttons the console keeps, each way
 PER_FRAME       = 2             ; ticks of buttons an exchange can carry
