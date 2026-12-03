@@ -29,9 +29,12 @@ net_car_code    = $601F         ; 2: its address
 
 ; In the race's work, for FAR_CALL 2,#$12: the picture of car $0440.
 ; A and X as FAR_CALL leaves them, net_nt.
+; $8A and $8B the picture's address and Y 0, as the copy leaves them.
 net_car_pick:
     ldx $0440
     ldy $05EA,x
+    cpy #NET_CAR_PICTURES
+    bcs @copy                   ; past the game's table: the original's copy
     lda net_car_page,y
     sta net_car_now
     beq @copy                   ; no routine: the original's copy
@@ -39,10 +42,17 @@ net_car_pick:
     sta net_car_code
     lda net_car_hi,y
     sta net_car_code + 1
+    lda net_car_src_lo,y
+    sta $8A
+    lda net_car_src_hi,y
+    sta $8B
+    ldy #$00
     lda net_nt
     tax
     rts
 @copy:
+    lda #$00
+    sta net_car_now
     ldx #$02
     ldy #$12
     jmp FAR_CALL
@@ -64,6 +74,344 @@ net_car_tiles:
     lda $01
     sta PPUDATA
     jmp NET_CAR_ZP
+
+; --- the scroll's new row and column of tiles ---------------------------------
+;
+; As the track scrolls 8 pixels, the race's work builds the new row of 32
+; tiles (bank 1's $80AF) or column of 30 ($8185) from the track's map into
+; $046F or $0451, for the next NMI to send: some 1,460 and 1,550 cycles,
+; most of it a loop of 36 or 37 a tile. Bank 3 has the same code at the
+; same addresses, and bank 6 the same at others ($84ED, $85C3): whichever
+; the track's theme picks is in when they run, and these read its map
+; through ($8A) and ($8C) as they do. Here they are as they were but for
+; their loops over the tiles, unrolled over a chunk of the map at a time
+; (16 tiles wide, 8 high): 19 and 23 cycles a tile. Each leaves the RAM,
+; X and Y as the original's does.
+NET_TILES_ROW   = $046F
+NET_TILES_COL   = $0451
+
+; The row: L1_80AF.
+net_row:
+    lda #$20
+    sta $90
+    lda #$00
+    sta $91
+    lda $04DB
+    sta $04DD
+    lda $04D4
+    sec
+    sbc $04D7
+    bmi @up
+    ldx #$F0
+    jmp @go
+@up:
+    lda $04DD
+    clc
+    adc #$08
+    cmp #$F0
+    bcc :+
+    sbc #$F0
+:   sta $04DD
+    ldx #$08
+@go:
+    txa
+    clc
+    adc $04D4
+    sta $9E
+    lda $04D5
+    adc #$00
+    sta $9F
+    lda $04D2
+    clc
+    adc #$08
+    sta $9C
+    lda $04D3
+    adc #$00
+    sta $9D
+    lda $9C
+    asl a
+    lda $9D
+    rol a
+    and #$1F
+    sta $8A
+    lsr $9F
+    lda $9E
+    ror a
+    and #$E0
+    ora $8A
+    sta $8A
+    lda $9F
+    and #$07
+    sta $8B
+    lda $8A
+    clc
+    adc $044C
+    sta $8A
+    lda $8B
+    adc $044D
+    sta $8B
+    lda $9C
+    lsr a
+    lsr a
+    lsr a
+    and #$1F
+    tax
+    and #$0F
+    sta $9D
+    lda $9E
+    asl a
+    and #$70
+    ora $9D
+    sta $92
+net_row_chunk:                  ; L1_8124
+    ldy $91
+    lda ($8A),y
+    lsr a
+    sta $8D
+    lda #$00
+    ror a
+    adc $0448
+    sta $8C
+    lda $8D
+    adc $0449
+    sta $8D
+    lda $92                     ; this chunk's tiles: to its right edge,
+    and #$0F                    ; or as many as are left
+    eor #$0F
+    sec
+    adc #$00                    ; 16 less the first column
+    cmp $90
+    bcc :+
+    lda $90
+:   tay
+    eor #$FF
+    sec
+    adc $90
+    sta $90
+    lda net_row_entry_lo - 1,y
+    sta @to + 1
+    lda net_row_entry_hi - 1,y
+    sta @to + 2
+    ldy $92
+@to:
+    jmp net_row_tiles
+net_row_next:
+    lda $90
+    beq @done
+    tya                         ; the next chunk to the right, from its first column
+    sec
+    sbc #$10
+    sta $92
+    inc $91
+    jmp net_row_chunk
+@done:
+    dey                         ; the last tile's, as the original leaves it
+    lda $04DD                   ; L1_815B
+    and #$F8
+    sta $044F
+    lda #$00
+    asl $044F
+    rol a
+    asl $044F
+    rol a
+    ora #$20
+    sta $0450
+    lda $04D4
+    sta $04D7
+    lda #$01
+    sta $04DF
+    rts
+
+; 16 tiles of a chunk's row, entered at the 16th from the end for 16.
+net_row_tiles:
+.repeat 16, tile
+.ident(.sprintf("net_row_tile%d", tile)):
+    lda ($8C),y
+    sta NET_TILES_ROW,x
+    iny
+    inx
+    cpx #$20
+    bne :+
+    ldx #$00
+:
+.endrepeat
+    jmp net_row_next
+
+net_row_entry_lo:
+.repeat 16, count
+    .byte <.ident(.sprintf("net_row_tile%d", 15 - count))
+.endrepeat
+net_row_entry_hi:
+.repeat 16, count
+    .byte >.ident(.sprintf("net_row_tile%d", 15 - count))
+.endrepeat
+
+; The column: L1_8185.
+net_column:
+    lda #$1E
+    sta $90
+    lda #$00
+    sta $91
+    lda $04D2
+    sec
+    sbc $04D6
+    bmi @left
+    ldx #$00
+    ldy #$01
+    jmp @go
+@left:
+    ldx #$08
+    ldy #$00
+@go:
+    txa
+    clc
+    adc $04D2
+    sta $9C
+    tya
+    adc $04D3
+    sta $9D
+    lda $04D4
+    clc
+    adc #$08
+    sta $9E
+    lda $04D5
+    adc #$00
+    sta $9F
+    lda $9C
+    asl a
+    lda $9D
+    rol a
+    and #$1F
+    sta $8A
+    lsr $9F
+    lda $9E
+    ror a
+    and #$E0
+    ora $8A
+    sta $8A
+    lda $9F
+    and #$07
+    sta $8B
+    lda $8A
+    clc
+    adc $044C
+    sta $8A
+    lda $8B
+    adc $044D
+    sta $8B
+    lda $04DB
+    clc
+    adc #$08
+    cmp #$F0
+    bcc :+
+    sbc #$F0
+:   lsr a
+    lsr a
+    lsr a
+    and #$1F
+    tax
+    lda $9C
+    lsr a
+    lsr a
+    lsr a
+    and #$0F
+    sta $9D
+    lda $9E
+    asl a
+    and #$70
+    ora $9D
+    sta $92
+net_col_chunk:                  ; L1_8204
+    ldy $91
+    lda ($8A),y
+    lsr a
+    sta $8D
+    lda #$00
+    ror a
+    adc $0448
+    sta $8C
+    lda $8D
+    adc $0449
+    sta $8D
+    lda $92                     ; this chunk's tiles: to its foot, or as
+    lsr a                       ; many as are left
+    lsr a
+    lsr a
+    lsr a
+    eor #$07
+    sec
+    adc #$00                    ; 8 less the first row
+    cmp $90
+    bcc :+
+    lda $90
+:   tay
+    eor #$FF
+    sec
+    adc $90
+    sta $90
+    lda net_col_entry_lo - 1,y
+    sta @to + 1
+    lda net_col_entry_hi - 1,y
+    sta @to + 2
+    ldy $92
+    clc
+@to:
+    jmp net_col_tiles
+net_col_next:
+    lda $90
+    beq @done
+    lda $92                     ; the next chunk down, from its first row
+    and #$0F
+    sta $92
+    lda $91
+    clc
+    adc #$20
+    sta $91
+    jmp net_col_chunk
+@done:
+    tya                         ; the last tile's, as the original leaves it
+    sec
+    sbc #$10
+    tay
+    lda $9C                     ; L1_8243
+    lsr a
+    lsr a
+    lsr a
+    sta $044E
+    lda $04D2
+    sta $04D6
+    lda #$02
+    sta $04E0
+    rts
+
+; 8 tiles of a chunk's column, entered at the 8th from the end for 8. The
+; carry is clear throughout: Y is below $80 and X below $1E but where it
+; goes round.
+net_col_tiles:
+.repeat 8, tile
+.ident(.sprintf("net_col_tile%d", tile)):
+    lda ($8C),y
+    sta NET_TILES_COL,x
+    tya
+    adc #$10
+    tay
+    inx
+    cpx #$1E
+    bne :+
+    ldx #$00
+    clc
+:
+.endrepeat
+    jmp net_col_next
+
+net_col_entry_lo:
+.repeat 8, count
+    .byte <.ident(.sprintf("net_col_tile%d", 7 - count))
+.endrepeat
+net_col_entry_hi:
+.repeat 8, count
+    .byte >.ident(.sprintf("net_col_tile%d", 7 - count))
+.endrepeat
 
 ; --- the race's far calls ---------------------------------------------------
 ;

@@ -24,10 +24,10 @@ here, with its address in the player's ROM.
 
 What it writes: CARS0 to CARS3, each 16 KB of code for $C000 (the MMC5's
 second 16 KB, $5117) that ends at the stub, which net.inc adds; and
-NETFAST's three tables of 256, by the picture's number ($05EA): the
-$5117 value of its routine's page (0 where there is no routine: a number
-past the game's table, which the original's copy is left to), and the
-routine's address.
+NETFAST's tables, by the picture's number ($05EA, below
+NET_CAR_PICTURES): the $5117 value of its routine's page (0 where there is
+none, which the original's copy is left to), the routine's address, and
+the picture's own.
 """
 
 import sys
@@ -68,7 +68,7 @@ def main():
 
     routines = {}                   # the picture's address: (lines, size)
     numbers = []
-    for number in range(256):
+    for number in range(PICTURES):
         address = None
         if number < PICTURES:
             address = byte(TABLE_LO + number) | byte(TABLE_HI + number) << 8
@@ -105,16 +105,24 @@ def main():
         out.append("")
     out.append('.segment "NETFAST"')
     out.append("net_car_page:")
-    for row in range(0, 256, 16):
+    for row in range(0, PICTURES, 16):
         out.append("    .byte " + ",".join(
             "$%02X" % (FIRST_PAGE + 2 * where[a] if a is not None else 0)
             for a in numbers[row:row + 16]))
     for half, name in ((0, "net_car_lo"), (1, "net_car_hi")):
         out.append(name + ":")
-        for row in range(0, 256, 8):
+        for row in range(0, PICTURES, 8):
             out.append("    .byte " + ",".join(
                 ("<net_car_%04X" if half == 0 else ">net_car_%04X") % a if a is not None else "0"
                 for a in numbers[row:row + 8]))
+    # The picture's own address, which the original's copy leaves in $8A.
+    for half, name in ((0, "net_car_src_lo"), (1, "net_car_src_hi")):
+        out.append(name + ":")
+        for row in range(0, PICTURES, 16):
+            out.append("    .byte " + ",".join(
+                "$%02X" % ((a >> 8 * half) & 0xFF if a is not None else 0)
+                for a in numbers[row:row + 16]))
+    out.append("NET_CAR_PICTURES = $%02X" % PICTURES)
     with open(out_path, "w") as handle:
         handle.write("\n".join(out) + "\n")
 
