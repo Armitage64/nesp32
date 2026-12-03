@@ -512,6 +512,34 @@ Recommended for the next session, in order:
 4. **C, D, E** if the measurements leave every frame close to the line.
 5. **G** if the measurements show late frames coming in runs.
 
+**Step 1 done, and G tried (2026-12-03, later).** `make profile --each`
+on races 35, 3 and 11 (600 frames each; 35, 35 and 19 long NMIs): 50 of
+the 89 long NMIs had a catch-up exchange, of 3,600 to 4,600 cycles, and
+most of those ran 30,000 to 32,500, 300 to 2,700 past the frame. The late
+frames come in runs, one every 3 frames (race 35: 1109, 1112, 1115, ...):
+a late frame's reply is not heard, the NMI that catches up is long with
+it, and so on (why each third frame, not each second, is not yet looked
+at). The NMIs that start a run, long with no
+catch-up, are those with a new row, column and attributes and many track
+objects together (race 35's 1003, 1118, 1151). Two cuts to the catch-up,
+`make bench` on all 40 (speed: ticks in 100 frames; the last commit's
+98.6, 1.4 dropped):
+
+| What | Dropped | Speed | |
+|---|---|---|---|
+| The catch-up's request made in its wait for the split, only the sending and the reply after it (`net_catch`) | 1.5 | 98.5 | Kept. The profile: the catch-up 4,159 cycles to 3,741 on race 35, 3,624 on race 20; but the same NMIs long, and the same frames dropped: the frames it is in are over by more |
+| No catch-up: a stall in its place | 0.8 | 98.3 | Dropped: fewer frames dropped, more stalls, slower |
+
+Single races move by up to 5 in 100 either way between builds (25: 99.0
+to 94.3 in both), since a frame dropped elsewhere makes a different race;
+only the 40 together say much. So the catch-up itself can come down only
+some 1,000 more (the sending and the reply, some 2,000, have to come after
+the split), not enough for its frames; what ends a run is a frame light
+enough to take it. The cuts that count are those in the frames that start
+the runs, the scroll's and the objects': F (some 1,000 to 1,500 there),
+then B and A. A frame taken off a run's start takes the run's catch-ups
+with it, so they are worth more than their cycles alone.
+
 Each on hardware once it passes; the frame rate is what decides, and the
 simulation's timing is near, not exact.
 

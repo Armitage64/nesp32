@@ -270,6 +270,7 @@ net_exchange_nmi:
 @made:
     lda #$00
     sta net_made
+net_exchange_made:              ; the request made: sent, and the reply heard
     jsr nesp_short_send
     bcc :+
     bit net_end
@@ -322,8 +323,15 @@ net_exchange_early:
 ; (2026-12-02). So the split's IRQ, set for the line below sprite 0, is let
 ; in first, and waited for (at most some 30 lines, in case it does not
 ; come): its handler sets NET_IRQ_MARK's after.
+;
+; The request is made first, while the wait would only wait (the NMI's
+; writes are done, and nothing but the sprite-0 wait comes before the
+; split): after the split only its sending and the reply, as for one made
+; in the sprite-0 wait.
 net_catch:
     cli
+    jsr net_exchange_make
+    jsr nesp_short_make
     ldx #$00
 :   lda net_irq_at
     cmp #NET_IRQ_MARK
@@ -331,7 +339,7 @@ net_catch:
     dex
     bne :-
 :   sei
-    jmp net_exchange
+    jmp net_exchange_made
 
 net_exchange_send:
     ldx #$00
