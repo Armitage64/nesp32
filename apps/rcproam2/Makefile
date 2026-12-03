@@ -47,7 +47,7 @@ NAMES := header rcproam2
 SOURCES := $(NAMES:%=$(SRC)/%.asm)
 OBJECTS := $(NAMES:%=$(BUILD)/orig/%.o)
 NET_OBJECTS := $(NAMES:%=$(BUILD)/net/%.o)
-NET_SOURCES := $(wildcard net/*.inc) $(BUILD)/link.inc $(BUILD)/font.chr $(NESP_LIB) $(NESP)
+NET_SOURCES := $(wildcard net/*.inc) $(BUILD)/link.inc $(BUILD)/font.chr $(BUILD)/fast_gen.inc $(NESP_LIB) $(NESP)
 NET_INCLUDES := -I net -I $(BUILD) -I $(NESP_BUILD) -I $(NESP32)/nes/lib
 
 .PHONY: all verify test trace bench patches clean FORCE
@@ -98,6 +98,11 @@ $(BUILD)/link.inc: $(NESP_LIB) $(NESP) Makefile
 
 $(BUILD)/orig/%.o: $(SRC)/%.asm | $(BUILD)/orig
 	ca65 --debug-info -o $@ $<
+
+# What net/fast.inc's quicker routines take from the player's ROM: the
+# cars' pictures as code, and the routines the far calls go to.
+$(BUILD)/fast_gen.inc: tools/fast_gen.py $(BASEROM) | $(BUILD)
+	$(PYTHON) tools/fast_gen.py $(BASEROM) $@
 
 # The menu's letters (net/menu.inc): the title has none in the CHR RAM.
 $(BUILD)/font.chr: tools/font.py | $(BUILD)

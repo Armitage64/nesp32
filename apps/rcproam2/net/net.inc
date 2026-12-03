@@ -71,6 +71,25 @@ net_reset:
     sta __NETIRQ_RUN__ + $200,x
     inx
     bne :-
+    stx net_car_now             ; net/fast.inc: no car picture picked yet
+    lda #<__NETFAST_LOAD__      ; the quicker routines (net/fast.inc) into
+    sta $00                     ; the PRG RAM, page by page
+    lda #>__NETFAST_LOAD__
+    sta $01
+    lda #<__NETFAST_RUN__
+    sta $02
+    lda #>__NETFAST_RUN__
+    sta $03
+    ldy #$00
+    ldx #>(__NETFAST_SIZE__ + $FF)
+:   lda ($00),y
+    sta ($02),y
+    iny
+    bne :-
+    inc $01
+    inc $03
+    dex
+    bne :-
     txa                         ; NET_PAGE_MAP (net/ticks.inc, net_scan) from net_waits
 :   sta NET_PAGE_MAP,x
     inx
@@ -96,6 +115,7 @@ net_reset:
 NET_RESET_SWITCH = $FF82
 
 .import __NETIRQ_LOAD__, __NETIRQ_RUN__, __NETIRQ_SIZE__
+.import __NETFAST_LOAD__, __NETFAST_RUN__, __NETFAST_SIZE__
 .assert __NETIRQ_SIZE__ <= $300, lderror, "the PRG RAM's code: the copy is of three pages"
 .assert __NETIRQ_RUN__ + $300 <= NET_PAGE_MAP, lderror, "the PRG RAM's code runs into NET_PAGE_MAP"
 
@@ -104,6 +124,19 @@ NET_RESET_SWITCH = $FF82
 
 .segment "NETVECTORS"
     .addr NET_STUB_NMI, NET_STUB_RESET, NET_IRQ
+
+; The quicker routines, in the PRG RAM (net/fast.inc), and the cars'
+; pictures as code (made by tools/fast_gen.py), each page of them with
+; the stub, as every bank has it.
+.include "fast.inc"
+.include "fast_gen.inc"
+
+.repeat 4, page
+.segment .sprintf("CARSTUB%d", page)
+    NET_STUB 9 + page / 2, .ident(.sprintf("CAR%d_RESET", page)), .ident(.sprintf("CAR%d_NMI", page)), .ident(.sprintf("CAR%d_FAR_CALL", page)), .ident(.sprintf("CAR%d_FAR_JUMP", page)), .ident(.sprintf("CAR%d_BANKS", page))
+.segment .sprintf("CARVECTORS%d", page)
+    .addr .ident(.sprintf("CAR%d_NMI", page)), .ident(.sprintf("CAR%d_RESET", page)), NET_IRQ
+.endrepeat
 
 ; Bank 8: the session (net/session.inc) and the menu (net/menu.inc), with
 ; the stub, which FAR_CALL goes on in as it switches.

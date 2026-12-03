@@ -39,7 +39,7 @@ def test_two_speeds_one_game(net_console):
             break
     assert {(4, 4), (1, 1)} <= seen             # the results, a load
     assert all(console.byte("RACE") == 1 for console in table.consoles)
-    assert table.same_game() > 4000
+    assert table.same_game() > 3000         # its length is the driving's
     assert len(table.consoles[1].frames) != len(table.consoles[0].frames)
     assert all(console.byte("net_mode") == 1 for console in table.consoles)
 

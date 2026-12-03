@@ -325,9 +325,11 @@ class Table:
             # the other screens' are taken at net_read_take, at the
             # controllers' read (a tick net_nmi took at once is made sure of
             # only after the screen's writes to the PPU: net_resolve).
-            for name in ("net_decide", "net_read_take"):
+            # net_read_take is bank 0's: the cars' pictures' code
+            # (net/fast.inc) has the same address in banks 9 and 10.
+            for name, bank in (("net_decide", None), ("net_read_take", 0)):
                 console.hooks[console.labels[name]] = (
-                    None, lambda console, side=side: self._ticked(side, console))
+                    bank, lambda console, side=side: self._ticked(side, console))
         self.offsets = [0.0, 0.0]
 
     def restart(self, side):

@@ -11,6 +11,8 @@ makes the next race another, as it would on a slower console. The tests
 hold the two alike where the game goes by its ticks: from the title to
 the first load, and through a race from the same RAM."""
 
+import hashlib
+
 from drive import (INITIALS_AT, TITLE_SEEN_AT, from_title, local_game, play_ticks, probe_driving,
                    to_title)
 
@@ -23,11 +25,31 @@ GAME_RESET = 0x879D
 # (net/menu.inc) and from there to the initials as the original.
 TITLE_TICKS = INITIALS_AT - TITLE_SEEN_AT
 RACE_TICKS = 3500
+CAR_PICTURE = slice(0x01, 0x81)
+FAR_TARGET = slice(0xA8, 0xAA)
+CARS_WRITTEN = 8
 
 
 def digest(nes):
     """The game's state, with the screen shown and the NMI's mode."""
     return nes.state(), nes.nametable, nes.ram[NMI_MODE_NUMBER]
+
+
+def race_digest(nes):
+    """digest's, but for $01-$80, where the original copies a car's picture
+    for its NMI to write to the CHR RAM, and the netplay ROM writes it
+    from code instead, and FAR_TARGET, which the netplay ROM's far calls
+    in the race do not write (net/fast.inc): with the tiles every sprite
+    shows, as the CHR RAM has them. (Only the RAM is the same as the race starts:
+    each car's tiles are written again within 4 ticks, CARS_WRITTEN.)"""
+    ram = bytearray(nes.ram)
+    ram[CAR_PICTURE] = bytes(len(ram[CAR_PICTURE]))
+    ram[FAR_TARGET] = bytes(len(ram[FAR_TARGET]))
+    table = 0x1000 if nes.ctrl & 0x08 else 0
+    shown = b"".join(bytes(nes.vram[table + 16 * nes.oam[n + 1]:table + 16 * nes.oam[n + 1] + 16])
+                     for n in range(0, 256, 4) if nes.oam[n] < 0xEF)
+    return (hashlib.sha1(bytes(ram[:0x100]) + bytes(ram[0x200:])).hexdigest(),
+            hashlib.sha1(shown).hexdigest(), nes.nametable, nes.ram[NMI_MODE_NUMBER])
 
 
 def test_the_same_game_from_the_title(console, net_console):
@@ -57,10 +79,12 @@ def test_the_same_race(console, net_console):
             nes.run(1)
     net.ram[:] = original.ram
     game = probe_driving(frames=RACE_TICKS)
-    first, second = (play_ticks(nes, game, digest) for nes in (original, net))
+    first, second = (play_ticks(nes, game, race_digest) for nes in (original, net))
     assert original.ram[RACE] == 1, "the race never ended"
-    end = next(tick for tick, state in enumerate(first) if state[2] != RACE_MODE)
+    end = next(tick for tick, state in enumerate(first) if state[3] != RACE_MODE)
     assert end > 2000
+    for each in (first, second):
+        each[:CARS_WRITTEN] = [(state[0], None) + state[2:] for state in each[:CARS_WRITTEN]]
     assert first[:end + 1] == second[:end + 1]
 
 

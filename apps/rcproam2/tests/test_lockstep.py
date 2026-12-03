@@ -91,13 +91,21 @@ def test_both_players_are_in_as_the_initials_screen_comes_up(net_console):
     assert table.same_game() > 50
 
 
+def longer(frame):
+    """Cycles more in an NMI: 4,000 in one frame in 6, so that the race's
+    NMI runs past the next vblank now and then, as on a busy stretch of
+    track."""
+    return 4000 if frame % 6 == 0 else 0
+
+
 def test_the_status_bar_holds_in_frames_with_no_nmi(net_console):
     """In a session's race some frames come while the NMI before is still
     at work, and have no NMI of their own, which would have split the
     screen: the MMC5's scanline IRQ makes the split in them (net_irq). In
     every frame of the race the top 8 lines are the status bar's nametable,
-    the console's second."""
-    table = Table(net_console)
+    the console's second. (Race 1 seldom runs that long any more: here
+    both consoles' NMIs are made longer now and then.)"""
+    table = Table(net_console, console_options=({"nmi_extra": longer}, {"nmi_extra": longer}))
     table.start()
     to_race(table)
     starts = [len(console.frames) for console in table.consoles]
