@@ -459,6 +459,55 @@ session on hardware.
 
 ## Next session
 
+**Start here (2026-12-03, branch `rcproam2`, last commit `0fb7d77`,
+nothing pushed).** With the game's work made quicker (README.md, "The
+game's work made quicker": the cars' pictures as code, the race's far
+calls straight, the scroll's row and column unrolled), the race plays
+much better on hardware (user, a session on two consoles), but still
+lags noticeably in some parts of the track. In the simulation the 40
+races drop 1.4 frames in 100 (the original 0.4); race 20 is the worst at
+11.2. The frames that still drop are those where several costly jobs fall
+together: new tiles scrolling in on a diagonal, a cluster of track
+objects, and the catch-up exchange after a late frame.
+
+What could still come off, each estimate already halved (estimates have
+run high by up to half), in cycles on the frames concerned:
+
+| | What | Where | Estimate | Risk |
+|---|---|---|---|---|
+| A | The track objects in the PRG RAM: placing (`$E17A`, `$E1BA`, `$E229`) and their sprites' loop (bank 5's `$C10A`, a case for objects wholly on the screen) | the frames with many objects: some +1,400 in race 20's long frames | 300 to 500 | low: tick for tick against the original |
+| B | The scroll's attributes unrolled (bank 1's `$82E0` and `$8647`, the same in banks 3 and 6), as net_row and net_column were | the frames with a new row or column, often both on a diagonal: 1,150 to 1,400 a call | 300 to 500 | low |
+| C | The cars' sprite drawer (bank 5's `$C28E`/`$C442`) a copy for each car with its tiles' numbers in the code, in bank 5's free space (`$F865`, 1,819 bytes) | every frame | some 150 | low |
+| D | `$B994` (a direction and a speed into x and y, 4 calls a frame) tighter, or from a table | every frame | 100 to 150 | low |
+| E | The far calls left (some 15% of them: sound, menus, rarer race paths) straight, as NET_FAR | every frame | 50 to 100 | low |
+| F | A row and a column never built in the same frame: one now, the other the next | the worst frames, on a diagonal | 1,000 to 1,500 | a column a frame late at the screen's edge: look in Mesen first |
+| G | The catch-up exchange (`net_catch`) after a late frame smaller, or left out when the frame is busy already; one late frame now often makes the next late too | after each late frame: some +2,100 | unknown | the session's timing: the simulation's lockstep tests, then hardware |
+| H | The full-duplex link (`docs/TODO.md`) | every frame | some 250 | firmware and link: all the games |
+
+Recommended for the next session, in order:
+
+1. **Measure where the drops are first.** In the simulation (the
+   session profiler used for the work above: a py65 call profile of
+   player 1's console in a session's race, by JSR and RTS, with the NMI
+   keyed by its frame), note for each frame that runs long the track's
+   place (`$04D2`-`$04D5`), whether a row, a column or the attributes
+   were built, how many objects were drawn, and whether a catch-up
+   exchange came first. Run it on the worst races (20, 35, 3, 11) and on
+   whatever stretches felt worst on hardware (ask the user which). That
+   says which of the rows above matters where the user feels the lag.
+2. **B, then A**: safe, and checked the way the last three were
+   (`tests/test_cart.py` tick for tick on race 1; the comparison from the
+   same RAM on races of all three themes, which the old build parts on
+   only at races 20, 25 and 35, at the same ticks); then `make bench`.
+3. **F in Mesen**, if the measurement shows the diagonal frames: a race
+   driven along a diagonal, screenshots of the screen's edges each frame,
+   against the original.
+4. **C, D, E** if the measurements leave every frame close to the line.
+5. **G** if the measurements show late frames coming in runs.
+
+Each on hardware once it passes; the frame rate is what decides, and the
+simulation's timing is near, not exact.
+
 **2026-12-02 and 03 (branch `rcproam2`, last commit `d217469`, nothing
 pushed):** on hardware, a real NES with a nesp32 as player 1 and two
 Sticks, then Mesen as player 2. Fixed, each found on hardware:
