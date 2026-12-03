@@ -540,6 +540,30 @@ the runs, the scroll's and the objects': F (some 1,000 to 1,500 there),
 then B and A. A frame taken off a run's start takes the run's catch-ups
 with it, so they are worth more than their cycles alone.
 
+**F tried, and dropped (2026-12-03).** In a session, when the row's side
+(its tiles or attributes) and the column's were both due in a tick, one
+was built and the other left for the next tick, by FRAME_COUNT's lowest
+bit (bank 1's `$804F`, bank 3's, bank 6's `$848D` jumping to a copy in
+the PRG RAM). `make bench`, all 40: 1.5 dropped in 100, speed 98.5, the
+same as without it (race 20: 10.7 to 9.8; others as much the other way).
+And as made it was not safe: comparing the playfield's tiles in sight
+with the original's tick by tick (the same race from the same RAM, with
+the side left for later with no session too), on race 1 a column left
+three ticks running at some 6 pixels a tick let X cross three of the
+columns' lines, and the builder, which looks only at bit 3 of the place
+against its mark ($04D6-$04D9), built one: wrong tiles in sight for some
+90 ticks (from tick 657), until they scrolled off. A safe one would leave
+a side only when the next tick cannot cross another line (its place past
+the line and a tick's movement under 8 pixels, 16 for the attributes),
+so fewer: it cannot do better than the unsafe one did, which was nothing.
+
+So taking up to some 1,500 cycles off the frames with a row and a column
+did not change the 40 races, and B and A, 300 to 500 each in fewer
+frames, will not either, measured this way. What is left is the
+exchange's own place in the frame (the catch-up, H) or the measurement:
+whether `make bench`'s dropped frames and stalls are what the user feels
+on hardware.
+
 Each on hardware once it passes; the frame rate is what decides, and the
 simulation's timing is near, not exact.
 
