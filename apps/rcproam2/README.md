@@ -29,6 +29,15 @@ nesp32 on controller port 2.
   back to the title. (In the simulation the upgrades' screen turns its
   picture on in time, with 29 cycles to spare: the simulation's timing is
   not the console's to the cycle.)
+- On hardware again (2026-12-02 and 03, a real NES with a nesp32 against
+  a second console, then against Mesen; WIDE in both nesp32s' firmware):
+  the race plays slightly better with its exchange after its work, but
+  still slower than it should; the race's status bar and the results'
+  screen no longer flash; the upgrades' shop no longer desyncs, and
+  player 1's pictures there are right. Its upper half changing tiles
+  while idle, and its jumping on a press, have a fix (`d217469`) not yet
+  tried. A delay held at 3 was tried and dropped. PLAN.md's "Next
+  session" has the list, with each cause and commit.
 - In Mesen with the bridge (`host/mesen`; run `make host` in the checkout
   the bridge is started from), against `host/peer_player.py`: Mesen
   joined by an address and by a room's code, and played races in step.
@@ -319,11 +328,11 @@ always 1, so the upper half showed the lower's tiles, and players 1 and 3
 have the same tiles for their pictures, one in each table. Now the shop's
 NMI makes `$512B` 0 at its start and 1 at its split (`net_shop_draw`,
 `net_shop_tail`), writing `$5127` after each so that `$2007` still goes by
-the first set. The simulated console keeps no CHR banks, so this is
-untried but on hardware. A debug build, `make debug`, dumps both consoles'
-RAM from the shop (Select and Start), or the screen's nametable in place
-of `$0400`-`$07FF` (Select and B); its dumps showed the game and the
-nametable right, which left the CHR.
+the first set. The simulated console keeps no CHR banks, so this was
+tried only on hardware, where it worked (2026-12-02). A debug build,
+`make debug`, dumps both consoles' RAM from the shop (Select and Start),
+or the screen's nametable in place of `$0400`-`$07FF` (Select and B); its
+dumps showed the game and the nametable right, which left the CHR.
 
 With the tables right, the shop's upper half then changed its tiles now
 and then with nobody pressing anything, and the screen jumped as buttons
@@ -405,24 +414,51 @@ next race, the same game at every tick.
 - **A lag must not touch the buttons**, not even to clear what was newly
   pressed: one console may lag where the other does not. The main code
   waits for a tick, which reads them afresh, before it looks at them.
+  But a screen's NMI that reads them before its own read (the shop's)
+  sees, in its first tick after a load, the press the last tick before
+  read: clear it where the screen sets up, in the main code.
+- **A screen's NMI may not run in a frame**: a stall left it out, and an
+  NMI that ran past the next vblank had none after it. Whatever that NMI
+  sets for its frame (the shop's pattern tables and split, the race's
+  status bar) is then left as the frame before ended it. The race's IRQ
+  keeps its status bar; the shop now runs its NMI in a stall as a lag,
+  and takes its digest before its split.
+- **Nothing may hold the I flag across the race's IRQ lines** (the split,
+  239): a reply late on the nesp32 (up to `NESP_TIMEOUT`, 4.15 ms) or a
+  digest (10,000 cycles). The simulation's check of the status bar looks
+  at its 8 lines only; a split late by 20 lines needed the split's own
+  line measured.
+- **The simulated console keeps no CHR banks.** The MMC5's 8x16-sprite
+  rule (the background by `$512B`, one 4 KB bank for both tables) hid
+  player 1's pictures on hardware and in Mesen, never in the simulation.
+  When the simulation cannot see a fault, the debug ROM's dumps of the RAM
+  and the nametable from hardware (`make debug`) can.
+- **The status bar's IRQ must be off once the race is over**, until the
+  next race's `RACE_WAIT`: the race's NMI comes once more after it, and
+  turned it back on, and it came on the results' screen and in the shop
+  whenever the digest let IRQs in.
 
 ## To do
 
 PLAN.md, "Next session", has these in order, with what to try first.
 
 - **The game over desyncs** (hardware): the two kept dumps say where.
-- **The upgrades' screen jumps on a button press** (hardware).
+- **The upgrades' shop: its upper half changing tiles while idle, and
+  jumping on a button press** (hardware, 2026-12-02): fixed in `d217469`
+  if they were the frames with none of its NMI; to be tried. If not, the
+  debug ROM (`make debug`) dumps the state.
 - **The season's end in a session** goes back to the title, which in a
   session is not passed by: what it should do there.
 - Screens the trace never reached (a game over, the high scores) for waits
   missing from `NET_WAITS`, which would leave them with no ticks, and for
   delays still counted in CPU time.
-- **The frame time** (PLAN.md, step 5). On hardware a session's race felt
-  slow: with the exchange the race's NMI runs past the next vblank in some
-  18% of frames in the simulation (race 1), and each is a frame with no
-  tick, at some 82% of the speed.
-- **The delay.** A tick is decided as the NMI begins, before its
-  exchange, so it is a frame longer than Rescue Rangers'; and the delay
-  felt worse in places on hardware, likely where the frames run long.
+- **The frame time** (PLAN.md, "The frame time"). Races 1 to 10 drop
+  10.2 frames in 100 in the simulation, against 0.4 for the original
+  (19.5 at first, 13.8 before the exchange moved after the work). On
+  hardware it plays slightly better than before, still slow. Left to try:
+  the session's own cuts (some 900 to 1,200 cycles a frame), the
+  full-duplex link (`docs/TODO.md`), and the game's own work in the
+  frames whose work alone ends past line 220.
+- **The delay.** It felt worse in places on hardware. A delay held at 3
+  is not the answer (tried, dropped).
 - The patch for players (step 6).
-- The race's exchange before its split, to take back the frame of delay.

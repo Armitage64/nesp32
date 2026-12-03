@@ -187,7 +187,8 @@ places, with 1 to 3 in. The cuts left would come to some 900 to 1,200
 cycles, and the full-duplex link to some 500: not enough. So the
 exchange moved instead, out of the frames that run long (README, "The
 race's exchange comes after its work"), with PEER's WIDE in the
-firmware. A prototype, in the simulation only so far. `make bench`, the
+firmware. First a prototype in the simulation; on hardware since
+(below). `make bench`, the
 same frames:
 
 | | Delay 2 (the session's own) | Delay 3 (held: `--delay 3`) |
@@ -214,6 +215,26 @@ cost.)
 Before hardware: the firmware with WIDE on both nesp32s (without it the
 ROM asks, gets NO_OP, and makes every exchange at the work's end, never
 leaving one out).
+
+**On hardware (2026-12-02, WIDE on both nesp32s, a real NES and an N8
+replica on each; later Mesen as player 2):** the race played slightly
+better than before but still needs work. What was tried after, and what
+it came to:
+
+| What | Where | Result |
+|---|---|---|
+| The delay held at 3 (`make delay3`, `4de506a`) | simulation: race 1, 6.4 frames without a tick in 100 to 4.7; hardware | Rejected on hardware: the input delay plainly worse, the frame rate felt little better. Taken out (`e1c4c28`) |
+| `NET_IRQ_MARK` at 200, 216, 224 against 208 | simulation, race 1 only: 13.0, 13.4, 17.8 against 9.6 | Kept at 208. One race is too noisy to rank them by (the numbers do not even rise with the line); races 1 to 10 would have to say |
+| The catch-up exchange after the split (`net_catch`, `3a4170a`): a fix, not a cut | simulation, races 1 to 10: 10.2 dropped in 100 against 9.6 | Kept: before it the split came some 20 lines late in 6% of race 1's frames, the status bar seen flashing on hardware |
+
+Where the race stands: races 1 to 10, 10.2 frames dropped in 100 at the
+session's own delay of 2, against 13.8 before the exchange moved and 0.4
+for the original (simulation). The worst races are still 20 and 3. What
+could still come off is the list above, items 4 and 5 and the table's C
+and G, some 900 to 1,200 cycles a frame, and the full-duplex link
+(`docs/TODO.md`), some 500; the frames that still drop are mostly those
+whose work alone ends past line 220, so most of that would have to come
+out of the game's own work, not the session's.
 
 ## The cartridge: MMC5
 
@@ -248,10 +269,18 @@ supports MMC5, by its owner's account), everything but two modes:
   status bar, `$00` for the playfield. The scanline IRQ (`$5203`, `$5204`)
   switching it mid-frame passed on both.
 - **8x16 sprites.** The game writes `$B8` to `$2000` at `$8E9A` (8x16
-  sprites, in one of its screens). With 8x16 sprites the MMC5 fetches the
-  background by its second set of CHR registers (`$5128`-`$512B`), and
-  `$2007` goes by whichever set was written last: write `$512B` = 1 (the
-  background is at `$1000`) and then `$5123`/`$5127`.
+  sprites, the upgrades' shop, mode 2). With 8x16 sprites the MMC5 fetches
+  the background by its second set of CHR registers (`$5128`-`$512B`),
+  one 4 KB bank for both pattern tables, whatever `$2000` says; and
+  `$2007` goes by whichever set was written last. The shop's background
+  is at `$0000` above its split and at `$1000` below (`$20`, then `$38`
+  at `$9FB0`), so `$512B` has to follow: 0 from the shop's NMI to the
+  split, 1 after, with `$5127` written after each so that `$2007` goes by
+  the first set (`net_shop_draw`, `net_shop_tail`, `0372aa4`). With
+  `$512B` always 1, as first set up, the upper half showed the lower's
+  tiles: player 1's picture was player 3's (hardware and Mesen,
+  2026-12-02). The simulated console keeps no CHR banks, so it never
+  showed this; Mesen does.
 
 What it gives: 8 KB of PRG RAM at `$6000` (and the 1 KB of ExRAM), a
 256 KB more of PRG ROM for the netplay's code, a scanline IRQ, and an 8x8
@@ -421,7 +450,37 @@ session on hardware.
 
 ## Next session
 
-Where the work stands at the end of 2026-11-30 (branch `rcproam2`, last
+**2026-12-02 and 03 (branch `rcproam2`, last commit `d217469`, nothing
+pushed):** on hardware, a real NES with a nesp32 as player 1 and two
+Sticks, then Mesen as player 2. Fixed, each found on hardware:
+
+| Seen on hardware | Cause | Fix | On hardware since |
+|---|---|---|---|
+| A desync in the upgrades' shop | the shop's NMI ran its work in lags (`$BF`, `$D0`, `$D3`, `$04D0` a step apart in the kept dumps) | its work in a tick only (`a17d79f`); its drawing too, which used up `$0127`'s row count in a lag (`54bc5a6`, `3a4170a`) | no desync since |
+| The race's status bar flashing | the end exchange holding the I flag over line 239 when a reply was late; then the catch-up exchange before the split, the split 20 lines late | IRQs let in during the end exchange (`54bc5a6`); `net_catch` waits for the split (`3a4170a`) | fixed |
+| The race results' screen flashing once | the race's last NMI turned the split's IRQ on again after the race | `NET_IRQ_OVER` (`54bc5a6`) | fixed |
+| Player 1's picture in the shop never changing | MMC5, 8x16 sprites: `$512B` always 1 ("The cartridge: MMC5") | `$512B` per half (`0372aa4`) | fixed |
+| The shop's upper half changing its tiles while idle; the shop jumping on a button press | frames with none of the shop's NMI: the digest at the NMI's end ran past the next vblank; a stall ran none of it | the digest in the shop's wait before its split, a stall run as a lag (`d217469`) | not yet tried |
+
+On the way, a Start left over into the shop was cleared (`a03f449`: the
+shop's first tick saw the press that left the results, since a load is
+all lags and reads no buttons). It was not what hid player 1's picture.
+
+`make debug` builds `build/rcproam2_net_debug.nes`: in the shop, Select
+and Start on either controller send both consoles' RAM to their nesp32s
+as for a desync, and Select and B send the screen's nametable in place of
+`$0400`-`$07FF` (its first and second 512 bytes interleaved: even bytes
+in pages 4 and 6, odd in 5 and 7). `firmware/deploy.sh watch` reads the
+kept dump off the Stick's log within a minute, without restarting it.
+That is how the shop's picture was found: the game and the nametable were
+right, which left the CHR.
+
+Still open, in order: whether `d217469` stops the shop's tiles changing
+and its jumping (with the debug ROM if not); the frame time ("The frame
+time", above: 10.2 dropped in 100); the game over and the season's end
+(items 1 and 6 below); then shipping (item 7).
+
+Where the work stood at the end of 2026-11-30 (branch `rcproam2`, last
 commit `6bea100`, nothing pushed, no pull request yet), and what to do
 next, in order. Hardware results are the user's, on two consoles each
 with a nesp32 and an EverDrive N8 replica; everything else is the
@@ -517,7 +576,9 @@ screen; the upgrades' screen works (but see 2).
    (`bridge-data/kept-dump.bin`, and the lines in `bridge.log`): the next
    desync with Mesen gives both halves. Mesen and a real console are two
    machines; a difference between them (not the session) may be the cause.
-2. **The upgrades' screen jumps on a button press** on hardware, though
+2. **The upgrades' screen jumps on a button press** (2026-12-02: maybe
+   the frames with none of the shop's NMI, fixed in `d217469`, untried)
+   on hardware, though
    in the simulation its picture is on by 2,341 cycles (29 to spare) and
    no frame is late. The console's timing is near, not exact; measure in
    Mesen: a Lua probe (`probes/`) noting the cycle of each PPUMASK write
@@ -544,13 +605,15 @@ screen; the upgrades' screen works (but see 2).
    no reply, so stalls. See whether two consoles do it too (the nesp32's
    log), and whether Mesen's bridge hears 14 at all; `NET_RATE` 21 is the
    way to tell whether it costs the frame rate or the delay.
-4. **The frame time** (step 5 below). In a session the race's NMI runs
+4. **The frame time** (2026-12-02: now "The frame time", above, has the
+   numbers: the exchange moved after the work, 10.2 dropped in 100 on
+   races 1 to 10). Before: in a session the race's NMI runs
    past the next vblank in some 18% of frames on race 1 (simulation): each
    is a frame with no tick, and the race runs at some 82% of its speed,
    which on hardware felt slow. `make bench` over the 40 races first, then
    the cuts the plan lists (A, C, G, then B, D, E), each measured.
-5. **The delay.** A tick is decided as the NMI begins, before its
-   exchange, from the buttons earlier exchanges brought: a frame more than
+5. **The delay** (2026-12-02: 3 tried and rejected on hardware). A tick
+   is decided as the NMI begins, before its exchange, from the buttons earlier exchanges brought: a frame more than
    Rescue Rangers'. In the race the decision is already after the PPU's
    writes (`net_read_pads`): the exchange could move before it too, at the
    controllers' read, if the frame time leaves room, which takes the frame
