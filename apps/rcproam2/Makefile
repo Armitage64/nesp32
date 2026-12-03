@@ -9,6 +9,8 @@
 #                   simulated console (tools/trace.py)
 #   make bench      the race's dropped frames, the original against a
 #                   session, for each race (tools/bench.py)
+#   make profile    where a race's frames go, routine by routine
+#                   (tools/profile.py)
 #   make patches    write patches/ again from the sources in build/src
 #   make clean
 #
@@ -50,7 +52,7 @@ NET_OBJECTS := $(NAMES:%=$(BUILD)/net/%.o)
 NET_SOURCES := $(wildcard net/*.inc) $(BUILD)/link.inc $(BUILD)/font.chr $(BUILD)/fast_gen.inc $(NESP_LIB) $(NESP)
 NET_INCLUDES := -I net -I $(BUILD) -I $(NESP_BUILD) -I $(NESP32)/nes/lib
 
-.PHONY: all verify test trace bench patches clean FORCE
+.PHONY: all verify test trace bench profile patches clean FORCE
 
 all: $(ROM) $(NET_ROM)
 
@@ -152,6 +154,12 @@ trace: $(BASEROM)
 # make bench BENCH_OPTIONS="--races 1,16,32 --frames 1500"
 bench: $(ROM) $(NET_ROM) $(NESP)
 	$(PYTHON) tools/bench.py $(ROM) $(BUILD)/rcproam2.dbg $(NET_ROM) $(BUILD)/rcproam2_net.dbg $(BENCH_OPTIONS)
+
+# Where a race's frames go, routine by routine, player 1's console in a
+# session (tools/profile.py):
+# make profile PROFILE_OPTIONS="--race 20 --frames 600 --each"
+profile: $(ROM) $(NET_ROM) $(NESP)
+	$(PYTHON) tools/profile.py $(ROM) $(BUILD)/rcproam2.dbg $(NET_ROM) $(BUILD)/rcproam2_net.dbg $(PROFILE_OPTIONS)
 
 # What a source in build/src has that the converted one has not.
 PATCH_OF = diff -U0 --label a/src/$(1).asm --label b/src/$(1).asm \

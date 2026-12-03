@@ -495,6 +495,13 @@ Recommended for the next session, in order:
    exchange came first. Run it on the worst races (20, 35, 3, 11) and on
    whatever stretches felt worst on hardware (ask the user which). That
    says which of the rows above matters where the user feels the lag.
+   `make profile PROFILE_OPTIONS="--race 20 --frames 600 --each"`
+   (`tools/profile.py`) does it. Its first run, race 20 (70 long NMIs
+   in 536): about half the long NMIs had a catch-up exchange of some
+   4,000 cycles (G, more than the 2,100 thought); those with a new row
+   or column spent 2,500 to 4,000 on the scroll with the attributes (B,
+   F); and on the stretch around across 1,900-2,070, down 1,000-1,100,
+   the track objects took up to 3,100 (A). So G may come before A.
 2. **B, then A**: safe, and checked the way the last three were
    (`tests/test_cart.py` tick for tick on race 1; the comparison from the
    same RAM on races of all three themes, which the old build parts on
