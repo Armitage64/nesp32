@@ -389,6 +389,56 @@ before the session not in it; and one console with NMIs up to 4,000
 cycles longer at random, through a whole race, its results and into the
 next race, the same game at every tick.
 
+## The game's work made quicker
+
+The original's race already ran within some 6,000 cycles of a frame; a
+session's exchange took most of that. So some of the game's own work is
+done more quickly in the netplay ROM (`net/fast.inc`), with the MMC5's
+room: code in the PRG RAM at `$7400`, which every bank sees, and banks 9
+and 10. Each does exactly what the original's does, the same bytes to
+the same places; `tests/test_cart.py` holds race 1 to the original tick
+for tick, with the tiles every sprite shows.
+
+- **The cars' pictures as code.** Each frame the race copied one car's
+  picture, 64 to 128 bytes, from the ROM to `$01`-`$80` (bank 2's
+  `$8036`, some 1,370 cycles), and the next NMI wrote those to the car's
+  tiles in the CHR RAM (896 cycles in the vblank). `tools/fast_gen.py`
+  makes every picture a routine of its own, from the player's ROM at
+  build time (`lda #byte` / `sta PPUDATA`, the `sta` alone for a byte
+  repeated), into banks 9 and 10 as four 16 KB pages for `$C000`. The
+  race's work only notes which (`net_car_pick`); the NMI runs it
+  (`net_car_tiles`): at most some 780 cycles, sooner than the 128
+  writes. A shorter picture leaves the rest of the car's tiles as they
+  were, where the original wrote the rest of `$01`-`$80` from an earlier
+  copy: no picture's sprites use those tiles (checked in the ROM's tables).
+- **The race's far calls straight.** `FAR_CALL` through the PRG RAM
+  (`net_far_call`) is some 85 cycles; the race's work makes 14 a frame.
+  Those 14 call sites go to routines made for each (`NET_FAR`), which
+  switch the two halves and call the routine itself, some 45 cycles. They
+  leave out the screen's writes, which in the race's work change nothing
+  (`$5105` was `net_nt` at each in a session's race, results, shop and
+  next race), and `FAR_TARGET`, which only the stub reads.
+- **The scroll's row and column unrolled.** The new row of 32 tiles and
+  column of 30 (bank 1's `$80AF` and `$8185`, the same code in banks 3
+  and 6) were loops of 36 and 37 cycles a tile; unrolled over a chunk of
+  the map at a time, 19 and 23 (`net_row`, `net_column`).
+
+`make bench`, the 40 races, frames dropped in 100 in a session
+(simulation; the original drops 0.4):
+
+| | All 40 | Worst: race 20 | Race 3 | Race 35 |
+|---|---|---|---|---|
+| Before | 11.1 | 32.9 | 20.1 | 17.2 |
+| The cars' pictures as code | 2.5 | 14.3 | 4.3 | 5.2 |
+| And the far calls straight | 1.7 | 13.2 | 4.3 | 3.4 |
+| And the row and column unrolled | 1.4 | 11.2 | 1.7 | 3.4 |
+
+Not tried on hardware yet. Race 20's frames that still run long are its
+track objects' (`$E17A`, and their sprites, bank 5's `$C10A`) and the
+catch-up exchange after a late frame. What is left of the game's work is
+spread over some 60 routines of 150 to 500 cycles a frame each: none of
+it a loop or a copy that a table or unrolling would halve.
+
 ## What has been learned
 
 - **The trace has to finish races.** Random driving never ends one; the
@@ -452,13 +502,11 @@ PLAN.md, "Next session", has these in order, with what to try first.
 - Screens the trace never reached (a game over, the high scores) for waits
   missing from `NET_WAITS`, which would leave them with no ticks, and for
   delays still counted in CPU time.
-- **The frame time** (PLAN.md, "The frame time"). Races 1 to 10 drop
-  10.2 frames in 100 in the simulation, against 0.4 for the original
-  (19.5 at first, 13.8 before the exchange moved after the work). On
-  hardware it plays slightly better than before, still slow. Left to try:
-  the session's own cuts (some 900 to 1,200 cycles a frame), the
-  full-duplex link (`docs/TODO.md`), and the game's own work in the
-  frames whose work alone ends past line 220.
+- **The frame time**: to be tried on hardware. With the game's work
+  made quicker ("The game's work made quicker"), the 40 races drop 1.4
+  frames in 100 in the simulation, against 11.1 before and 0.4 for the
+  original; race 20 is the worst, at 11.2. Left: the session's own cuts
+  (PLAN.md, "The frame time") and the full-duplex link (`docs/TODO.md`).
 - **The delay.** It felt worse in places on hardware. A delay held at 3
   is not the answer (tried, dropped).
 - The patch for players (step 6).

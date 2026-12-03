@@ -236,6 +236,15 @@ and G, some 900 to 1,200 cycles a frame, and the full-duplex link
 whose work alone ends past line 220, so most of that would have to come
 out of the game's own work, not the session's.
 
+**The game's own work made quicker (2026-12-03)**, README.md, "The
+game's work made quicker": the cars' pictures written from code (bank 2's
+`$8036` copy and the NMI's 128 writes), the race's 14 far calls a frame
+straight to their routines, and the scroll's row and column unrolled.
+`make bench`, all 40 races: 11.1 dropped in 100 to 1.4 (simulation); race
+20 32.9 to 11.2, the worst left. Not yet on hardware. The track objects
+(`$E17A`, bank 5's `$C10A`) are where race 20's long frames are now; the
+rest of the game's work is spread thin.
+
 ## The cartridge: MMC5
 
 AxROM has no PRG RAM. The session's state would fit in the 2 KB (below),
