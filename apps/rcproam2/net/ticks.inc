@@ -318,8 +318,8 @@ net_s0_wait:
     bit net_ticking
     bpl :+
     ldx net_tick                ; the tick just taken's part of the digest
-    dex                         ; (net/digest.inc)
-    txa
+    dex                         ; (net/digest.inc; the split's IRQ let in
+    txa                         ; meanwhile)
     jsr net_digest_for
 :   ldx #NET_CODE_BANK
     ldy #NET_EARLY

@@ -55,8 +55,16 @@ NET_DIGEST_PARTS = (net_digest_parts_end - net_digest_parts) / 3
 .assert nesp_tries = $AC && net_nt = $AD && nesp_ptr = $FE, error, "the digest's parts"
 
 ; A the tick: its part of the digest, if it has one and it is not taken
-; already; into net_check with the last. The I flag as it was; A, X and
-; the flags not kept.
+; already; into net_check with the last. A, X and the flags not kept, the
+; I flag as it was.
+;
+; IRQs are let in meanwhile. In the race's sprite-0 wait, with the I flag
+; set, a part (some 500 cycles) ran past the split's line on a console
+; (in Mesen against a real NES, 2026-12-04: the simulation does not count
+; the sprites' DMA, and has the NMI there 4 lines sooner), and held the
+; split's IRQ: the status bar's black below its 8 lines came 2 or 3 lines
+; down, a black bar at the top that grew in the 33 ticks with a part, each
+; 256. The IRQ's handler keeps A and X, and none of this routine's memory.
 net_digest_for:
     cmp net_digest_tick
     beq @done                   ; taken already, in this NMI
@@ -70,6 +78,8 @@ net_digest_for:
 @done:
     rts
 @part:
+    php
+    cli
     sta net_temp
     asl a
     adc net_temp                ; 3 bytes a part (the carry clear: under 128)
@@ -99,6 +109,7 @@ net_digest_for:
     cpx #NET_DIGEST_PARTS - 1
     bne :+
     sta net_check               ; the last
-:   rts
+:   plp
+    rts
 
 .popseg
