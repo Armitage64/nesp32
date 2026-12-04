@@ -649,6 +649,19 @@ the Mac's own pings to the router, 600 in 30 seconds after, were all
 under 9 ms. So the Stick's leg, or the Mac's Wi-Fi while Mesen and the
 bridge run. A session with the Mac on Ethernet would tell them apart.
 
+Then two real NESes, each with a nesp32 (StickS3, StickC Plus2), both
+logged at once (`firmware/deploy.sh watch`): worse, each leg a Stick's.
+The other's buttons needed a delay of 3 or more 19.5% and 16.8% of the
+time, round trips over 40 ms 21% and 19%, and both nesp32s held the delay
+at 4 or 5 all game. Idle after, 300 pings from the Mac to each Stick:
+means of 14 and 22 ms, 5% and 13% over 40 ms, the slowest 156 ms, in
+bursts of 100-220 ms that drain over a few packets, at no steady interval
+(not a job of the firmware's: Wi-Fi power saving is off, Bluetooth off).
+The Sticks are on 2.4 GHz, the Mac on 5 GHz (channel 149), and around
+here 2.4 GHz has four other networks on channels 5 and 6. So the Sticks'
+radio: the router's 2.4 GHz channel, or where the Sticks are. Not the
+game's, nor this ROM's: every netplay game would have the same.
+
 Each on hardware once it passes; the frame rate is what decides, and the
 simulation's timing is near, not exact.
 
