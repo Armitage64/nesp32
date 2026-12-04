@@ -593,6 +593,15 @@ cycles before, are 31,886.
   `net_heard_one`; `tests/test_lockstep.py` holds the ring as it was.
   The other netplay games had the same ring: fixed on branch
   `ring-keep-one-back`.
+- **The simulation leaves out the sprites' DMA**, 513 cycles in each
+  NMI: its NMI reaches the sprite-0 wait some 4 lines sooner than a
+  console's. A digest's part there with the I flag set looked safe in it
+  and on a console held the split's IRQ 2 or 3 lines: a black bar at the
+  top that grew in runs 256 frames apart (2026-12-04, fixed in `cf8a919`:
+  IRQs let in during the part). What runs before the split is to be
+  looked at in Mesen, which `make measure`'s line and pictures do. The
+  colours over the status bar's black are the original's own: sprites near
+  the top, which no split hides.
 - **A digest can be taken in parts**, each in its own tick: the game
   differs between them, but both consoles take each at the same place in
   the same tick, so a difference still shows. The place has to be one that
@@ -603,34 +612,12 @@ cycles before, are 31,886.
 
 PLAN.md, "Next session", has these in order, with what to try first.
 
-- **The game over desyncs** (hardware): the two kept dumps say where.
-- **The upgrades' shop: its upper half changing tiles while idle, and
-  jumping on a button press** (hardware, 2026-12-02): fixed in `d217469`
-  if they were the frames with none of its NMI; to be tried. If not, the
-  debug ROM (`make debug`) dumps the state.
-- **The season's end in a session** goes back to the title, which in a
-  session is not passed by: what it should do there.
-- Screens the trace never reached (a game over, the high scores) for waits
-  missing from `NET_WAITS`, which would leave them with no ticks, and for
-  delays still counted in CPU time.
-- ~~A black bar at the top that grows and shrinks~~ (hardware, 2026-12-04):
-  fixed (`cf8a919`). `make measure`'s pictures (Mesen against a real NES):
-  in the frames with the bar grown the playfield began 2 or 3 lines low,
-  its first line split mid-line: the split late. Those frames came in runs
-  256 frames apart, the digest's 33 ticks with a part: the part (some 500
-  cycles) ran in the sprite-0 wait with the I flag set and, on a console
-  (the sprites' DMA counted; the simulation does not, and had it there 4
-  lines sooner), past the split's line, holding its IRQ. `net_digest_for`
-  lets IRQs in meanwhile: in the next race 4 frames in 2,793 had a bar
-  more than 9 lines deep (151 before), each only dark track below it.
-  The colours seen in the bar since are the original's: sprites (a car
-  near the top, its name) over the status bar's black, which no split
-  hides; the original in Mesen has them too (53 of 601 frames of a race).
-- **The shop still jumps**: once as it loads, and at each button press
-  (hardware, 2026-12-04), so `d217469` (the digest in its wait, a stall as
-  a lag) was not it. Next: Mesen against a real NES, the debug ROM's
-  dumps, and where the shop's NMI is against the vblank in the frame that
-  jumps.
+- **The shop jumps**, once as it loads and at each button press (hardware,
+  2026-12-04); `d217469` (its digest in its wait, a stall run as a lag)
+  was not it. Earlier its upper half also changed tiles while idle
+  (2026-12-02), not seen since. Next: Mesen against a real NES, where the
+  shop's NMI is against the vblank and its split in the frame that jumps,
+  and the debug ROM's dumps (`make debug`).
 - **Colours a frame late at the top and the right edges**: the new tiles'
   attributes come a frame or two after the tiles. The original's own
   ($F17D): when a new row or column of tiles goes in the same NMI, it
@@ -640,18 +627,26 @@ PLAN.md, "Next session", has these in order, with what to try first.
   vblank that the cars' pictures as code gave back (some 100 cycles), or
   the MMC5's own (its ExRAM attributes, written outside the vblank), to
   send them all at once; first see it in the original in Mesen.
-- **The stalls: the Wi-Fi.** 4 frames in 100 in play, and a delay the
-  nesp32s raise to 4 or 5 with two of them, from the Sticks' 2.4 GHz
-  round trips ("What has been learned"). Next: the router's 2.4 GHz
-  channel moved off the crowded 5 and 6 (to 1 or 11), the Sticks nearer
-  it, then the idle pings and a session's logs again. Not this game's
-  alone: `docs/TODO.md`, the access point.
-- **The frame time**, what is left: 0.6 frames dropped in 100 over the
-  40 races in the simulation (the original 0.4), race 20 the worst, some 4
-  to 7; to be measured in play again (`make measure`) with the digest in
-  parts. Smaller cuts are in PLAN.md (the
-  attributes unrolled, `$B994`, the far calls left), and the full-duplex
-  link in `docs/TODO.md`.
+- **The stalls: the Wi-Fi.** In play the stalls are most of what is lost
+  (45 in a race of 2,675 frames, against 1 frame dropped), and with a
+  nesp32 on each end the nesp32s raise the delay to 4 or 5, from the
+  Sticks' 2.4 GHz round trips ("What has been learned"). Next: the
+  router's 2.4 GHz channel moved off the crowded 5 and 6 (to 1 or 11), the
+  Sticks nearer it, then the idle pings and a session's logs again. And
+  outages 2 minutes apart in a Mesen session (each the delay to 5 and a
+  minute back to 2): the Stick's log in a Mesen session to say whose. Not
+  this game's alone: `docs/TODO.md`, the access point.
+- **The frame time**, what is left: in play 1 frame dropped in 2,675 (race
+  1, Mesen against a real NES, the last build); in the simulation 0.6 in
+  100 over the 40 races (the original 0.4), race 20 the worst, some 4 to 7.
+  Smaller cuts are in PLAN.md (the attributes unrolled, `$B994`, the far
+  calls left), and the full-duplex link in `docs/TODO.md`.
 - **The delay.** A delay held at 3 is not the answer (tried, dropped);
   what the nesp32s choose follows the Wi-Fi, above.
-- The patch for players (step 6).
+- **The game over desyncs** (hardware, once): the two kept dumps say where.
+- **The season's end in a session** goes back to the title, which in a
+  session is not passed by: what it should do there.
+- Screens the trace never reached (a game over, the high scores) for waits
+  missing from `NET_WAITS`, which would leave them with no ticks, and for
+  delays still counted in CPU time.
+- The patch for players (step 6), and the pull request.

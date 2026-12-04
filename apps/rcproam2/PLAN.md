@@ -460,57 +460,80 @@ session on hardware.
 
 ## Next session
 
-**Start here (2026-12-04, branch `rcproam2`, nothing pushed, no pull
-request).** Where the frame time stands, what was learned on the way, and
-what is next. The details of each step are in the dated entries below,
-newest last; README.md has the tools ("Measuring the frame time") and the
-lessons ("What has been learned").
+**Start here (end of 2026-12-04, branch `rcproam2`, nothing pushed, no
+pull request).** Where the race stands, what is next, and how to go about
+it. The dated entries below have the details (each says its date);
+README.md has the tools ("Measuring the frame time"), the lessons ("What
+has been learned") and the full "To do".
 
-Done since 2026-12-03:
+Where it stands. In play (Mesen against a real NES, `make measure`, race 1
+on the last build): 1 frame dropped in 2,675, 45 stalls, the black bar at
+the top fixed. In the simulation (`make bench`, 40 races): 0.6 frames
+dropped in 100, the original 0.4. The user: "playable at this speed",
+with slowdowns in places, which are mostly the network's stalls and
+outages now, not the game's work.
 
-- **Measured.** `make profile` (by routine; `--each`, the long NMIs;
-  `--sprites N`, the crowded ones), `make measure` (Mesen, in play, beside
-  `nesp32.lua`), `tools/same_race.py` (two builds from the same RAM, tick
-  for tick).
-- **The cars' and the objects' sprites as code** (`d84b400`): the 40
-  races in the simulation 1.5 dropped in 100 to 0.9 (race 20 10.7 to
-  6.4); in play, by the game's work, 1.29 to 0.57.
-- **The catch-up's request made in its wait** (`1b71114`): 400 cycles
-  off each catch-up, no change in the bench.
-- Tried and dropped: a stall in place of the catch-up (slower); a row and
-  a column built in different ticks (F: no gain, and not safe).
+Done on 2026-12-03 and 04, each in its entry below or in README.md:
 
-The list of cuts below (A to H), where each stands:
+- The tools: `make profile` (`--each`, `--sprites N`), `make measure`
+  (Mesen in play: each NMI's cycles, drops, stalls, catch-ups, its start
+  line, the black rows at the top, and pictures of the odd frames),
+  `tools/same_race.py`, `tools/desync_hunt.py`, `tools/split_lines.py`,
+  `tools/picture_on.py`.
+- The cars' and the objects' sprites as code (`d84b400`); the digest in
+  33 parts (`7d5cd81`), with the split's IRQ let in during each part
+  (`cf8a919`, the black bar); the catch-up's request made in its wait
+  (`1b71114`).
+- A desync after a long network outage at a delay of 5: the ring of the
+  other's buttons now keeps one place back (`6c8c593`, with a test). The
+  other nine netplay games had the same fault; agent2 fixed them on branch
+  `ring-keep-one-back` (from main; not pushed when last heard of).
+- Tried and dropped: a stall in place of the catch-up; a row and a column
+  built in different ticks (F).
 
-| | Status |
-|---|---|
-| A, C | done: the objects' and the cars' sprites as code (the objects' placing, `$E17A`, left as it was) |
-| B | not done; the attributes come with a row or a column, which the bench and play did not show to matter much |
-| D, E | not done: some 100 to 150 and 50 to 100 cycles every frame |
-| F | tried, dropped |
-| G | the request in the wait, done; anything more is the link's (H) |
-| H | not done: firmware and every game (`docs/TODO.md`) |
+The cuts A to H ("The frame time", below): A and C done (the sprites); B,
+D, E not done (small, every frame or in a few); F dropped; G as far as it
+goes; H (the full-duplex link) is the firmware's, for every game.
 
 Next, in order:
 
-1. **The stalls: the Wi-Fi.** In play the stalls (4 in 100) are five
-   times the frames dropped, and with a nesp32 on each end the nesp32s
-   hold the delay at 4 or 5. The Sticks' round trips burst to 100-220 ms
-   even idle; they are on 2.4 GHz, where four other networks sit on
-   channels 5 and 6. The user is to move the router's 2.4 GHz channel to
-   1 or 11 (20 MHz) and the Sticks nearer it; then 300 pings from the Mac
-   to each Stick idle (before: means 14 and 22 ms, 5% and 13% over
-   40 ms; the addresses are in the log, "the other end is"), and a
-   session with both Sticks' logs (`firmware/deploy.sh watch`, both on
-   USB): the late buttons (before: 17 to 20 in 100 needing a delay of 3
-   or more) and the delay chosen.
-2. ~~The digest's frame~~: done 2026-12-04, in 33 parts over 33 ticks
-   (README.md, "The game's work made quicker"): `make bench`, all 40, 0.9
-   dropped in 100 to 0.6 (the original 0.4), speed 99.1 to 99.4; race 1's
-   longest NMI 38,181 cycles to 31,886. `make test` passes, the test of
-   games that differ among them.
-3. In play again with `make measure`: what is left of the dropped frames,
-   and where. Not yet in play: the digest in parts.
+1. **The shop still jumps**, once as it loads and at each button press
+   (hardware, 2026-12-04). `d217469` was not it. In Mesen against a real
+   NES: where the shop's NMI is against the vblank and its split in the
+   frame that jumps (a probe like `make measure`'s, for the shop's mode
+   2), and the debug ROM's dumps (`make debug`).
+2. **Colours a frame late at the top and right edges.** The original's
+   own: `$F17D` sends 5 or 3 of the 8 rows of new attributes in an NMI
+   that also sends a row or a column of tiles, the rest in the NMIs
+   after. First see it in the original in Mesen; then, if it can cost
+   nothing, send them all at once in the vblank time the cars' pictures
+   as code gave back (some 100 cycles), or use the MMC5's ExRAM
+   attributes, written outside the vblank.
+3. **The network.** The user is changing the Wi-Fi (the router's 2.4 GHz
+   channel off 5 and 6, to 1 or 11; the Sticks nearer). After: 300 pings
+   from the Mac to each Stick idle (before: means 14 and 22 ms, 5% and 13%
+   over 40 ms), and a session's logs (`firmware/deploy.sh watch`, both
+   Sticks on USB; before: 17 to 20 in 100 of the other's buttons too late
+   for a delay of 2, the delay at 4 or 5). And the outages 2 minutes apart
+   in a Mesen session (17:17:31, 17:19:31, 17:21:28): record the Stick's
+   log in a Mesen session too, to see whose they are.
+4. **The frame time, if still wanted**: `make measure` in play shows where
+   frames still drop (crowded stretches, catch-up runs); B, D, E are what
+   is left of the list, each some 100 to 500 cycles.
+5. README.md's "To do", the rest: the game over (a desync seen once, two
+   kept dumps), the season's end in a session, screens the trace never
+   reached, then the patch for players (step 6) and the pull request
+   (`CHANGELOG.md`, rules in `docs/RELEASING.md`).
+
+How to: build with `make PYTHON=<the venv's python>` (the worktree has no
+`.venv` of its own: `/Users/armitage/git/nesp32/.venv/bin/python`); after
+each build `make measure` again (the script carries the ROM's addresses),
+and give the user both `build/rcproam2_net.nes` (both consoles, the
+EverDrive too) and `build/rcproam2_measure.lua` (one Script Window, beside
+`nesp32.lua`). Its files are in Mesen's `LuaScriptData/rcproam2_measure/`;
+the bridge's log in `LuaScriptData/nesp32/bridge.log`. Before a pull
+request: `make test` (28 tests), and `tools/same_race.py` against the
+build before for any change to the race's work.
 
 **A desync on hardware, found and fixed (2026-12-04).** Two real NESes
 with a nesp32 each, on the build with the digest in parts: a stall at the
@@ -531,16 +554,6 @@ passes, and `test_the_buttons_before_the_digests_tick_are_kept` (new)
 fails without the fix. An older fault than the digest in parts: Rescue
 Rangers' ring, which this one came from, and all nine other netplay games'
 had it; fixed on branch `ring-keep-one-back` (agent2, 2026-12-04).
-4. From play on 2026-12-04 (README.md, "To do"): the black bar at the
-   playfield's top (first suspect the digest's part in the sprite-0 wait,
-   with the I flag set); the shop that still jumps; the colours a frame
-   late at the edges (the original's own vblank budget, $F17D). And the
-   network's outages, in the Mesen session 2 minutes apart (17:17:31,
-   17:19:31, 17:21:28), each the delay to 5 and a minute back to 2:
-   something on a timer, the Mac's or the Stick's; and `make measure`,
-   which wrote nothing in that session (its log to be seen next time).
-5. The rest of README.md's "To do": the game over, the season's end, then
-   the patch for players.
 
 **Where it stood on 2026-12-03 (branch `rcproam2`, last commit `0fb7d77`,
 nothing pushed).** With the game's work made quicker (README.md, "The
