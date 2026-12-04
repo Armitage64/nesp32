@@ -564,6 +564,31 @@ exchange's own place in the frame (the catch-up, H) or the measurement:
 whether `make bench`'s dropped frames and stalls are what the user feels
 on hardware.
 
+**Measured in play (2026-12-04, `make measure`, `38f22ec`).** Mesen as
+player 1 with `build/rcproam2_measure.lua` beside `nesp32.lua`, a real
+NES with a nesp32 as player 2, 5 races, 20,773 race frames on Mesen's
+side. The user: it slows down most where there are pick-up items on the
+track.
+
+- Lost: 315 frames dropped (1.5 in 100) and 590 stalls (2.8 in 100). The
+  bench's 1.5 dropped matches; its stalls (near none) do not.
+- The dropped ones go with the sprites on the screen (the track's
+  objects, the pick-ups among them, and the cars): long NMIs 0.1 to 0.5
+  in 100 with under 40 sprites, 1.8 with 40-47, 6.3 with 48-55, 9.9 with
+  56 or more. The worst seconds (race 3, 8 to 10 dropped in 60 frames) had
+  43 to 50 sprites and NMIs of 28,000 to 29,000 cycles on average. So A
+  (the objects' placing and their sprites' loop, bank 5's `$C10A`) and C
+  (the cars' sprite drawer) are aimed at the right frames after all; the
+  bench's driving meets fewer of them.
+- Each 256 ticks or so the digest's NMI (some 37,000 to 42,000 cycles)
+  drops a frame: a hitch every 4.3 seconds, some 0.4 in 100.
+- The stalls are mostly single (336 runs of 1, 101 of 2, 41 longer), in
+  seconds whose NMIs were light (20,000 to 23,000 cycles, few sprites):
+  not the game's work, which is the same on both consoles, but the
+  buttons from the NES late, by the link or the network. To be looked at
+  with the NES's nesp32 log (its every-2-seconds line has the late
+  requests and what the network needs).
+
 Each on hardware once it passes; the frame rate is what decides, and the
 simulation's timing is near, not exact.
 
