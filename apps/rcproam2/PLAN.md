@@ -2,7 +2,8 @@
 
 What was found out about R.C. Pro-Am II (Rare, 1992) before any work on
 its netplay ROM, the plan for that work, and where it stands. **Start a
-new session from "Next session", below.** Steps 1 to 4 of "The work" are
+new session from "Next session", below** (last brought up to date
+2026-12-04). Steps 1 to 4 of "The work" are
 done (2026-11-30): the build, the simulated console, the MMC5 cartridge,
 and the session with its menu, which two consoles have played races in on
 hardware. The measurements in "The ROM" to "Memory" were made in Mesen on
@@ -459,7 +460,59 @@ session on hardware.
 
 ## Next session
 
-**Start here (2026-12-03, branch `rcproam2`, last commit `0fb7d77`,
+**Start here (2026-12-04, branch `rcproam2`, nothing pushed, no pull
+request).** Where the frame time stands, what was learned on the way, and
+what is next. The details of each step are in the dated entries below,
+newest last; README.md has the tools ("Measuring the frame time") and the
+lessons ("What has been learned").
+
+Done since 2026-12-03:
+
+- **Measured.** `make profile` (by routine; `--each`, the long NMIs;
+  `--sprites N`, the crowded ones), `make measure` (Mesen, in play, beside
+  `nesp32.lua`), `tools/same_race.py` (two builds from the same RAM, tick
+  for tick).
+- **The cars' and the objects' sprites as code** (`d84b400`): the 40
+  races in the simulation 1.5 dropped in 100 to 0.9 (race 20 10.7 to
+  6.4); in play, by the game's work, 1.29 to 0.57.
+- **The catch-up's request made in its wait** (`1b71114`): 400 cycles
+  off each catch-up, no change in the bench.
+- Tried and dropped: a stall in place of the catch-up (slower); a row and
+  a column built in different ticks (F: no gain, and not safe).
+
+The list of cuts below (A to H), where each stands:
+
+| | Status |
+|---|---|
+| A, C | done: the objects' and the cars' sprites as code (the objects' placing, `$E17A`, left as it was) |
+| B | not done; the attributes come with a row or a column, which the bench and play did not show to matter much |
+| D, E | not done: some 100 to 150 and 50 to 100 cycles every frame |
+| F | tried, dropped |
+| G | the request in the wait, done; anything more is the link's (H) |
+| H | not done: firmware and every game (`docs/TODO.md`) |
+
+Next, in order:
+
+1. **The stalls: the Wi-Fi.** In play the stalls (4 in 100) are five
+   times the frames dropped, and with a nesp32 on each end the nesp32s
+   hold the delay at 4 or 5. The Sticks' round trips burst to 100-220 ms
+   even idle; they are on 2.4 GHz, where four other networks sit on
+   channels 5 and 6. The user is to move the router's 2.4 GHz channel to
+   1 or 11 (20 MHz) and the Sticks nearer it; then 300 pings from the Mac
+   to each Stick idle (before: means 14 and 22 ms, 5% and 13% over
+   40 ms; the addresses are in the log, "the other end is"), and a
+   session with both Sticks' logs (`firmware/deploy.sh watch`, both on
+   USB): the late buttons (before: 17 to 20 in 100 needing a delay of 3
+   or more) and the delay chosen.
+2. **The digest's frame**: some 10,000 cycles in one tick's NMI, a frame
+   dropped every 256 ticks (0.27 in 100). Take it in parts over several
+   ticks, each part at the same place in the same tick on both consoles.
+3. In play again with `make measure` after each: what is left of the
+   dropped frames, and where.
+4. The rest of README.md's "To do": the game over, the shop, the season's
+   end, then the patch for players.
+
+**Where it stood on 2026-12-03 (branch `rcproam2`, last commit `0fb7d77`,
 nothing pushed).** With the game's work made quicker (README.md, "The
 game's work made quicker": the cars' pictures as code, the race's far
 calls straight, the scroll's row and column unrolled), the race plays

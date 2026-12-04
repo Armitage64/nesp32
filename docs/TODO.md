@@ -12,6 +12,19 @@ on it. Each program in `apps/` keeps its own list in its README.
   packet's way and differ from day to day; marking the packets for the
   class Wi-Fi sends first, and never holding one back to send with others,
   were not seen to help ([nes-contra's figures](../apps/contra/docs/Netplay.md)).
+  Measured 2026-12-04 with R.C. Pro-Am II on a home network (both ends on
+  it, met directly), from the nesp32s' logs
+  ([R.C. Pro-Am II's plan](../apps/rcproam2/PLAN.md), "Next session"):
+  with Mesen on a Mac (5 GHz) at one end and a StickS3 at the other, the
+  other's buttons too late for a delay of 2 frames 3.5 and 5.5 times in
+  100; with a StickS3 and a StickC Plus2, 17 and 20 times in 100, both
+  nesp32s holding the delay at 4 or 5 all game. Idle after, 300 pings from
+  the Mac to each Stick: means 14 and 22 ms, 5% and 13% over 40 ms, in
+  bursts of 100-220 ms at no steady interval, where the Mac's pings to the
+  router were all under 9 ms. Power saving was off and Bluetooth off; the
+  Sticks are on 2.4 GHz, where four other networks were on channels 5 and
+  6. Next to try: the router's 2.4 GHz on channel 1 or 11, the Sticks
+  nearer it, and the same pings and logs again.
 - Why a real NES's receiver that hunts for each start bit fails at 8
   cycles a bit and the MiSTer's does not. A sweep of the throughput test
   on a real NES passed every rate from 14 cycles to 6 but 8, which lost

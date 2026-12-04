@@ -447,12 +447,48 @@ for tick, with the tiles every sprite shows.
 | The cars' pictures as code | 2.5 | 14.3 | 4.3 | 5.2 |
 | And the far calls straight | 1.7 | 13.2 | 4.3 | 3.4 |
 | And the row and column unrolled | 1.4 | 11.2 | 1.7 | 3.4 |
+| And the cars' and the objects' sprites as code | 0.9 | 6.4 | 1.4 | 1.1 |
 
-Not tried on hardware yet. Race 20's frames that still run long are its
-track objects' (`$E17A`, and their sprites, bank 5's `$C10A`) and the
-catch-up exchange after a late frame. What is left of the game's work is
-spread over some 60 routines of 150 to 500 cycles a frame each: none of
-it a loop or a copy that a table or unrolling would halve.
+(A single race moves by up to 5 in 100 from one build to the next, since a
+frame dropped anywhere makes it another race: only the 40 together say
+much.) Measured in play (below, "Measuring the frame time"), Mesen against
+a real NES, races 1 to 4: frames dropped by the game's work 1.29 in 100
+before the sprites as code, 0.57 after; with 56 sprites or more on the
+screen, NMIs that ran long 15.1 in 100 before, 2.8 after.
+
+What is left of the game's work is spread over some 60 routines of 150 to
+500 cycles a frame each. The NMI of the tick that takes the digest (some
+10,000 cycles, one tick in 256) drops a frame each time, some 0.27 in 100.
+
+## Measuring the frame time
+
+- `make bench`: the 40 races, the original on one console against a
+  session on two, each driven by the same script (`tests/drive.py`'s
+  `probe_driving`), dropped frames and the session's speed. In the
+  simulation, whose timing is near the hardware's, not exact.
+- `make profile PROFILE_OPTIONS="--race 20 --frames 1500 --each"`: a call
+  profile of player 1's console in a session's race, routine by routine,
+  over all NMIs and the long ones (`--each`: each long NMI with the track's
+  place and its costly jobs), or with `--sprites 44` over the NMIs with that
+  many sprites on the screen.
+- `make measure`: `build/rcproam2_measure.lua`, for Mesen, in a Script
+  Window of its own beside `host/mesen/nesp32.lua`, as one plays a session
+  against a real NES. For each race NMI on Mesen's console: its cycles,
+  whether it ran into the next frame, a catch-up, a stall or an exchange
+  left out, the track's place and the sprites on the screen; to
+  `measure-<time>.csv` in Mesen's `LuaScriptData/rcproam2_measure/`, each
+  race's sums to the log and a `.txt` beside it. Mesen runs the game's
+  code at the console's speed, so its frames are a real console's; its
+  link is the bridge's, not a nesp32's.
+- `tools/same_race.py BEFORE_ROM BEFORE_DBG AFTER_ROM AFTER_DBG --races
+  1-40`: whether a change to the race leaves the game as it was, two
+  builds with no session from the same RAM, tick for tick; with
+  `--layouts`, the object layouts the race draws.
+- The link, not the game: each nesp32's log (`firmware/deploy.sh watch`,
+  both boards at once if both are on this computer's USB; Mesen's bridge
+  in `LuaScriptData/nesp32/bridge.log`) has a line every 2 seconds with
+  the delay it chose and how late the other console's buttons came
+  ("network needs 1:... 2:... 3:..."), and the network's round trips.
 
 ## What has been learned
 
@@ -502,6 +538,38 @@ it a loop or a copy that a table or unrolling would halve.
   next race's `RACE_WAIT`: the race's NMI comes once more after it, and
   turned it back on, and it came on the results' screen and in the shop
   whenever the digest let IRQs in.
+- **Measure in play before cutting cycles.** The bench's scripted driving
+  meets few of the crowded stretches a player does: cuts to the scroll
+  (a row and a column built in different ticks, 1,000 to 1,500 cycles in
+  the frames with both) moved the bench by nothing, and were dropped;
+  `make measure` in a session played then showed the frames dropped go
+  with the sprites on the screen (the pick-ups, the objects, the cars),
+  long NMIs 0.1 to 0.5 in 100 under 40 sprites and 15 in 100 over 56, and
+  the sprites as code aimed there halved the dropped frames.
+- **One late frame makes the next late.** A late NMI's reply is not
+  heard; the next NMI catches up first, some 3,700 cycles, which makes it
+  long too: runs of late frames, one every third frame, in the crowded
+  stretches. A cut that takes the frame that starts a run off takes the
+  run's catch-ups with it, so it is worth more than its cycles. A stall in
+  place of the catch-up lost more ticks than it saved.
+- **A row or a column left for the next tick is lost** at some speeds:
+  the builders look only at whether the place crossed a line since their
+  mark (bit 3), so at 6 pixels a tick a second line crossed meanwhile is
+  never built, and wrong tiles stay in sight until they scroll off.
+- **A bank switch costs more than a few sprites save.** The objects'
+  routines first saved almost nothing: most objects have a sprite or two,
+  and the switch to their page and the dispatch, some 110 cycles a call,
+  ate the 24 a sprite. With the routines setting what the original leaves
+  in the RAM themselves and going back by one jump, they did.
+- **The stalls are the Wi-Fi, not the game.** In play they were 4 in 100
+  frames, five times the frames dropped: both ways, the other console's
+  buttons too late for the session's delay of 2 some 4 to 6 in 100 with
+  Mesen on one end, 17 to 20 with a nesp32 on each, the nesp32s then
+  raising the delay to 4 or 5 all game. The Sticks' round trips burst to
+  100-220 ms even idle, at no steady interval; they are on 2.4 GHz, and
+  the Mac (5 GHz) was not. `docs/TODO.md`, the access point.
+- **Cycle estimates run high**, by up to a half: plan on half, then
+  measure.
 
 ## To do
 
@@ -517,11 +585,21 @@ PLAN.md, "Next session", has these in order, with what to try first.
 - Screens the trace never reached (a game over, the high scores) for waits
   missing from `NET_WAITS`, which would leave them with no ticks, and for
   delays still counted in CPU time.
-- **The frame time**: to be tried on hardware. With the game's work
-  made quicker ("The game's work made quicker"), the 40 races drop 1.4
-  frames in 100 in the simulation, against 11.1 before and 0.4 for the
-  original; race 20 is the worst, at 11.2. Left: the session's own cuts
-  (PLAN.md, "The frame time") and the full-duplex link (`docs/TODO.md`).
-- **The delay.** It felt worse in places on hardware. A delay held at 3
-  is not the answer (tried, dropped).
+- **The stalls: the Wi-Fi.** 4 frames in 100 in play, and a delay the
+  nesp32s raise to 4 or 5 with two of them, from the Sticks' 2.4 GHz
+  round trips ("What has been learned"). Next: the router's 2.4 GHz
+  channel moved off the crowded 5 and 6 (to 1 or 11), the Sticks nearer
+  it, then the idle pings and a session's logs again. Not this game's
+  alone: `docs/TODO.md`, the access point.
+- **The digest's frame**: the NMI of the tick that takes it runs some
+  10,000 cycles over, a frame dropped every 4.3 seconds (0.27 in 100).
+  Taking it in parts over several ticks, each part at the same place in
+  the same tick on both consoles, would spread it.
+- **The frame time**, what is left: 0.9 frames dropped in 100 over the
+  40 races in the simulation (the original 0.4), 0.57 by the game's work
+  in play; race 20 the worst, 6.4. Smaller cuts are in PLAN.md (the
+  attributes unrolled, `$B994`, the far calls left), and the full-duplex
+  link in `docs/TODO.md`.
+- **The delay.** A delay held at 3 is not the answer (tried, dropped);
+  what the nesp32s choose follows the Wi-Fi, above.
 - The patch for players (step 6).
