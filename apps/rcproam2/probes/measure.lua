@@ -190,6 +190,7 @@ emu.addMemoryCallback(function()
 end, emu.callbackType.exec, L.net_decide_catch)
 
 local SHOTS = 20
+local SHOTS_FROM = 600              -- frames into a race
 local shots = {odd = 0, even = 0}
 local lastNmiFrame = nil
 local lastLog = 0
@@ -197,10 +198,13 @@ emu.addEventCallback(function()
   frame = frame + 1
   if nmi ~= nil and nmi.top == nil and nmi.frame == frame - 1 then
     nmi.top = blackTop()
-    -- A picture of the first frames whose top is not the original's 9 black
-    -- rows, and of a few that are, for the black bar that grows and shrinks.
-    local odd = nmi.top ~= 9
-    if (odd and shots.odd < SHOTS) or (not odd and shots.even < 4 and frame % 300 == 0) then
+    -- A picture of the first frames whose top has more than the original's 9
+    -- black rows (the black bar grown), past the race's start (its lights
+    -- reach into the black), and of a few that have 9.
+    local odd = nmi.top > 9
+    local started = sum ~= nil and sum.frames > SHOTS_FROM
+    if started and ((odd and shots.odd < SHOTS)
+                    or (nmi.top == 9 and shots.even < 4 and frame % 300 == 0)) then
       local kind = odd and "odd" or "even"
       shots[kind] = shots[kind] + 1
       local png = emu.takeScreenshot()
