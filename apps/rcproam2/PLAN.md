@@ -635,6 +635,20 @@ a stall. Whether that is the network (the Stick's Wi-Fi) or the NES's
 side being late to send, the NES's own nesp32 log would say: its line
 has the same for Mesen's buttons.
 
+The NES's StickS3's log for the next session (`firmware/deploy.sh watch`,
+two races, the NES's nesp32 the host this time): it is the network, both
+ways. Mesen's buttons at the NES needed a delay of 3 or more 5.5% of the
+time (the NES's at Mesen 3.5%), late in 60 of 75 windows of 2 seconds,
+and each side's nesp32 raised its delay for much of the game (the NES's to
+4, then 3; Mesen's to 3), so the input delay was longer too. The two met
+on the home network ("the other end is 192.168.1.200, on this network"),
+the Mac on Wi-Fi, the Stick's power saving off (`firmware/main/radio.c`):
+the round trip between them, least 2.5 ms, was over 14 ms for about half
+the exchanges and over 40 ms for some 5% (one window's mean 388 ms), where
+the Mac's own pings to the router, 600 in 30 seconds after, were all
+under 9 ms. So the Stick's leg, or the Mac's Wi-Fi while Mesen and the
+bridge run. A session with the Mac on Ethernet would tell them apart.
+
 Each on hardware once it passes; the frame rate is what decides, and the
 simulation's timing is near, not exact.
 
