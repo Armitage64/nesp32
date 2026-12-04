@@ -49,6 +49,7 @@ DUMP_TRIES      = 3
 DUMP_FIRST_TRIES = 2 * NESP_PEER_RATE_QUIET_MS / 12
 
 .assert RING & (RING - 1) = 0, error, "RING must be a power of two"
+.assert NET_DELAY_MAX + 1 < RING - 1, error, "net_heard_one keeps one place of the ring back"
 .assert NET_DELAY_MAX + PER_FRAME < RING, error
 
 ; The link's library (nesp32's nes/lib/nesp.inc).

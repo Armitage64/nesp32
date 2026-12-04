@@ -492,6 +492,11 @@ cycles before, are 31,886.
   1-40`: whether a change to the race leaves the game as it was, two
   builds with no session from the same RAM, tick for tick; with
   `--layouts`, the object layouts the race draws.
+- `tools/desync_hunt.py NET_ROM NET_DBG --races 2-3 --seeds 1-12 --delay 5
+  --outage-every 12000`: sessions on a bad network (datagrams late in
+  bursts, the nesp32s' replies now and then slow, the consoles' clocks
+  apart, outages of 1.5 to 2.9 s), the delay held, and the two games
+  compared before each tick: the first tick they part at, and the bytes.
 - The link, not the game: each nesp32's log (`firmware/deploy.sh watch`,
   both boards at once if both are on this computer's USB; Mesen's bridge
   in `LuaScriptData/nesp32/bridge.log`) has a line every 2 seconds with
@@ -578,6 +583,15 @@ cycles before, are 31,886.
   the Mac (5 GHz) was not. `docs/TODO.md`, the access point.
 - **Cycle estimates run high**, by up to a half: plan on half, then
   measure.
+- **The ring of the other's buttons keeps one place back.** The tick
+  that carries the digests takes the buttons of the tick before it; with
+  the other console 7 ticks ahead (a delay of 4 or 5, after a long stall)
+  its 7th tick on came in over them, and the two consoles took that tick
+  with different buttons: a desync on hardware (two Sticks at a delay of
+  5, after an outage of nearly 3 s, 2026-12-04), found again with
+  `tools/desync_hunt.py` (1 session in 24 with outages) and fixed in
+  `net_heard_one`; `tests/test_lockstep.py` holds the ring as it was.
+  The other netplay games have the same ring (`docs/TODO.md`).
 - **A digest can be taken in parts**, each in its own tick: the game
   differs between them, but both consoles take each at the same place in
   the same tick, so a difference still shows. The place has to be one that

@@ -511,6 +511,26 @@ Next, in order:
    games that differ among them.
 3. In play again with `make measure`: what is left of the dropped frames,
    and where. Not yet in play: the digest in parts.
+
+**A desync on hardware, found and fixed (2026-12-04).** Two real NESes
+with a nesp32 each, on the build with the digest in parts: a stall at the
+start of lap 2 of race 2 (both Sticks' logs: round trips up to 2.8 s, the
+other's buttons more than 5 ticks late for some 2 seconds, the delay at 5),
+then the digests differed at tick 6143. The two kept dumps: the cars and
+the scroll apart by about a frame's movement, the buttons and FRAME_COUNT
+alike, so a tick taken with other buttons, not a tick more.
+`tools/desync_hunt.py` (new) found it in the simulation only once the
+network went down for 1.5 to 2.9 s (bursts to 400 ms, slow replies and the
+clocks apart were not enough, 96 sessions): race 3, seed 5, apart at tick
+1024, player 1's buttons $41 and $40. The tick that carries the digests
+(CHECK_TICK) takes the buttons of the tick before it, from the ring, and
+`net_heard_one` let the other's buttons fill it to 7 ticks past the next to
+take: the 7th took that place. Now 6 (`cmp #RING - 1`); at a delay of 5 no
+more are wanted. 48 sessions with outages after, none apart; `make test`
+passes, and `test_the_buttons_before_the_digests_tick_are_kept` (new)
+fails without the fix. An older fault than the digest in parts: Rescue
+Rangers' ring, which this one came from, and the other netplay games' look
+the same (`docs/TODO.md`).
 4. The rest of README.md's "To do": the game over, the shop, the season's
    end, then the patch for players.
 

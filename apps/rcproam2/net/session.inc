@@ -586,12 +586,21 @@ net_exchange_heard:
 
 ; A tick of the other's buttons (A), the next it lacks, kept if there is
 ; room: carry set if not, and it is asked for again.
+; At most RING - 1 ticks from the next one to take, not RING: the tick that
+; carries the digests (CHECK_TICK) takes the buttons of the tick before it
+; (net_take_tick), whose place in the ring the RINGth would be. With the
+; other console 7 ticks ahead, at a delay of 4 or 5, its tick CHECK_TICK + 7
+; came in over CHECK_TICK - 1's buttons: the two consoles took that tick
+; with different buttons, and the games parted (two Sticks at a delay of 5,
+; after a network outage of nearly 3 s, 2026-12-04; tools/desync_hunt.py).
+; The delay is at most 5 (NET_DELAY_MAX), so 6 ahead are as many as are
+; wanted.
 net_heard_one:
     pha
     lda net_have
     sec
     sbc net_tick
-    cmp #RING
+    cmp #RING - 1
     bcs @full
     lda net_have
     and #RING-1

@@ -68,6 +68,21 @@ on it. Each program in `apps/` keeps its own list in its README.
 
 ## Not started
 
+- **The other netplay games' ring of the other console's buttons**
+  (found in R.C. Pro-Am II, 2026-12-04: `apps/rcproam2/PLAN.md`, "A
+  desync on hardware, found and fixed"). The tick that carries the
+  digests (`CHECK_TICK`) goes on with the buttons of the tick before it,
+  from the ring of `RING` (8) places, and the ring takes the other's
+  buttons up to `RING` ticks past the next to take: the last of them goes
+  in the place of the tick before's, and at a delay of 4 or 5 with the
+  other console that far ahead (after a long stall) the two consoles take
+  that tick with different buttons, and part. R.C. Pro-Am II keeps one
+  place back (`cmp #RING - 1`, `net_heard_one`). Rescue Rangers
+  (`net/net.asm`, its exchange's `cmp #RING`) is the same, and Bubble
+  Bobble, Contra, Jackal, River City Ransom and Tecmo Super Bowl look it;
+  Dr. Mario, Tetris and TMNT II to be looked at. Each with its own test,
+  as `apps/rcproam2/tests/test_lockstep.py`'s.
+
 - **Games that differ: find out why, then perhaps mend them.** For later
   consideration. Today a session whose digests differ ends, and both
   consoles go back to the title; no session on hardware is known to have

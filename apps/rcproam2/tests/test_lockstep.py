@@ -262,3 +262,48 @@ def test_what_a_console_did_before_a_session_is_not_in_it(net_console):
         table.consoles[0].ram[address] = 0xA5
     table.boot = lambda apart=0.3: None         # already at the title
     assert race(table, frames=100) > 300
+
+
+def heard(nes, have, buttons):
+    """net_heard_one (net/session.inc) run on its own, with the tick that
+    carries the digests next to take and the other's buttons here up to
+    `have` ticks past it: whether it kept `buttons` as the next of them."""
+    mpu = nes.mpu
+    nes.write_mmc5(0x5115, 0x80 + NET_CODE_BANK * 4)       # bank 8, both halves
+    nes.write_mmc5(0x5117, 0x80 + NET_CODE_BANK * 4 + 2)
+    tick = nes.labels["CHECK_TICK"]
+    nes.bus[nes.labels["net_tick"]] = tick
+    nes.bus[nes.labels["net_have"]] = (tick + have) & 0xFF
+    done = 0x0FF0                   # a return address no code is at
+    mpu.sp = 0xF0
+    nes.bus[0x1F0] = (done - 1) >> 8
+    nes.bus[0x1EF] = (done - 1) & 0xFF
+    mpu.sp = 0xEE
+    mpu.pc, mpu.a = nes.labels["net_heard_one"], buttons
+    for _ in range(200):
+        if mpu.pc == done:
+            break
+        mpu.step()
+    assert mpu.pc == done
+    return not mpu.p & mpu.CARRY
+
+
+NET_CODE_BANK = 8
+
+
+def test_the_buttons_before_the_digests_tick_are_kept(net_console):
+    """The tick that carries the digests takes the buttons of the tick
+    before it, still in the ring: the other's buttons 7 ticks on, which
+    would go in their place, wait (net_heard_one), or the two consoles take
+    that tick with different buttons. Seen on two consoles at a delay of
+    5 after a network outage of nearly 3 s (2026-12-04); here the ring as
+    it was then."""
+    nes = net_console()
+    nes.run(5)
+    ring = nes.labels["net_remote"]
+    before = (nes.labels["CHECK_TICK"] - 1) & 7
+    nes.bus[ring + before] = 0x41
+    assert heard(nes, 6, 0x99)                     # the 6th on: kept
+    nes.run(1)
+    assert not heard(nes, 7, 0x99)                 # the 7th on, in its place: waits
+    assert nes.bus[ring + before] == 0x41
