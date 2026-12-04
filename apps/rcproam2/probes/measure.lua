@@ -56,7 +56,7 @@ if out == nil then
   emu.log("MEASURE: cannot write " .. path)
 else
   out:write("race,frame,cycles,dropped_after,catch_up,stall,left_out,across,down,sprites,"
-            .. "nmi_line,black_top\n")
+            .. "nmi_line,black_top,split_line,split_dot,split_by_irq,sprite0_y\n")
   emu.log("MEASURE: writing " .. path)
 end
 
@@ -102,10 +102,11 @@ local function finish(rec)
     sum.over[#sum.over + 1] = tostring(math.floor((length - FRAME) / 1000))
   end
   if out == nil then return end
-  out:write(string.format("%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", rec.race + 1, rec.frame,
-                          length, rec.dropped, rec.catch and 1 or 0, rec.stall and 1 or 0,
-                          rec.skip and 1 or 0, rec.across, rec.down, rec.sprites,
-                          rec.line or -1, rec.top or -1))
+  out:write(string.format("%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", rec.race + 1,
+                          rec.frame, length, rec.dropped, rec.catch and 1 or 0,
+                          rec.stall and 1 or 0, rec.skip and 1 or 0, rec.across, rec.down,
+                          rec.sprites, rec.line or -1, rec.top or -1, rec.split_line or -1,
+                          rec.split_dot or -1, rec.split_irq and 1 or 0, rec.s0y or -1))
 end
 
 -- The PPU's line now: 241 as a vblank's NMI comes on time; later, the NMI
@@ -171,11 +172,26 @@ emu.addEventCallback(function()
   end
   sum.nmis = sum.nmis + 1
   nmi = {race = race, frame = frame, start = cycles(), dropped = 0, catch = false,
-         line = scanline(),
+         line = scanline(), s0y = peek(0x0200),
          across = peek(SCROLL) | peek(SCROLL + 1) << 8,
          down = peek(SCROLL + 2) | peek(SCROLL + 3) << 8, sprites = sprites()}
   open = true
 end, emu.eventType.nmi)
+
+-- The split: the first write of the playfield's screen (NT_A, 0) to the
+-- MMC5's $5105 after the NMI, in the picture: its line and dot, and
+-- whether the split's IRQ made it (its handler is in the PRG RAM, $7000-
+-- $72FF) or the NMI (net_split, after its wait for sprite 0's hit).
+emu.addMemoryCallback(function(address, value)
+  if value ~= 0 or nmi == nil or nmi.split_line ~= nil then return end
+  local state = emu.getState()
+  local line = state["ppu.scanline"] or -1
+  if line < 0 or line > 239 then return end
+  nmi.split_line = line
+  nmi.split_dot = state["ppu.cycle"] or -1
+  local pc = state["cpu.pc"] or 0
+  nmi.split_irq = pc >= 0x7000 and pc < 0x7300
+end, emu.callbackType.write, 0x5105)
 
 -- The NMI on again (NMI_TAIL's write of $90): this NMI's end.
 emu.addMemoryCallback(function(address, value)
