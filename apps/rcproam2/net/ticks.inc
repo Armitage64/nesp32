@@ -77,7 +77,6 @@ net_end         = $6019         ; bit 7: the exchange at the race's work's end: 
 net_shop_kept   = $601A         ; bit 7: the shop drew before it knew (net_shop_draw):
 net_shop_c8     = $601B         ; its player's $C8 and the rows, $0127, as they were,
 net_shop_rows   = $601C         ; for a lag to put back
-net_checked     = $601D         ; bit 7: the digest is taken already (net_shop_wait)
 NET_IRQ_RAM     = $7000         ; where net_irq runs: the reset copies it there
 
 ; --- the status bar's split, by the MMC5's scanline IRQ -------------------------
@@ -316,7 +315,13 @@ net_ready_now:
 net_s0_wait:
     bit net_session
     bpl @wait
-    ldx #NET_CODE_BANK
+    bit net_ticking
+    bpl :+
+    ldx net_tick                ; the tick just taken's part of the digest
+    dex                         ; (net/digest.inc)
+    txa
+    jsr net_digest_for
+:   ldx #NET_CODE_BANK
     ldy #NET_EARLY
     jsr FAR_CALL
 @wait:
@@ -1097,28 +1102,21 @@ net_delay_4_wait:
 ; controllers through the load, and the press was gone.) Made in the main
 ; code, so at the same point of the game on both consoles.
 ; The shop's wait for its split, some 5,000 cycles of busy loop ($9F99),
-; to be past the vblank before it looks for sprite 0's hit. In the NMI
-; that takes the tick CHECK_AT the digest is taken here instead (some
-; 10,000 cycles, which end before sprite 0's line, about 129): at the end
-; of the NMI (net_exchange_nmi), after the split, it ran past the next
-; vblank, and the frame after had no NMI, its upper half with the lower
-; half's tiles (seen on a real NES, 2026-12-02; in the simulation, a frame
-; in 256). Both consoles take it here, at the same place in the same tick.
-; A stall in the shop runs its NMI as a lag (net_nmi_stall) for the same
-; reason: none of it ran, and its frame was not split.
+; to be past the vblank before it looks for sprite 0's hit. In a tick the
+; digest's part is taken here first (net/digest.inc), some 500 cycles of
+; the wait's: at the end of the NMI (net_exchange_nmi), after the split,
+; the whole digest ran past the next vblank, and the frame after had no
+; NMI, its upper half with the lower half's tiles (seen on a real NES,
+; 2026-12-02). Both consoles take it here, at the same place in the same
+; tick. A stall in the shop runs its NMI as a lag (net_nmi_stall) for the
+; same reason: none of it ran, and its frame was not split.
 net_shop_wait:
     bit net_session
     bpl @delay
     bit net_ticking             ; settled by net_shop_work
     bpl @delay
     lda net_tick                ; the tick to be taken at the controllers' read
-    cmp #CHECK_AT
-    bne @delay
-    jsr net_shop_digest
-    sta net_check
-    lda #$80
-    sta net_checked
-    rts
+    jsr net_digest_for
 @delay:
     ldx #$04
 :   ldy #$00
@@ -1127,9 +1125,6 @@ net_shop_wait:
     dex
     bne :--
     rts
-
-net_shop_digest:
-    NET_DIGEST_CODE
 
 net_shop_begin:
     sta $FB

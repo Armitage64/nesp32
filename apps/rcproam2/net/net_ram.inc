@@ -41,7 +41,8 @@ RING            = 8             ; ticks of buttons the console keeps, each way
 PER_FRAME       = 2             ; ticks of buttons an exchange can carry
 SILENT_FRAMES   = 240           ; NMIs in a row with no tick before the session is given up
 CHECK_TICK      = $FF           ; one tick in 256 carries the digest, not buttons
-CHECK_AT        = CHECK_TICK - 8    ; the digest is taken at this tick
+CHECK_AT        = CHECK_TICK - 8    ; the digest's last part is taken at this tick
+CHECK_FIRST     = CHECK_AT - (NET_DIGEST_PARTS - 1)   ; and its first (net/digest.inc)
 .assert NET_DELAY_MAX + 2 < CHECK_TICK - CHECK_AT, error
 DUMP_PIECE      = 64            ; the RAM to the nesp32 in pieces of this many bytes
 DUMP_TRIES      = 3

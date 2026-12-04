@@ -141,7 +141,8 @@ net_session_begin:
     sta net_unheard
     sta net_end
     sta net_skips
-    sta net_checked
+    lda #$FF
+    sta net_digest_tick         ; no part of the digest taken (net/digest.inc)
     lda #$ff
     sta net_margin
     lda #NET_JOIN_TICKS
@@ -232,27 +233,24 @@ net_differ:
 
 ; Once in each NMI of a session, after its writes to the PPU
 ; (net_exchange_once): this console's controller read for the tick
-; net_delay ahead of the next, and the exchange. The digest is taken here,
-; at the same place in the same tick on both consoles, in the tick
-; CHECK_AT. In the race the read and the request may have been made
-; already, in the sprite-0 wait (net_exchange_early): then the request is
-; only sent.
+; net_delay ahead of the next, and the exchange. The tick just taken's
+; part of the digest is taken here if an earlier place in the NMI has not
+; (net/digest.inc). In the race the read and the request may have been
+; made already, in the sprite-0 wait (net_exchange_early), and the digest's
+; part taken there: then the request is only sent.
 net_exchange_nmi:
     bit net_made
     bmi @made
     bit net_ticking
     bpl @ticks
-    lda net_tick
-    cmp #CHECK_AT + 1           ; the tick just taken was CHECK_AT
-    bne @ticks
-    asl net_checked             ; taken already, in the shop's wait (net_shop_wait)
-    bcs @ticks
-    bit net_irq_on              ; in the race, the split's IRQs may come meanwhile:
-    bpl :+                      ; some 10,000 cycles, which may run past its lines
+    bit net_irq_on              ; in the race, the split's IRQs may come meanwhile
+    bpl :+
     cli
-:   jsr net_digest
+:   ldx net_tick
+    dex
+    txa
+    jsr net_digest_for
     sei
-    sta net_check
 @ticks:
     jsr net_exchange_reads
 
@@ -281,19 +279,13 @@ net_exchange_made:              ; the request made: sent, and the reply heard
 ; In the race's wait for sprite 0 (net_s0_wait, net/ticks.inc), before the
 ; split, where the NMI has some 600 cycles with nothing to do: the read and
 ; the request made, net_made set, and only the sending left for after the
-; split. Not in the tick that takes the digest, which is to be taken in the
-; same place on both consoles, nor in the NMI that asks for the line's rate,
+; split. Not in the NMI that asks for the line's rate,
 ; a request at the link's rate that nothing may break into: those go as
 ; before, after the split. Called with the I flag set, and left so; it is
 ; clear meanwhile, so that the split's IRQ makes the split if this runs
 ; past it.
 net_exchange_early:
-    bit net_ticking
-    bpl :+
-    lda net_tick
-    cmp #CHECK_AT + 1
-    beq @none                   ; the digest's
-:   lda net_rate_ask
+    lda net_rate_ask
     cmp #$01
     beq @none                   ; the rate's
     cli
@@ -425,19 +417,6 @@ net_store:
 :
     rts
 
-; A digest of the game into A: of the zero page and of pages 4, 5 and 6,
-; where the cars, the race and its places are. Left out are what the
-; sound engine keeps, which runs in every NMI, a stall's too ($81, $83-$88;
-; and page 3); the scratch the game's routines leave, which is written
-; before it is read again ($83-$8F, $98-$A9, $D6-$FA: PLAN.md, "Memory"),
-; FAR_CALL's included ($A8, $A9); and the link's own zero page ($89, $9A,
-; $9B, $AC, $FE, $FF), and net_nt ($AD). Each byte goes in with A rotated, its
-; bits round and not through the carry, and EORed: a step that loses
-; nothing, so that one byte that differs always makes the digest differ.
-net_digest:
-    NET_DIGEST_CODE
-.assert nesp_rx_data = $89 && nesp_tx_data = $9A && nesp_rx_end = $9B, error
-.assert nesp_tries = $AC && net_nt = $AD && nesp_ptr = $FE, error, "the digest's ranges"
 
 ; This console's controller into A, read twice; if the two differ, it is
 ; as it was the last time both were alike. The game plays no samples, so

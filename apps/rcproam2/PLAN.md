@@ -504,11 +504,13 @@ Next, in order:
    session with both Sticks' logs (`firmware/deploy.sh watch`, both on
    USB): the late buttons (before: 17 to 20 in 100 needing a delay of 3
    or more) and the delay chosen.
-2. **The digest's frame**: some 10,000 cycles in one tick's NMI, a frame
-   dropped every 256 ticks (0.27 in 100). Take it in parts over several
-   ticks, each part at the same place in the same tick on both consoles.
-3. In play again with `make measure` after each: what is left of the
-   dropped frames, and where.
+2. ~~The digest's frame~~: done 2026-12-04, in 33 parts over 33 ticks
+   (README.md, "The game's work made quicker"): `make bench`, all 40, 0.9
+   dropped in 100 to 0.6 (the original 0.4), speed 99.1 to 99.4; race 1's
+   longest NMI 38,181 cycles to 31,886. `make test` passes, the test of
+   games that differ among them.
+3. In play again with `make measure`: what is left of the dropped frames,
+   and where. Not yet in play: the digest in parts.
 4. The rest of README.md's "To do": the game over, the shop, the season's
    end, then the patch for players.
 

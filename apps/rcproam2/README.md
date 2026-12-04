@@ -448,6 +448,7 @@ for tick, with the tiles every sprite shows.
 | And the far calls straight | 1.7 | 13.2 | 4.3 | 3.4 |
 | And the row and column unrolled | 1.4 | 11.2 | 1.7 | 3.4 |
 | And the cars' and the objects' sprites as code | 0.9 | 6.4 | 1.4 | 1.1 |
+| And the digest in parts | 0.6 | 7.1 | 1.7 | 1.0 |
 
 (A single race moves by up to 5 in 100 from one build to the next, since a
 frame dropped anywhere makes it another race: only the 40 together say
@@ -457,8 +458,15 @@ before the sprites as code, 0.57 after; with 56 sprites or more on the
 screen, NMIs that ran long 15.1 in 100 before, 2.8 after.
 
 What is left of the game's work is spread over some 60 routines of 150 to
-500 cycles a frame each. The NMI of the tick that takes the digest (some
-10,000 cycles, one tick in 256) drops a frame each time, some 0.27 in 100.
+500 cycles a frame each.
+
+The digest (`net/digest.inc`), which both consoles send one tick in 256,
+was some 10,000 cycles in one tick's NMI, which dropped a frame each time
+(0.27 in 100 in play). It is taken in 33 parts now, some 500 cycles each,
+one a tick over the 33 ticks before the last 8, each where both consoles
+come to in that tick: the race's sprite-0 wait, the shop's wait before its
+split, or else the exchange. The longest NMIs of race 1's profile, 38,181
+cycles before, are 31,886.
 
 ## Measuring the frame time
 
@@ -570,6 +578,11 @@ What is left of the game's work is spread over some 60 routines of 150 to
   the Mac (5 GHz) was not. `docs/TODO.md`, the access point.
 - **Cycle estimates run high**, by up to a half: plan on half, then
   measure.
+- **A digest can be taken in parts**, each in its own tick: the game
+  differs between them, but both consoles take each at the same place in
+  the same tick, so a difference still shows. The place has to be one that
+  every NMI of that screen comes to: in the race not the exchange at its
+  end, which a late NMI leaves out.
 
 ## To do
 
@@ -591,13 +604,10 @@ PLAN.md, "Next session", has these in order, with what to try first.
   channel moved off the crowded 5 and 6 (to 1 or 11), the Sticks nearer
   it, then the idle pings and a session's logs again. Not this game's
   alone: `docs/TODO.md`, the access point.
-- **The digest's frame**: the NMI of the tick that takes it runs some
-  10,000 cycles over, a frame dropped every 4.3 seconds (0.27 in 100).
-  Taking it in parts over several ticks, each part at the same place in
-  the same tick on both consoles, would spread it.
-- **The frame time**, what is left: 0.9 frames dropped in 100 over the
-  40 races in the simulation (the original 0.4), 0.57 by the game's work
-  in play; race 20 the worst, 6.4. Smaller cuts are in PLAN.md (the
+- **The frame time**, what is left: 0.6 frames dropped in 100 over the
+  40 races in the simulation (the original 0.4), race 20 the worst, some 4
+  to 7; to be measured in play again (`make measure`) with the digest in
+  parts. Smaller cuts are in PLAN.md (the
   attributes unrolled, `$B994`, the far calls left), and the full-duplex
   link in `docs/TODO.md`.
 - **The delay.** A delay held at 3 is not the answer (tried, dropped);
