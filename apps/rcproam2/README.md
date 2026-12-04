@@ -613,16 +613,19 @@ PLAN.md, "Next session", has these in order, with what to try first.
 - Screens the trace never reached (a game over, the high scores) for waits
   missing from `NET_WAITS`, which would leave them with no ticks, and for
   delays still counted in CPU time.
-- **A black bar at the top that grows and shrinks** (hardware, 2026-12-04):
-  found, fixed in the build, to be seen on hardware. `make measure`'s
-  pictures (Mesen against a real NES): in the frames with the bar grown,
-  the playfield began 2 or 3 lines low, its first line black for its left
-  90 pixels and green after: the split made mid-line, late. Those frames
-  came in runs 256 frames apart: the digest's 33 ticks with a part. The
-  part (some 500 cycles) ran in the sprite-0 wait with the I flag set, and
-  on a console (the sprites' DMA counted; the simulation does not, and had
-  it there 4 lines sooner) past the split's line, holding its IRQ. Now
-  `net_digest_for` lets IRQs in meanwhile.
+- ~~A black bar at the top that grows and shrinks~~ (hardware, 2026-12-04):
+  fixed (`cf8a919`). `make measure`'s pictures (Mesen against a real NES):
+  in the frames with the bar grown the playfield began 2 or 3 lines low,
+  its first line split mid-line: the split late. Those frames came in runs
+  256 frames apart, the digest's 33 ticks with a part: the part (some 500
+  cycles) ran in the sprite-0 wait with the I flag set and, on a console
+  (the sprites' DMA counted; the simulation does not, and had it there 4
+  lines sooner), past the split's line, holding its IRQ. `net_digest_for`
+  lets IRQs in meanwhile: in the next race 4 frames in 2,793 had a bar
+  more than 9 lines deep (151 before), each only dark track below it.
+  The colours seen in the bar since are the original's: sprites (a car
+  near the top, its name) over the status bar's black, which no split
+  hides; the original in Mesen has them too (53 of 601 frames of a race).
 - **The shop still jumps**: once as it loads, and at each button press
   (hardware, 2026-12-04), so `d217469` (the digest in its wait, a stall as
   a lag) was not it. Next: Mesen against a real NES, the debug ROM's
