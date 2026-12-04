@@ -289,3 +289,68 @@ def test_a_network_with_spikes_does_not_drag_the_delay_up(net_console):
     table.play(700, moves(seed=3))
     assert max(table.delays()) <= 2
     assert table.same_game() > 300
+
+
+def the_others_buttons_kept(build, labels, have, buttons, ring):
+    """The store of a tick of the other's buttons in the exchange
+    (net/session.inc: lda net_have, sec, sbc net_tick, cmp #, found in the ROM by
+    its bytes) run on its own, in a memory of its own, with the tick that
+    carries the digests next to take and the other's buttons here up to
+    `have` ticks past it. Its branches are relative and its operands RAM,
+    so it runs anywhere. Whether it kept `buttons`, and the ring after."""
+    import re
+
+    from py65.devices.mpu6502 import MPU
+
+    def operand(opcode_zp, address):
+        if address < 0x100:
+            return re.escape(bytes([opcode_zp, address]))
+        return re.escape(bytes([opcode_zp + 8, address & 0xFF, address >> 8]))
+
+    rom = (build / "drmario_net.nes").read_bytes()
+    code = re.compile(operand(0xA5, labels["net_have"]) + b"\\x38"
+                      + operand(0xE5, labels["net_tick"]) + b"\\xC9", re.DOTALL)
+    found = [m.start() for m in code.finditer(rom)]
+    assert len(found) == 1
+    memory = [0] * 0x10000
+    start, done = 0x8000, 0x0FF0            # a return address no code is at
+    memory[start:start + 48] = rom[found[0]:found[0] + 48]
+    tick = labels["CHECK_TICK"]
+    memory[labels["net_tick"]] = tick
+    memory[labels["net_have"]] = (tick + have) & 0xFF
+    memory[labels["nesp_rx"] + 3] = buttons
+    remote = labels["net_remote"]
+    memory[remote:remote + len(ring)] = ring
+    memory[0x1FF], memory[0x1FE] = (done - 1) >> 8, (done - 1) & 0xFF
+    mpu = MPU(memory=memory, pc=start)
+    mpu.sp = 0xFD
+    for _ in range(100):
+        if mpu.pc == done:
+            break
+        mpu.step()
+    assert mpu.pc == done
+    kept = not mpu.p & mpu.CARRY
+    assert memory[labels["net_have"]] == (tick + have + kept) & 0xFF
+    return kept, memory[remote:remote + len(ring)]
+
+
+def test_the_buttons_before_the_digests_tick_are_kept(build, net_console):
+    """The tick that carries the digests takes the buttons of the tick
+    before it, still in the ring: the other's buttons 7 ticks on, which
+    would go in their place, wait, or the two consoles take that tick with
+    different buttons. Found in R.C. Pro-Am II on two consoles at a delay
+    of 5 after a network outage of nearly 3 s (2026-12-04); this game's
+    ring was the same."""
+    labels = net_console().labels
+    ring_size = labels["RING"]
+    tick = labels["CHECK_TICK"]
+    before = (tick - 1) % ring_size
+    ring = [0] * ring_size
+    ring[before] = 0x41
+    kept, after = the_others_buttons_kept(build, labels, 6, 0x99, ring)
+    assert kept                                     # the 6th on: kept
+    assert after[(tick + 6) % ring_size] == 0x99
+    assert after[before] == 0x41
+    kept, after = the_others_buttons_kept(build, labels, 7, 0x99, ring)
+    assert not kept                                 # the 7th on, in its place: waits
+    assert after[before] == 0x41
