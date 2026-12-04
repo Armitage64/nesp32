@@ -507,12 +507,13 @@ net_scan_x:
 net_decide:
     jsr net_ready_now
     bit net_ready
-    bmi @ready
+    bmi net_decide_ready
     ; Not here, after a late NMI whose reply was not waited for (net_race_end):
     ; an exchange now, before the decision, as the race's came before its
     ; work, and the NMI's own at its end as ever.
     bit net_unheard
     bpl net_decide_stall
+net_decide_catch:               ; (probes/measure.lua counts the catch-ups here)
     lda #$00
     sta net_unheard
     ldx #NET_CODE_BANK
@@ -521,7 +522,7 @@ net_decide:
     jsr net_ready_now
     bit net_ready
     bpl net_decide_stall
-@ready:
+net_decide_ready:
     lda net_tick
     cmp #CHECK_TICK
     bne net_take_tick

@@ -131,6 +131,15 @@ $(DEBUG_ROM): $(DEBUG_OBJECTS) net/rcproam2_net.cfg
 	ld65 -C net/rcproam2_net.cfg --dbgfile $(BUILD)/rcproam2_net_debug.dbg \
 		-m $(BUILD)/rcproam2_net_debug.map -o $@ $(DEBUG_OBJECTS)
 
+# Where a session's race loses its frames, in Mesen as one plays it:
+# probes/measure.lua with the netplay ROM's addresses, to run in a Script
+# Window beside nesp32.lua.
+MEASURE_LUA := $(BUILD)/rcproam2_measure.lua
+.PHONY: measure
+measure: $(MEASURE_LUA)
+$(MEASURE_LUA): $(NET_ROM) probes/measure.lua tools/measure.py
+	$(PYTHON) tools/measure.py $(BUILD)/rcproam2_net.dbg probes/measure.lua $@
+
 $(ROM): $(OBJECTS) rcproam2.cfg
 	ld65 -C rcproam2.cfg --dbgfile $(BUILD)/rcproam2.dbg -o $@ $(OBJECTS)
 
