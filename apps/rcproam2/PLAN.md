@@ -529,8 +529,8 @@ take: the 7th took that place. Now 6 (`cmp #RING - 1`); at a delay of 5 no
 more are wanted. 48 sessions with outages after, none apart; `make test`
 passes, and `test_the_buttons_before_the_digests_tick_are_kept` (new)
 fails without the fix. An older fault than the digest in parts: Rescue
-Rangers' ring, which this one came from, and the other netplay games' look
-the same (`docs/TODO.md`).
+Rangers' ring, which this one came from, and all nine other netplay games'
+had it; fixed on branch `ring-keep-one-back` (agent2, 2026-12-04).
 4. The rest of README.md's "To do": the game over, the shop, the season's
    end, then the patch for players.
 

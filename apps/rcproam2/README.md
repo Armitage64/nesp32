@@ -591,7 +591,8 @@ cycles before, are 31,886.
   5, after an outage of nearly 3 s, 2026-12-04), found again with
   `tools/desync_hunt.py` (1 session in 24 with outages) and fixed in
   `net_heard_one`; `tests/test_lockstep.py` holds the ring as it was.
-  The other netplay games have the same ring (`docs/TODO.md`).
+  The other netplay games had the same ring: fixed on branch
+  `ring-keep-one-back`.
 - **A digest can be taken in parts**, each in its own tick: the game
   differs between them, but both consoles take each at the same place in
   the same tick, so a difference still shows. The place has to be one that
