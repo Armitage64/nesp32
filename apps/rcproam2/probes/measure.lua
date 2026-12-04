@@ -189,12 +189,24 @@ emu.addMemoryCallback(function()
   end
 end, emu.callbackType.exec, L.net_decide_catch)
 
+local SHOTS = 20
+local shots = {odd = 0, even = 0}
 local lastNmiFrame = nil
 local lastLog = 0
 emu.addEventCallback(function()
   frame = frame + 1
   if nmi ~= nil and nmi.top == nil and nmi.frame == frame - 1 then
     nmi.top = blackTop()
+    -- A picture of the first frames whose top is not the original's 9 black
+    -- rows, and of a few that are, for the black bar that grows and shrinks.
+    local odd = nmi.top ~= 9
+    if (odd and shots.odd < SHOTS) or (not odd and shots.even < 4 and frame % 300 == 0) then
+      local kind = odd and "odd" or "even"
+      shots[kind] = shots[kind] + 1
+      local png = emu.takeScreenshot()
+      local f = io.open(string.format("%s-f%d-top%d.png", path:gsub("%.csv$", ""), frame, nmi.top), "wb")
+      if f then f:write(png); f:close() end
+    end
   end
   if sum == nil or nmi == nil then
     if frame - lastLog >= 600 then
