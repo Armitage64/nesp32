@@ -406,55 +406,69 @@
 +.else
 @@ -27554,0 +27849 @@
 +.endif
-@@ -34019,0 +34315,3 @@
+@@ -29393,0 +29689,5 @@
++.ifdef NETPLAY
++    jmp net_obj_sprites         ; net/fast.inc: the sprites from code
++    nop
++    .assert * = OBJ_SPRITES_ON, error
++.else
+@@ -29395,0 +29696 @@
++.endif
+@@ -30279,0 +30581,3 @@
++.ifdef NETPLAY
++    jmp net_car_sprites         ; net/fast.inc: the car's sprites from code
++.else
+@@ -30280,0 +30585 @@
++.endif
+@@ -34019,0 +34325,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 5, RESET_5, NMI_5, FAR_CALL_5, FAR_JUMP_5, BANK_TABLE_5
 +.else
-@@ -34069,0 +34368 @@
+@@ -34069,0 +34378 @@
 +.endif
-@@ -34072,0 +34372,3 @@
+@@ -34072,0 +34382,3 @@
 +.ifdef NETPLAY
 +    .addr NMI_5, RESET_5, NET_IRQ         ; net/cart.inc: the split's IRQ
 +.else
-@@ -34073,0 +34376 @@
+@@ -34073,0 +34386 @@
 +.endif
-@@ -34437,0 +34741,3 @@
+@@ -34437,0 +34751,3 @@
 +.ifdef NETPLAY
 +    jsr net_row                ; net/fast.inc: the row's tiles, unrolled
 +.else
-@@ -34438,0 +34745 @@
+@@ -34438,0 +34755 @@
 +.endif
-@@ -34444,0 +34752,3 @@
+@@ -34444,0 +34762,3 @@
 +.ifdef NETPLAY
 +    jsr net_column                ; net/fast.inc: the column's tiles, unrolled
 +.else
-@@ -34445,0 +34756 @@
+@@ -34445,0 +34766 @@
 +.endif
-@@ -38008,0 +38320,3 @@
+@@ -38008,0 +38330,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 6, RESET_6, NMI_6, FAR_CALL_6, FAR_JUMP_6, BANK_TABLE_6
 +.else
-@@ -38058,0 +38373 @@
+@@ -38058,0 +38383 @@
 +.endif
-@@ -38061,0 +38377,3 @@
+@@ -38061,0 +38387,3 @@
 +.ifdef NETPLAY
 +    .addr NMI_6, RESET_6, NET_IRQ         ; net/cart.inc: the split's IRQ
 +.else
-@@ -38062,0 +38381 @@
+@@ -38062,0 +38391 @@
 +.endif
-@@ -40365,0 +40685,3 @@
+@@ -40365,0 +40695,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 7, RESET_7, NMI_7, FAR_CALL_7, FAR_JUMP_7, BANK_TABLE_7
 +.else
-@@ -40415,0 +40738 @@
+@@ -40415,0 +40748 @@
 +.endif
-@@ -40418,0 +40742,3 @@
+@@ -40418,0 +40752,3 @@
 +.ifdef NETPLAY
 +    .addr NMI_7, RESET_7, NET_IRQ         ; net/cart.inc: the split's IRQ
 +.else
-@@ -40419,0 +40746 @@
+@@ -40419,0 +40756 @@
 +.endif
-@@ -40420,0 +40748,4 @@
+@@ -40420,0 +40758,4 @@
 +
 +.ifdef NETPLAY
 +.include "net.inc"

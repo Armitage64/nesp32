@@ -48,6 +48,7 @@ JOBS = (
     ("objects' sprites", ("5:c10a", "net_far_5_00")),
     ("catch-up", ("net_catch",)),
 )
+OAM = 0x0200                    # the sprites as the NMI found them: Y $EF or more, hidden
 SCROLL = 0x04D2                 # 4 bytes: across, low and high; down, low and high
 
 
@@ -69,11 +70,12 @@ class Profile:
 
     def __init__(self, console, names):
         self.on = False
-        self.nmis = []          # (frame, scroll, {routine: excl}, {routine: incl})
+        self.nmis = []          # (frame, scroll, {routine: excl}, {routine: incl}, sprites)
         self.stack = []
         self.pending = None
         self.frame = None       # the NMI under way began before `on`: not kept
         self.scroll = b""
+        self.sprites = 0
         self.excl = collections.Counter()
         self.incl = collections.Counter()
         mpu = console.mpu
@@ -109,10 +111,11 @@ class Profile:
 
         def nmi_taken():
             if self.on and self.excl and self.frame is not None:
-                self.nmis.append((self.frame, self.scroll, self.excl, self.incl))
+                self.nmis.append((self.frame, self.scroll, self.excl, self.incl, self.sprites))
             self.excl, self.incl = collections.Counter(), collections.Counter()
             self.frame = len(console.frames) if self.on else None
             self.scroll = bytes(console.ram[SCROLL:SCROLL + 4])
+            self.sprites = sum(1 for n in range(0, 256, 4) if console.ram[OAM + n] < 0xEF)
             self.stack = [["NMI"]]
             nmi()
 
@@ -186,6 +189,9 @@ def main():
     parser.add_argument("--original", action="store_true", help="the original, no session")
     parser.add_argument("--top", type=int, default=60, help="routines listed")
     parser.add_argument("--each", action="store_true", help="each long NMI on a line")
+    parser.add_argument("--sprites", type=int,
+                        help="the right-hand columns over the NMIs with this many sprites or more "
+                             "on the screen, in place of the long ones")
     args = parser.parse_args()
     if args.original:
         profile, frames, start = original(args.rom, args.dbg, args.race - 1, args.frames)
@@ -198,7 +204,7 @@ def main():
     print("race %d%s: %d frames, %d dropped (%.1f in 100), %d NMIs profiled" % (
         args.race, " (original)" if args.original else "", len(race_frames), dropped,
         100.0 * dropped / len(race_frames), len(nmis)))
-    lengths = sorted(sum(excl.values()) for _, _, excl, _ in nmis)
+    lengths = sorted(sum(excl.values()) for _, _, excl, _, _ in nmis)
     print("NMI cycles: mean %.0f, median %d, 90%% %d, 99%% %d, most %d" % (
         sum(lengths) / len(lengths), lengths[len(lengths) // 2], lengths[len(lengths) * 9 // 10],
         lengths[len(lengths) * 99 // 100], lengths[-1]))
@@ -206,17 +212,28 @@ def main():
                                     sorted(collections.Counter(n // 1000 for n in lengths).items())))
 
     long = [nmi for nmi in nmis if nmi[0] + 1 < len(frames) and frames[nmi[0] + 1].lag]
+    if args.sprites is not None:
+        right = [nmi for nmi in nmis if nmi[4] >= args.sprites]
+        busy = sorted(sum(excl.values()) for _, _, excl, _, _ in right) or [0]
+        print("NMIs with %d sprites or more: %d, cycles mean %.0f, long %d" % (
+            args.sprites, len(right), sum(busy) / len(busy),
+            sum(1 for nmi in right if nmi in long)))
+        label = "%d+ sprites" % args.sprites
+    else:
+        right, label = long, "the long ones"
     totals = [collections.Counter() for _ in range(4)]
-    for _, _, excl, incl in nmis:
+    for _, _, excl, incl, _ in nmis:
         totals[0].update(excl)
         totals[1].update(incl)
-    for _, _, excl, incl in long:
+    for _, _, excl, incl, _ in right:
         totals[2].update(excl)
         totals[3].update(incl)
     print("long NMIs (the frame after dropped): %d" % len(long))
-    print("%-24s %7s %7s | %7s %7s   a frame; | the long ones" % ("routine", "excl", "incl", "excl", "incl"))
-    count, long_count = max(1, len(nmis)), max(1, len(long))
-    for routine, cycles in totals[0].most_common(args.top):
+    print("%-24s %7s %7s | %7s %7s   a frame; | %s" % ("routine", "excl", "incl", "excl", "incl", label))
+    count, long_count = max(1, len(nmis)), max(1, len(right))
+    order = totals[2] if args.sprites is not None else totals[0]
+    for routine, _ in order.most_common(args.top):
+        cycles = totals[0][routine]
         print("%-24s %7.0f %7.0f | %7.0f %7.0f" % (
             routine, cycles / count, totals[1][routine] / count,
             totals[2][routine] / long_count, totals[3][routine] / long_count))
@@ -225,7 +242,7 @@ def main():
         print()
         print("%6s %6s %6s %6s  %s" % ("frame", "cycles", "across", "down",
                                        "  ".join(job for job, _ in JOBS)))
-        for frame, scroll, excl, incl in long:
+        for frame, scroll, excl, incl, _ in long:
             jobs = [max((incl[name] for name in names), default=0) for _, names in JOBS]
             print("%6d %6d %6d %6d  %s" % (
                 frame, sum(excl.values()), scroll[0] | scroll[1] << 8, scroll[2] | scroll[3] << 8,

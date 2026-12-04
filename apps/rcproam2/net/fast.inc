@@ -75,6 +75,112 @@ net_car_tiles:
     sta PPUDATA
     jmp NET_CAR_ZP
 
+; --- the cars' and the objects' sprites ---------------------------------------
+;
+; Bank 5 draws a layout's sprites from the tables at $B527 and $B60E: the
+; cars' with $C28E (by $B8, the car's picture), some 58 cycles a sprite;
+; the track's objects', the cars' smoke and the like with $C10A, some 85.
+; Each reads the layout's bytes through ($8A),y. Here each layout, plain and
+; mirrored (bit 6 of $B9), is a routine with its bytes in its code
+; (tools/fast_gen.py): some 42 and 61 a sprite. The cars' are in banks 11
+; and 12 (SPR0-SPR3), the objects' from layout 100 up (those the race
+; draws) in 13 and 14 (OBJ0-OBJ3), in pages of 16 KB for $8000, each with
+; the tables of its routines at its start. Bank 5's second half stays in
+; at $C000 (the routines read its $C43E), and its first is put back after
+; (net_spr_back). They leave the RAM as the original's do, and X and Y;
+; not A or the flags, which none of their callers reads. A layout with no
+; routine goes to the original's.
+net_spr_code    = $6023         ; 2: the routine's address
+
+; In place of $C79D's jmp $C28E: X the car ($FB), $B8 and $B9 its picture
+; and attributes.
+net_car_sprites:
+    ldy $B8
+    cpy #NET_SPR_LAYOUTS
+    bcs @original
+    lda net_spr_page,y
+    bne :+
+@original:
+    jmp $C28E
+:   lda $06DA,x                 ; $C28E: blinking, every other 2 frames not drawn
+    beq :+
+    lda FRAME_COUNT
+    and #$02
+    beq :+
+    rts
+:   lda FRAME_COUNT             ; $C2B7: the colours cycling
+    and #$04
+    beq :+
+    lda $06DE,x
+    beq :+
+    lda FRAME_COUNT
+    and #$03
+    sta $94
+    lda $B9
+    and #$FC
+    ora $94
+    sta $B9
+:   lda net_spr_page,y
+    sta MMC5_PRG8               ; the routines' page at $8000
+    bit $B9
+    bvs :+
+    lda NET_SPR_N_LO,y
+    sta net_spr_code
+    lda NET_SPR_N_HI,y
+    sta net_spr_code + 1
+    jmp (net_spr_code)
+:   lda NET_SPR_M_LO,y
+    sta net_spr_code
+    lda NET_SPR_M_HI,y
+    sta net_spr_code + 1
+    jmp (net_spr_code)
+
+; In place of $C10A's first four bytes (lda $B7 / bne): the original goes
+; on at $C10E.
+OBJ_SPRITES_ON  = $C10E
+net_obj_sprites:
+    lda $B7
+    beq :+
+    rts                         ; the sprites are full
+:   ldy $B8
+    cpy #NET_OBJ_LAYOUTS
+    bcs @original
+    lda net_obj_page,y
+    beq @original
+    sta MMC5_PRG8
+    bit $B9
+    bvs @mirrored
+    lda NET_OBJ_N_HI,y
+    beq @back                   ; not this mirroring
+    sta net_spr_code + 1
+    lda NET_OBJ_N_LO,y
+    sta net_spr_code
+    jmp (net_spr_code)
+@mirrored:
+    lda NET_OBJ_M_HI,y
+    beq @back
+    sta net_spr_code + 1
+    lda NET_OBJ_M_LO,y
+    sta net_spr_code
+    jmp (net_spr_code)
+@back:
+    lda #$80 + 5 * 4
+    sta MMC5_PRG8
+@original:
+    jmp OBJ_SPRITES_ON
+
+; A car off the screen, as bank 5's $C433: marked, and its sprites left.
+net_spr_off:
+    ldx $FB
+    lda $0764,x
+    ora #$04
+    sta $0764,x
+; The routines' end: bank 5's first half back at $8000.
+net_spr_back:
+    lda #$80 + 5 * 4
+    sta MMC5_PRG8
+    rts
+
 ; --- the scroll's new row and column of tiles ---------------------------------
 ;
 ; As the track scrolls 8 pixels, the race's work builds the new row of 32

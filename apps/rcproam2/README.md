@@ -422,6 +422,21 @@ for tick, with the tiles every sprite shows.
   column of 30 (bank 1's `$80AF` and `$8185`, the same code in banks 3
   and 6) were loops of 36 and 37 cycles a tile; unrolled over a chunk of
   the map at a time, 19 and 23 (`net_row`, `net_column`).
+- **The cars' and the objects' sprites as code.** Bank 5 draws a layout's
+  sprites from its tables at `$B527` and `$B60E`: the cars' with `$C28E`,
+  some 58 cycles a sprite, and the track's objects (the pick-ups among
+  them), the cars' smoke and the like with `$C10A`, some 85, each reading
+  the layout's bytes through `($8A),y`. `tools/fast_gen.py` makes every
+  layout, plain and mirrored, a routine with its bytes in its code: some
+  42 and 61 a sprite. The cars' are in banks 11 and 12, the objects' (from
+  layout 100 up, which take in all the race was seen to draw; the rest
+  would not fit) in banks 13 and 14, each page for `$8000` while bank 5's
+  second half stays in (`net_car_sprites`, `net_obj_sprites`). They leave
+  the RAM as the original's do, and X and Y, but not A or the flags, which
+  none of their callers reads: `tools/same_race.py` holds all 40 races to
+  the build before, tick for tick for 2,000 ticks (races 9 and 27 but for
+  a delay loop's counters, `$D491`'s `$9D`-`$9E`, caught at a different
+  place once the race is over).
 
 `make bench`, the 40 races, frames dropped in 100 in a session
 (simulation; the original drops 0.4):

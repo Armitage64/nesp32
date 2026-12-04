@@ -589,6 +589,32 @@ track.
   with the NES's nesp32 log (its every-2-seconds line has the late
   requests and what the network needs).
 
+**The sprites as code (2026-12-04, A and C).** `make profile --sprites 44`
+(the routines over the NMIs with 44 sprites or more on the screen) put the
+sprites' drawing at some 3,700 cycles of such a frame: the cars' (bank 5's
+`$C28E`) the most, then the objects' (`$C10A`). Both now run from code made
+for each layout (README.md, "The game's work made quicker"). The objects'
+first version saved almost nothing: most objects have a sprite or two, and
+the bank switch and the dispatch, some 110 cycles a call, ate the 24 a
+sprite; with the routines setting `$8A`-`$8B` themselves and going back by
+one jump (`net_spr_back`), not keeping A and the flags, it does. Race 20's
+crowded NMIs, cycles of the sprites: the cars' 4,189 to 3,630, the
+objects' 1,064 to 909. Dropped in 100, 1,500 frames of a session (make
+profile; simulation):
+
+| Race | Before | Now |
+|---|---|---|
+| 1 | 0.9 | 0.9 |
+| 3 | 2.6 | 1.1 |
+| 20 | 12.0 | 6.9 |
+| 35 | 2.6 | 1.0 |
+
+`make bench`, all 40: 1.5 dropped in 100 to 0.9, speed 98.5 to 99.1 (race
+20 10.7 to 6.4, 25 5.7 to 2.9, 35 3.4 to 1.1). Checked: `make test` (27),
+`tests/test_cart.py` (race 1 tick for tick with the original) and
+`tools/same_race.py` (all 40 races, 2,000 ticks, with the build before).
+Next: in play with `make measure`, as before, with pick-ups about.
+
 Each on hardware once it passes; the frame rate is what decides, and the
 simulation's timing is near, not exact.
 
