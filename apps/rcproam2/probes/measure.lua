@@ -198,10 +198,11 @@ emu.addEventCallback(function()
   frame = frame + 1
   if nmi ~= nil and nmi.top == nil and nmi.frame == frame - 1 then
     nmi.top = blackTop()
-    -- A picture of the first frames whose top has more than the original's 9
-    -- black rows (the black bar grown), past the race's start (its lights
-    -- reach into the black), and of a few that have 9.
-    local odd = nmi.top > 9
+    -- A picture of the first frames whose top has not the original's 9 black
+    -- rows (more: the black bar grown; fewer: something drawn over it), past
+    -- the race's start (its lights reach into the black), and of a few that
+    -- have 9.
+    local odd = nmi.top ~= 9
     local started = sum ~= nil and sum.frames > SHOTS_FROM
     if started and ((odd and shots.odd < SHOTS)
                     or (nmi.top == 9 and shots.even < 4 and frame % 300 == 0)) then
