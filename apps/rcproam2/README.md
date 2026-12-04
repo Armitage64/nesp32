@@ -613,6 +613,29 @@ PLAN.md, "Next session", has these in order, with what to try first.
 - Screens the trace never reached (a game over, the high scores) for waits
   missing from `NET_WAITS`, which would leave them with no ticks, and for
   delays still counted in CPU time.
+- **A black bar at the top of the playfield that grows and shrinks**
+  (hardware, 2026-12-04; the user thinks it came with a change of the
+  last two days). First suspect: the digest's part in the sprite-0 wait
+  (`net_s0_wait`, from `7d5cd81`), some 500 cycles with the I flag set
+  before the split: when the hit comes meanwhile, the split's IRQ waits,
+  and the status bar's screen (black below its 8 lines) runs some lines
+  down. 33 ticks in 256 have a part. To try: the part with IRQs let in
+  (`cli`), as `net_exchange_early` makes its request; then the catch-up's
+  request in its wait (`1b71114`). Look in Mesen at the split's line.
+- **The shop still jumps**: once as it loads, and at each button press
+  (hardware, 2026-12-04), so `d217469` (the digest in its wait, a stall as
+  a lag) was not it. Next: Mesen against a real NES, the debug ROM's
+  dumps, and where the shop's NMI is against the vblank in the frame that
+  jumps.
+- **Colours a frame late at the top and the right edges**: the new tiles'
+  attributes come a frame or two after the tiles. The original's own
+  ($F17D): when a new row or column of tiles goes in the same NMI, it
+  sends 5 or 3 of the 8 rows of attributes ($04D0 what is left, $04CF
+  this NMI's) to keep within the vblank, the rest in the NMIs after. The
+  session sends the same once a tick. A fix with no more cycles: the
+  vblank that the cars' pictures as code gave back (some 100 cycles), or
+  the MMC5's own (its ExRAM attributes, written outside the vblank), to
+  send them all at once; first see it in the original in Mesen.
 - **The stalls: the Wi-Fi.** 4 frames in 100 in play, and a delay the
   nesp32s raise to 4 or 5 with two of them, from the Sticks' 2.4 GHz
   round trips ("What has been learned"). Next: the router's 2.4 GHz

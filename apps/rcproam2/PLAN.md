@@ -531,8 +531,16 @@ passes, and `test_the_buttons_before_the_digests_tick_are_kept` (new)
 fails without the fix. An older fault than the digest in parts: Rescue
 Rangers' ring, which this one came from, and all nine other netplay games'
 had it; fixed on branch `ring-keep-one-back` (agent2, 2026-12-04).
-4. The rest of README.md's "To do": the game over, the shop, the season's
-   end, then the patch for players.
+4. From play on 2026-12-04 (README.md, "To do"): the black bar at the
+   playfield's top (first suspect the digest's part in the sprite-0 wait,
+   with the I flag set); the shop that still jumps; the colours a frame
+   late at the edges (the original's own vblank budget, $F17D). And the
+   network's outages, in the Mesen session 2 minutes apart (17:17:31,
+   17:19:31, 17:21:28), each the delay to 5 and a minute back to 2:
+   something on a timer, the Mac's or the Stick's; and `make measure`,
+   which wrote nothing in that session (its log to be seen next time).
+5. The rest of README.md's "To do": the game over, the season's end, then
+   the patch for players.
 
 **Where it stood on 2026-12-03 (branch `rcproam2`, last commit `0fb7d77`,
 nothing pushed).** With the game's work made quicker (README.md, "The
