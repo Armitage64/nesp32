@@ -613,7 +613,27 @@ profile; simulation):
 20 10.7 to 6.4, 25 5.7 to 2.9, 35 3.4 to 1.1). Checked: `make test` (27),
 `tests/test_cart.py` (race 1 tick for tick with the original) and
 `tools/same_race.py` (all 40 races, 2,000 ticks, with the build before).
-Next: in play with `make measure`, as before, with pick-ups about.
+
+**In play again (2026-12-04, `d84b400`, `make measure`)**, Mesen as player 1,
+a real NES as player 2, races 1 to 4 against the same races of the first
+session:
+
+| In 100 frames | Before | Now |
+|---|---|---|
+| Dropped, the game's work | 1.29 | 0.57 |
+| Dropped, the digest | 0.25 | 0.27 |
+| Stalls | 3.86 | 4.03 |
+| Long NMIs with 48-55 sprites | 5.6 | 2.0 |
+| Long NMIs with 56 or more | 15.1 | 2.8 |
+
+Catch-ups 174 to 87. The stalls are now five times the frames dropped.
+Mesen's bridge's log (`LuaScriptData/nesp32/bridge.log`, its line every
+2 seconds) says why: of the NES's buttons in the session, 51.6% came in
+time for a delay of 1, 43.9% for 2, and 4.5% needed 3 or more (2.8% 3,
+0.9% 4, 0.8% 5 or more), at the session's delay of 2. Each of those is
+a stall. Whether that is the network (the Stick's Wi-Fi) or the NES's
+side being late to send, the NES's own nesp32 log would say: its line
+has the same for Mesen's buttons.
 
 Each on hardware once it passes; the frame rate is what decides, and the
 simulation's timing is near, not exact.
