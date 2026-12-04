@@ -55,7 +55,8 @@ local out = io.open(path, "w")
 if out == nil then
   emu.log("MEASURE: cannot write " .. path)
 else
-  out:write("race,frame,cycles,dropped_after,catch_up,stall,left_out,across,down,sprites\n")
+  out:write("race,frame,cycles,dropped_after,catch_up,stall,left_out,across,down,sprites,"
+            .. "nmi_line,black_top\n")
   emu.log("MEASURE: writing " .. path)
 end
 
@@ -101,9 +102,32 @@ local function finish(rec)
     sum.over[#sum.over + 1] = tostring(math.floor((length - FRAME) / 1000))
   end
   if out == nil then return end
-  out:write(string.format("%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", rec.race + 1, rec.frame, length,
-                          rec.dropped, rec.catch and 1 or 0, rec.stall and 1 or 0,
-                          rec.skip and 1 or 0, rec.across, rec.down, rec.sprites))
+  out:write(string.format("%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", rec.race + 1, rec.frame,
+                          length, rec.dropped, rec.catch and 1 or 0, rec.stall and 1 or 0,
+                          rec.skip and 1 or 0, rec.across, rec.down, rec.sprites,
+                          rec.line or -1, rec.top or -1))
+end
+
+-- The PPU's line now: 241 as a vblank's NMI comes on time; later, the NMI
+-- was turned on again within the vblank (the frame before ran into it).
+local function scanline()
+  local state = emu.getState()
+  return state["ppu.scanline"] or -1
+end
+
+-- Rows at the top of the picture just drawn that are black all across
+-- (x 8 to 255): the picture turned on late (the black bar above the
+-- status bar; 9 in the original's race).
+local function blackTop()
+  local buffer = emu.getScreenBuffer()
+  local black = 0
+  for y = 0, 40 do
+    for x = 8, 255 do
+      if (buffer[y * 256 + x + 1] & 0xFFFFFF) ~= 0 then return black end
+    end
+    black = black + 1
+  end
+  return black
 end
 
 local function sprites()
@@ -147,6 +171,7 @@ emu.addEventCallback(function()
   end
   sum.nmis = sum.nmis + 1
   nmi = {race = race, frame = frame, start = cycles(), dropped = 0, catch = false,
+         line = scanline(),
          across = peek(SCROLL) | peek(SCROLL + 1) << 8,
          down = peek(SCROLL + 2) | peek(SCROLL + 3) << 8, sprites = sprites()}
   open = true
@@ -168,7 +193,17 @@ local lastNmiFrame = nil
 local lastLog = 0
 emu.addEventCallback(function()
   frame = frame + 1
-  if sum == nil or nmi == nil then return end
+  if nmi ~= nil and nmi.top == nil and nmi.frame == frame - 1 then
+    nmi.top = blackTop()
+  end
+  if sum == nil or nmi == nil then
+    if frame - lastLog >= 600 then
+      lastLog = frame
+      emu.log(string.format("MEASURE: not in a session's race: mode %02X, session %02X",
+                            peek(MODE), peek(L.net_session)))
+    end
+    return
+  end
   sum.frames = sum.frames + 1
   -- A frame whose NMI did not come (finish decides whether the last ran
   -- into it).
