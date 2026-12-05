@@ -487,7 +487,10 @@ cycles before, are 31,886.
   `measure-<time>.csv` in Mesen's `LuaScriptData/rcproam2_measure/`, each
   race's sums to the log and a `.txt` beside it. Mesen runs the game's
   code at the console's speed, so its frames are a real console's; its
-  link is the bridge's, not a nesp32's.
+  link is the bridge's, not a nesp32's. Until #118 (2026-12-05) the
+  bridge's sessions ran at 21 cycles a bit, not the session's 14, so the
+  figures taken before it are at the slower line ("What has been
+  learned").
 - `tools/same_race.py BEFORE_ROM BEFORE_DBG AFTER_ROM AFTER_DBG --races
   1-40`: whether a change to the race leaves the game as it was, two
   builds with no session from the same RAM, tick for tick; with
@@ -621,24 +624,24 @@ cycles before, are 31,886.
   the same tick, so a difference still shows. The place has to be one that
   every NMI of that screen comes to: in the race not the exchange at its
   end, which a late NMI leaves out.
+- **Mesen's bridge ran sessions at 21 cycles a bit until #118**
+  (2026-12-05). Its line model sent every reply at the link's rate, so a
+  session that asked for 14 heard no reply at it, went back to 21 after
+  half a second and asked again, three times: some 4 s of stalls as the
+  initials screen came up, on both consoles (a real NES against Mesen too,
+  in step), the buttons doing nothing, the letters not flashing, and the
+  two screens a few ticks apart in the letters' colours. The rest of the
+  session was at 21. Jackal did the same in Mesen; neither does with #118
+  (two headless Mesens, and the user's Mesen against a real NES). Two real
+  NESes were not seen to do it: a nesp32's log of such a session
+  (2026-12-04) has the line at 14 from the first ask. Found by two
+  headless Mesens with one bridge, paced to the console's frame rate, which
+  showed what the simulation could not (its own `tests/wire.py` was right).
 
 ## To do
 
 PLAN.md, "Next session", has these in order, with what to try first.
 
-- **The initials screen's first seconds** (hardware, 2026-12-05): as the
-  session's initials screen comes up, its music plays but the buttons do
-  nothing for 2 or 3 seconds, the letters do not flash at once, and the
-  two consoles briefly show the letters in different colours. Not the
-  join (`net_join`, Start held for 8 ticks, some 0.13 s). To look at: the
-  session's first ticks (stalls while the delay settles, the network
-  slower in its first seconds, `docs/TODO.md`), lags on that screen (its
-  NMI's logic run in a lag would part the games; the colours may also be
-  each console's own frame, a flash timed by the frames, not the game).
-  First: both consoles' digests through it (`make debug`'s dumps, or a
-  digest at each tick in the simulation's session, `tests/netplay.py`'s
-  trace, which compares the game tick by tick), and `make measure`'s
-  stalls from the session's start.
 - **The shop jumps**, once as it loads and at each button press (hardware,
   2026-12-04); `d217469` (its digest in its wait, a stall run as a lag)
   was not it. Earlier its upper half also changed tiles while idle
@@ -677,7 +680,8 @@ PLAN.md, "Next session", has these in order, with what to try first.
   minute back to 2): the Stick's log in a Mesen session to say whose. Not
   this game's alone: `docs/TODO.md`, the access point.
 - **The frame time**, what is left: in play 1 frame dropped in 2,675 (race
-  1, Mesen against a real NES, the last build); in the simulation 0.6 in
+  1, Mesen against a real NES, the last build, but with the line at 21:
+  to measure again at 14, now that the bridge has it, #118); in the simulation 0.6 in
   100 over the 40 races (the original 0.4), race 20 the worst, some 4 to 7.
   Smaller cuts are in PLAN.md (the attributes unrolled, `$B994`, the far
   calls left), and the full-duplex link in `docs/TODO.md`.

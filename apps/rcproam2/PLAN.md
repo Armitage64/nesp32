@@ -471,7 +471,9 @@ frame dropped now and then (1 in 2,675 in a race), the stalls most of
 what is lost (the network); the black bar at the top steady in play (the
 user saw no jitter; a pixel now and then while paused). In the
 simulation (`make bench`, 40 races): 0.6 frames dropped in 100, the
-original 0.4. The user: "playable at this speed".
+original 0.4. The user: "playable at this speed". The figures from Mesen
+are with the line at 21 cycles a bit, not 14: Mesen's bridge could not
+keep a session's own rate until #118 (below).
 
 Done on 2026-12-03 to 05, each in its entry below or in README.md:
 
@@ -495,6 +497,9 @@ Done on 2026-12-03 to 05, each in its entry below or in README.md:
   the IRQ's line and dot; the rest paused (README.md, "To do").
 - Tried and dropped: a stall in place of the catch-up; a row and a column
   built in different ticks (F).
+- The initials screen's first seconds: Mesen's bridge, not the game
+  (#118, merged into this branch; below and README.md, "What has been
+  learned").
 
 The cuts A to H ("The frame time", below): A and C done (the sprites); B,
 D, E not done (small); F dropped; G as far as it goes; H (the full-duplex
@@ -502,15 +507,13 @@ link) is the firmware's, for every game.
 
 Next, in order (README.md, "To do", has each with what to try first):
 
-1. **The initials screen's first seconds** (2026-12-05): the buttons do
-   nothing for 2 or 3 seconds as it comes up, the letters not flashing at
-   once, the two consoles' letters briefly in different colours: a desync
-   possibly. First see whether the games part there (the simulation's
-   session compares them tick by tick from the start), then the stalls.
-2. **The shop jumps**, once as it loads and at each button press. In
+1. **The shop jumps**, once as it loads and at each button press. In
    Mesen against a real NES: where the shop's NMI and its split are in the
    frame that jumps (a probe like `make measure`'s, for the shop), and the
    debug ROM's dumps.
+2. **`make measure` again at 14**: a race or two, Mesen against a real NES,
+   with the bridge restarted since #118 (its log says `line 14`). The
+   figures so far are at 21.
 3. **Colours a frame late at the top and right edges**: the original's own
    ($F17D's vblank budget). First see it in the original in Mesen; then,
    if it can cost nothing, send all the attributes at once.
@@ -532,6 +535,28 @@ EverDrive too) and `build/rcproam2_measure.lua` (one Script Window, beside
 the bridge's log in `LuaScriptData/nesp32/bridge.log`. Before a pull
 request: `make test` (28 tests), and `tools/same_race.py` against the
 build before for any change to the race's work.
+
+**The initials screen's first seconds, found and fixed (2026-12-05).**
+The user saw, in a session of Mesen against a real NES, the buttons do
+nothing for 2 or 3 seconds as the initials screen came up, its letters not
+flashing, and the two screens' letters in different colours. The
+simulation started every session cleanly (ticks from frame 19, the game
+the same on both, a press answered 3 or 4 frames on, as at a delay of 2),
+also at a delay of 1 on a slow network. Two headless Mesens with one
+bridge, their Lua paced to the console's frame rate, showed it: the
+session asked for the line at 14 cycles a bit, the nesp32 agreed, and then
+every exchange at 14 went unanswered; after 30 the console went back to 21
+and asked again, three times, some 3.8 s of stalls in all, and the session
+stayed at 21. The bridge's line model (the top-level `tests/wire.py`)
+sent replies at the link's rate whatever the line's was; the apps' copies
+of it were right, so the simulation never saw it. Jackal did the same in
+Mesen. Fixed in #118 (merged; this branch has it from `origin/main`):
+the line at 14 from the first ask, 1 stall in 400 frames, the letter moving
+at each press; the user tried it, Mesen against a real NES. Two real
+NESes were not seen to do it (a nesp32's log of 2026-12-04 has 14 from the
+first ask), but that session's first seconds were mostly late at a delay
+of 1, with round trips of 3 to 70 ms: worth a look at the nesp32s' logs
+if two real NESes start slowly.
 
 **A desync on hardware, found and fixed (2026-12-04).** Two real NESes
 with a nesp32 each, on the build with the digest in parts: a stall at the
