@@ -1140,6 +1140,21 @@ net_shop_wait:
     bne :--
     rts
 
+; The shop's picture is turned on at the end of its NMI ($9F6D), after its
+; pictures' part, with little of the vblank left: the original some 150
+; cycles before the pre-render line's dot 280, a session's NMI (its stub,
+; net_nmi, net_far_call, net_shop_draw) some 150 cycles later. The PPU takes
+; the vertical scroll from $2005's into its address only at dots 280 to
+; 304 of that line, and only with the picture on: turned on after, the
+; picture began at $2006's $2000, row 0 with fine Y 2, not row 28, and the
+; screen jumped for a frame (in Mesen, 20 of 164 shop frames, 2026-12-05;
+; the jumps seen on a real NES as the shop loads and at button presses,
+; when the pictures are sent). So in a session the shop writes the place
+; whole by $2006 instead, in the same bytes and cycles: then the copy at
+; dot 280 changes nothing, and a picture turned on after it begins at the
+; right place.
+NET_SHOP_V      = $0380         ; nametable 0, row 28, fine Y 0: $2005's 0, $E0
+
 net_shop_begin:
     sta $FB
     sta PADS_PRESSED
