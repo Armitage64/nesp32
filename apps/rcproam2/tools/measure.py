@@ -6,7 +6,7 @@
 
 import sys
 
-NAMES = ("net_session", "net_stalls", "net_skips", "net_decide_catch")
+NAMES = ("net_session", "net_stalls", "net_skips", "net_decide_catch", "net_irq", "net_irq_at")
 
 
 def labels(path):
