@@ -334,6 +334,24 @@ def test_without_a_directory_what_is_kept_lasts_while_the_bridge_runs():
     assert bridge.Board(bridge.Memory()).stick.favorites is None     # a new bridge
 
 
+def test_replies_go_at_a_sessions_own_rate_and_are_no_gap_in_sound(capsys):
+    """Once a PEER session has its line at a rate of its own (RATE), the
+    nesp32's replies go at that rate, as its UART is: at the link's, a
+    console at 14 cycles a bit heard none of them, went back to the link's
+    rate and asked again, three times, with the game stalled meanwhile.
+    And a frame's wait between two replies is no gap in sound."""
+    board = bridge.Board(bridge.Memory())
+    board.port.line_rate(14)
+    for at in (1000, 30780):
+        board.console.now = at
+        board.port.write(b"\xb0\x00\x00\x7a\x3f")
+    words = board.report().split()
+    runs = int(words[2])
+    assert runs == 2
+    assert [int(words[3 + 3 * k + 1]) for k in range(runs)] == [14, 14]
+    assert "GAP" not in capsys.readouterr().out
+
+
 def test_the_airport_and_the_place_come_back_as_they_were_kept(tmp_path):
     memory = bridge.Memory(str(tmp_path))
     memory.keep("airport", [b"KSBA", 34426200, -119840400])
