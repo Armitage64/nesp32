@@ -26,6 +26,7 @@ CHECK_TICK      = $FF
 ; and kept until each comes to send it: a few ticks later, by its delay.
 CHECK_AT        = CHECK_TICK - 8
 .assert NET_DELAY_MAX < CHECK_TICK - CHECK_AT, error
+.assert NET_DELAY_MAX + 1 < RING - 1, error, "the store of the other's buttons keeps one place of the ring back"
 ; When the two differ, this console's RAM goes to its nesp32 for its log
 ; first (net_differ), in pieces of this many bytes, each but the first
 ; asked up to DUMP_TRIES times.

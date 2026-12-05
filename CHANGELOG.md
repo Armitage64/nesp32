@@ -5,6 +5,7 @@
 ### Games
 - Chip 'n Dale Rescue Rangers online co-op added, optimized for a steadier framerate and at the faster link speed (firmware 0.3.0 or newer; it also plays at the slower one with 0.2.0). It saves a crash dump to the nesp32 when the consoles desync, for the website's log page, with firmware 0.4.0 (#114)
 - Contra saves a crash dump to the nesp32 when the consoles desync, for collecting later on the website's log page. Requires firmware 0.4.0 (#112)
+- Bugfix for a desync after a network outage of a few seconds at a delay of 4 or 5, in every online game: Bubble Bobble, Contra, Dr. Mario, Jackal, Rescue Rangers, River City Ransom, Tecmo Super Bowl, Tetris and TMNT II (#117)
 
 ### Cartridge
 - Jukebox: search Zophar's Domain for a game's music from the console, and play its tracks. Requires firmware 0.5.0 (#116)
