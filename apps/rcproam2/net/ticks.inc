@@ -323,9 +323,11 @@ net_ready_now:
 ; screen in 45 frames of 3,935 (Mesen against a real NES, 2026-12-05). The
 ; rest of the race's NMI is as it was with the I flag clear: net_race lets
 ; IRQs in for the work, and a stall's exchange (send and reply) is over long
-; before the next IRQ's line (NET_IRQ_MARK). The cli is after FAR_CALL's
-; return, whose bank switches write net_nt to the MMC5: an IRQ between its
-; read and its write would put the status bar's screen back.
+; before the next IRQ's line (NET_IRQ_MARK). The request is reached by
+; net_far_early, not FAR_CALL, whose return writes net_nt to the MMC5's
+; screen: an IRQ between its read and its write would put the status bar's
+; screen back, so FAR_CALL had to hold the I flag, and the IRQ came up to
+; 230 dots late in 51 frames of 5,458, most of them paused (2026-12-05).
 net_s0_wait:
     bit net_session
     bpl @wait
@@ -335,10 +337,7 @@ net_s0_wait:
     dex                         ; (net/digest.inc; the split's IRQ let in
     txa                         ; meanwhile)
     jsr net_digest_for
-:   ldx #NET_CODE_BANK
-    ldy #NET_EARLY
-    jsr FAR_CALL
-    cli
+:   jsr net_far_early           ; net/fast.inc: IRQs let in from here on
 @wait:
     bit PPUSTATUS
     bvc @wait

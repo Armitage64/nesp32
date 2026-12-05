@@ -281,9 +281,9 @@ net_exchange_made:              ; the request made: sent, and the reply heard
 ; the request made, net_made set, and only the sending left for after the
 ; split. Not in the NMI that asks for the line's rate,
 ; a request at the link's rate that nothing may break into: those go as
-; before, after the split. Called with the I flag set, and left so; it is
-; clear meanwhile, so that the split's IRQ makes the split if this runs
-; past it.
+; before, after the split. Called with the I flag set, by net_far_early
+; (net/fast.inc), which lets IRQs in after it; it lets them in from its
+; start, so that the split's IRQ makes the split whenever its line comes.
 net_exchange_early:
     lda net_rate_ask
     cmp #$01
@@ -295,7 +295,6 @@ net_exchange_early:
     dec net_rate_ask            ; 2 or more: not 0 after
 :   jsr net_exchange_make
     jsr nesp_short_make
-    sei
     lda #$80
     sta net_made
 @none:

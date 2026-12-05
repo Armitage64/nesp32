@@ -181,6 +181,28 @@ net_spr_back:
     sta MMC5_PRG8
     rts
 
+; --- the sprite-0 wait's request ---------------------------------------------
+;
+; The race's sprite-0 wait (net_s0_wait) makes the exchange's request in
+; bank 8 (net_exchange_early). FAR_CALL's return writes net_nt to the
+; MMC5's screen ($5105), so it ran with the I flag set, and the split's IRQ,
+; due about then, came late: up to 230 dots, some of the line below the
+; status bar its screen's (Mesen against a real NES, 2026-12-05). Here the
+; two halves only, no screen: IRQs are let in throughout, and from here on
+; through the wait to the split, which the IRQ makes at its line.
+net_far_early:
+    lda #$82 + NET_CODE_BANK * 4
+    sta MMC5_PRGC
+    lda #$80 + NET_CODE_BANK * 4
+    sta MMC5_PRG8
+    jsr net_exchange_early
+    lda #$82                    ; bank 0 back
+    sta MMC5_PRGC
+    lda #$80
+    sta MMC5_PRG8
+    cli
+    rts
+
 ; --- the scroll's new row and column of tiles ---------------------------------
 ;
 ; As the track scrolls 8 pixels, the race's work builds the new row of 32
