@@ -626,6 +626,19 @@ cycles before, are 31,886.
 
 PLAN.md, "Next session", has these in order, with what to try first.
 
+- **The initials screen's first seconds** (hardware, 2026-12-05): as the
+  session's initials screen comes up, its music plays but the buttons do
+  nothing for 2 or 3 seconds, the letters do not flash at once, and the
+  two consoles briefly show the letters in different colours. Not the
+  join (`net_join`, Start held for 8 ticks, some 0.13 s). To look at: the
+  session's first ticks (stalls while the delay settles, the network
+  slower in its first seconds, `docs/TODO.md`), lags on that screen (its
+  NMI's logic run in a lag would part the games; the colours may also be
+  each console's own frame, a flash timed by the frames, not the game).
+  First: both consoles' digests through it (`make debug`'s dumps, or a
+  digest at each tick in the simulation's session, `tests/netplay.py`'s
+  trace, which compares the game tick by tick), and `make measure`'s
+  stalls from the session's start.
 - **The shop jumps**, once as it loads and at each button press (hardware,
   2026-12-04); `d217469` (its digest in its wait, a stall run as a lag)
   was not it. Earlier its upper half also changed tiles while idle

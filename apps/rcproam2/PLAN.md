@@ -460,70 +460,68 @@ session on hardware.
 
 ## Next session
 
-**Start here (end of 2026-12-04, branch `rcproam2`, nothing pushed, no
-pull request).** Where the race stands, what is next, and how to go about
-it. The dated entries below have the details (each says its date);
-README.md has the tools ("Measuring the frame time"), the lessons ("What
-has been learned") and the full "To do".
+**Start here (2026-12-05, branch `rcproam2`, nothing pushed, no pull
+request).** Where the race stands, what is next, and how to go about it.
+The dated entries below have the details (each says its date); README.md
+has the tools ("Measuring the frame time"), the lessons ("What has been
+learned") and the full "To do".
 
-Where it stands. In play (Mesen against a real NES, `make measure`, race 1
-on the last build): 1 frame dropped in 2,675, 45 stalls, the black bar at
-the top fixed. In the simulation (`make bench`, 40 races): 0.6 frames
-dropped in 100, the original 0.4. The user: "playable at this speed",
-with slowdowns in places, which are mostly the network's stalls and
-outages now, not the game's work.
+Where it stands. In play (Mesen against a real NES, `make measure`): a
+frame dropped now and then (1 in 2,675 in a race), the stalls most of
+what is lost (the network); the black bar at the top steady in play (the
+user saw no jitter; a pixel now and then while paused). In the
+simulation (`make bench`, 40 races): 0.6 frames dropped in 100, the
+original 0.4. The user: "playable at this speed".
 
-Done on 2026-12-03 and 04, each in its entry below or in README.md:
+Done on 2026-12-03 to 05, each in its entry below or in README.md:
 
 - The tools: `make profile` (`--each`, `--sprites N`), `make measure`
   (Mesen in play: each NMI's cycles, drops, stalls, catch-ups, its start
-  line, the black rows at the top, and pictures of the odd frames),
+  line, the black rows at the top, the split's line, dot and maker, the
+  IRQs, the picture's turning on, and pictures of the odd frames),
   `tools/same_race.py`, `tools/desync_hunt.py`, `tools/split_lines.py`,
   `tools/picture_on.py`.
 - The cars' and the objects' sprites as code (`d84b400`); the digest in
-  33 parts (`7d5cd81`), with the split's IRQ let in during each part
-  (`cf8a919`, the black bar); the catch-up's request made in its wait
+  33 parts (`7d5cd81`); the catch-up's request made in its wait
   (`1b71114`).
 - A desync after a long network outage at a delay of 5: the ring of the
-  other's buttons now keeps one place back (`6c8c593`, with a test). The
-  other nine netplay games had the same fault; agent2 fixed them on branch
-  `ring-keep-one-back` (from main; not pushed when last heard of).
+  other's buttons keeps one place back (`6c8c593`, with a test); the nine
+  other netplay games fixed the same on branch `ring-keep-one-back`
+  (agent2).
+- The black bar at the top: the digest's part with IRQs let in
+  (`cf8a919`); the NMI's split where the IRQ's comes (`21d7769`); the
+  IRQ let in through the sprite-0 wait (`a40e2dc`) and the request reached
+  without FAR_CALL (`8bf1fe0`, `net_far_early`). 4,329 of 4,360 splits at
+  the IRQ's line and dot; the rest paused (README.md, "To do").
 - Tried and dropped: a stall in place of the catch-up; a row and a column
   built in different ticks (F).
 
 The cuts A to H ("The frame time", below): A and C done (the sprites); B,
-D, E not done (small, every frame or in a few); F dropped; G as far as it
-goes; H (the full-duplex link) is the firmware's, for every game.
+D, E not done (small); F dropped; G as far as it goes; H (the full-duplex
+link) is the firmware's, for every game.
 
-Next, in order:
+Next, in order (README.md, "To do", has each with what to try first):
 
-1. **The shop still jumps**, once as it loads and at each button press
-   (hardware, 2026-12-04). `d217469` was not it. In Mesen against a real
-   NES: where the shop's NMI is against the vblank and its split in the
-   frame that jumps (a probe like `make measure`'s, for the shop's mode
-   2), and the debug ROM's dumps (`make debug`).
-2. **Colours a frame late at the top and right edges.** The original's
-   own: `$F17D` sends 5 or 3 of the 8 rows of new attributes in an NMI
-   that also sends a row or a column of tiles, the rest in the NMIs
-   after. First see it in the original in Mesen; then, if it can cost
-   nothing, send them all at once in the vblank time the cars' pictures
-   as code gave back (some 100 cycles), or use the MMC5's ExRAM
-   attributes, written outside the vblank.
-3. **The network.** The user is changing the Wi-Fi (the router's 2.4 GHz
-   channel off 5 and 6, to 1 or 11; the Sticks nearer). After: 300 pings
-   from the Mac to each Stick idle (before: means 14 and 22 ms, 5% and 13%
-   over 40 ms), and a session's logs (`firmware/deploy.sh watch`, both
-   Sticks on USB; before: 17 to 20 in 100 of the other's buttons too late
-   for a delay of 2, the delay at 4 or 5). And the outages 2 minutes apart
-   in a Mesen session (17:17:31, 17:19:31, 17:21:28): record the Stick's
-   log in a Mesen session too, to see whose they are.
-4. **The frame time, if still wanted**: `make measure` in play shows where
-   frames still drop (crowded stretches, catch-up runs); B, D, E are what
-   is left of the list, each some 100 to 500 cycles.
-5. README.md's "To do", the rest: the game over (a desync seen once, two
-   kept dumps), the season's end in a session, screens the trace never
-   reached, then the patch for players (step 6) and the pull request
-   (`CHANGELOG.md`, rules in `docs/RELEASING.md`).
+1. **The initials screen's first seconds** (2026-12-05): the buttons do
+   nothing for 2 or 3 seconds as it comes up, the letters not flashing at
+   once, the two consoles' letters briefly in different colours: a desync
+   possibly. First see whether the games part there (the simulation's
+   session compares them tick by tick from the start), then the stalls.
+2. **The shop jumps**, once as it loads and at each button press. In
+   Mesen against a real NES: where the shop's NMI and its split are in the
+   frame that jumps (a probe like `make measure`'s, for the shop), and the
+   debug ROM's dumps.
+3. **Colours a frame late at the top and right edges**: the original's own
+   ($F17D's vblank budget). First see it in the original in Mesen; then,
+   if it can cost nothing, send all the attributes at once.
+4. **The network**: the user's Wi-Fi change (the router's 2.4 GHz channel
+   off 5 and 6, the Sticks nearer), then the idle pings and both Sticks'
+   logs again; the outages 2 minutes apart in a Mesen session.
+5. **The split while paused**, if worth it: 30 light NMIs in a race whose
+   status bar's screen was gone at the top (`$0443`'s path, perhaps).
+6. README.md's "To do", the rest: the game over (a desync seen once), the
+   season's end in a session, screens the trace never reached, then the
+   patch for players (step 6) and the pull request (`CHANGELOG.md`).
 
 How to: build with `make PYTHON=<the venv's python>` (the worktree has no
 `.venv` of its own: `/Users/armitage/git/nesp32/.venv/bin/python`); after
