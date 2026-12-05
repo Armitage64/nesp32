@@ -959,6 +959,9 @@ class Board:
         w = self.wire_trim()
         runs = []
         index = self.sent
+        # A reply goes at the line's rate too, which a PEER session makes
+        # its own (PEER's RATE): a gap before one is not a gap in sound.
+        replies = [at for at, _ in self.port.sent[-4:]]
         while index < len(w.starts):
             start, bit = w.starts[index], w.bits[index]
             data = bytearray([w.bytes[index]])
@@ -968,11 +971,12 @@ class Board:
                    < 0.01):
                 data.append(w.bytes[index])
                 index += 1
-            if (bit != proto.NESP_PERIOD and self.last_end is not None
+            reply = bit != proto.NESP_PERIOD and any(abs(start - at) < 0.5 for at in replies)
+            if (bit != proto.NESP_PERIOD and not reply and self.last_end is not None
                     and start - self.last_end > bit * 22):
                 log("GAP in sound: %.1f ms with nothing on the line (cycle %d)" % (
                     (start - self.last_end) * 1000 / wire.NESP_CPU_HZ, start))
-            self.last_end = start + bit * wire.NESP_TO_NES_BITS * len(data)
+            self.last_end = None if reply else start + bit * wire.NESP_TO_NES_BITS * len(data)
             runs.append("%d %d %s" % (round(start), round(bit), data.hex()))
         self.sent = index
         return "R %d %d %s K %d %d\n" % (1 if self.busy() else 0, len(runs), " ".join(runs),
