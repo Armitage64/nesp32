@@ -627,13 +627,15 @@ PLAN.md, "Next session", has these in order, with what to try first.
   (2026-12-02), not seen since. Next: Mesen against a real NES, where the
   shop's NMI is against the vblank and its split in the frame that jumps,
   and the debug ROM's dumps (`make debug`).
-- **A split late now and then**: in a session race (Mesen against a real
-  NES, 2026-12-04) 70 of 3,997 splits came from the NMI 80 to 240 dots
-  into the line after the split's, most of that line the status bar's
-  screen: so the split's IRQ did not come at its line in those frames
-  (not armed, or held by the I flag). None with a stall or a catch-up,
-  some paused. Next: `make measure` with the IRQ's line as it was armed,
-  and where the I flag was set across the split's line.
+- **A split late now and then** (hardware, 2026-12-04 and 05): fix in the
+  build (`net_s0_wait`'s `cli`), to be seen. `make measure` (Mesen
+  against a real NES): in the 45 frames of 3,935 whose split the NMI made
+  late (line 9, dots 13 to 178), the IRQ armed for line 8 never ran: it
+  came while the I flag was set again after the sprite-0 wait's request,
+  and `net_split`, late, cleared it. The IRQ is now let in through the
+  wait. In the simulation race 20 still has 2 splits 8 and 10 lines late
+  in 1,500 frames, as before: if a console still shows them, the next
+  `make measure` says whether the IRQ came.
 - **Colours a frame late at the top and the right edges**: the new tiles'
   attributes come a frame or two after the tiles. The original's own
   ($F17D): when a new row or column of tiles goes in the same NMI, it

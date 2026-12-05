@@ -93,10 +93,10 @@ NET_IRQ_RAM     = $7000         ; where net_irq runs: the reset copies it there
 ; So in a session's race the MMC5's scanline IRQ does it too, whether the
 ; NMI runs or not: at line NET_IRQ_TOP, the picture's foot, the status
 ; bar's nametable for the next frame's top; at the line below sprite 0,
-; the playfield's. In a frame whose NMI runs, the NMI has made the split
-; by the time its IRQ can come (the NMI holds the I flag until the
-; exchange is done, net_race: the serial routines count cycles), and the
-; IRQ changes nothing. The main code runs with the I flag clear in a
+; the playfield's. In a frame whose NMI runs, the IRQ is let in from the
+; sprite-0 wait on (net_s0_wait) and makes the split at its line, and the
+; NMI's own split after it (net_split) changes nothing; the NMI holds the
+; I flag where the serial routines count cycles (its exchanges). The main code runs with the I flag clear in a
 ; session's race, and only there (net_race_wait, net_race_over). Every bank switch picks the first screen, as
 ; AxROM's write does (the race's work makes many), so between the IRQ at
 ; the picture's foot and the split the stub's switches pick the status
@@ -312,6 +312,20 @@ net_ready_now:
 ; it runs past the line, the split's IRQ makes the split (net_irq), as in
 ; a frame with no NMI. The call and its return put 6 cycles between the hit
 ; and the split, which $8405's wait takes back.
+;
+; In a session the IRQ is let in from the request's end on (cli), through
+; the wait and $8405's, to the split: the IRQ for the line 2 below sprite 0
+; comes first and makes the split, where the NMI's own (net_split) would
+; make it too, and the NMI's after it changes nothing. Before, with the I
+; flag set again at the request's end, a request that ended between the hit
+; and the IRQ's line had the IRQ held, then cleared by net_split, which
+; came late, timed from the request's end: some lines of the status bar's
+; screen in 45 frames of 3,935 (Mesen against a real NES, 2026-12-05). The
+; rest of the race's NMI is as it was with the I flag clear: net_race lets
+; IRQs in for the work, and a stall's exchange (send and reply) is over long
+; before the next IRQ's line (NET_IRQ_MARK). The cli is after FAR_CALL's
+; return, whose bank switches write net_nt to the MMC5: an IRQ between its
+; read and its write would put the status bar's screen back.
 net_s0_wait:
     bit net_session
     bpl @wait
@@ -324,6 +338,7 @@ net_s0_wait:
 :   ldx #NET_CODE_BANK
     ldy #NET_EARLY
     jsr FAR_CALL
+    cli
 @wait:
     bit PPUSTATUS
     bvc @wait
