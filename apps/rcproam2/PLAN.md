@@ -500,6 +500,10 @@ Done on 2026-12-03 to 05, each in its entry below or in README.md:
 - The initials screen's first seconds: Mesen's bridge, not the game
   (#118, merged into this branch; below and README.md, "What has been
   learned").
+- The shop's jumps: its picture turned on past the pre-render line's
+  copy of the vertical scroll; now the place whole by `$2006`
+  (`NET_SHOP_V`), fixed on a real NES (below and README.md, the shop).
+  `probes/shop.lua`, `tools/shop_frames.py`.
 
 The cuts A to H ("The frame time", below): A and C done (the sprites); B,
 D, E not done (small); F dropped; G as far as it goes; H (the full-duplex
@@ -507,22 +511,18 @@ link) is the firmware's, for every game.
 
 Next, in order (README.md, "To do", has each with what to try first):
 
-1. **The shop jumps**, once as it loads and at each button press. In
-   Mesen against a real NES: where the shop's NMI and its split are in the
-   frame that jumps (a probe like `make measure`'s, for the shop), and the
-   debug ROM's dumps.
-2. **`make measure` again at 14**: a race or two, Mesen against a real NES,
+1. **`make measure` again at 14**: a race or two, Mesen against a real NES,
    with the bridge restarted since #118 (its log says `line 14`). The
    figures so far are at 21.
-3. **Colours a frame late at the top and right edges**: the original's own
+2. **Colours a frame late at the top and right edges**: the original's own
    ($F17D's vblank budget). First see it in the original in Mesen; then,
    if it can cost nothing, send all the attributes at once.
-4. **The network**: the user's Wi-Fi change (the router's 2.4 GHz channel
+3. **The network**: the user's Wi-Fi change (the router's 2.4 GHz channel
    off 5 and 6, the Sticks nearer), then the idle pings and both Sticks'
    logs again; the outages 2 minutes apart in a Mesen session.
-5. **The split while paused**, if worth it: 30 light NMIs in a race whose
+4. **The split while paused**, if worth it: 30 light NMIs in a race whose
    status bar's screen was gone at the top (`$0443`'s path, perhaps).
-6. README.md's "To do", the rest: the game over (a desync seen once), the
+5. README.md's "To do", the rest: the game over (a desync seen once), the
    season's end in a session, screens the trace never reached, then the
    patch for players (step 6) and the pull request (`CHANGELOG.md`).
 
@@ -535,6 +535,28 @@ EverDrive too) and `build/rcproam2_measure.lua` (one Script Window, beside
 the bridge's log in `LuaScriptData/nesp32/bridge.log`. Before a pull
 request: `make test` (28 tests), and `tools/same_race.py` against the
 build before for any change to the race's work.
+
+**The shop's jumps, found and fixed (2026-12-05).** The shop jumped once
+as it loaded and at each button press (a real NES, 2026-12-04, after
+`d217469`). Two Mesens in a session, driven by `probes/common.lua`'s
+script from the initials screen, a screenshot a frame in the shop:
+the whole picture some 8 lines higher for 3 or 4 frames at a time, 20 of
+some 164 shop frames on each console, each run while a player's picture
+was being sent a part an NMI. The original's shop never did. The log of
+the PPU writes with their line and dot: in those frames the shop's NMI
+turned its picture on (`$2001`=`$18`) on the pre-render line, at dots 302
+to 313, up to 33 dots past dot 280, where the PPU copies the vertical
+scroll in (and only with the picture on); the original's latest was 441
+dots before it. A trace of both NMIs to the part's first `$2006`: 692
+cycles in the original, 838 in a session (the stub 15 more, `net_nmi`
+38, `net_far_call` 17, `net_shop_draw` 71). The part's copy (`$A09B`) is
+already 8 cycles a byte, from page 1. Rather than cut 150 cycles, the
+shop's scroll (`$9F6D`) now puts the place whole into the PPU's address
+by `$2006` (`NET_SHOP_V`, `$0380`), after `$2005`, in the same bytes and
+cycles: then the copy changes nothing. In Mesen after it: the picture on
+late in 16 frames still, none jumped. On a real NES (the user,
+2026-12-05): the shop no longer jumps. `make test` 28 passed; `make
+verify` holds.
 
 **The initials screen's first seconds, found and fixed (2026-12-05).**
 The user saw, in a session of Mesen against a real NES, the buttons do
@@ -794,7 +816,7 @@ Sticks, then Mesen as player 2. Fixed, each found on hardware:
 | The race's status bar flashing | the end exchange holding the I flag over line 239 when a reply was late; then the catch-up exchange before the split, the split 20 lines late | IRQs let in during the end exchange (`54bc5a6`); `net_catch` waits for the split (`3a4170a`) | fixed |
 | The race results' screen flashing once | the race's last NMI turned the split's IRQ on again after the race | `NET_IRQ_OVER` (`54bc5a6`) | fixed |
 | Player 1's picture in the shop never changing | MMC5, 8x16 sprites: `$512B` always 1 ("The cartridge: MMC5") | `$512B` per half (`0372aa4`) | fixed |
-| The shop's upper half changing its tiles while idle; the shop jumping on a button press | frames with none of the shop's NMI: the digest at the NMI's end ran past the next vblank; a stall ran none of it | the digest in the shop's wait before its split, a stall run as a lag (`d217469`) | not yet tried |
+| The shop's upper half changing its tiles while idle; the shop jumping on a button press | frames with none of the shop's NMI: the digest at the NMI's end ran past the next vblank; a stall ran none of it | the digest in the shop's wait before its split, a stall run as a lag (`d217469`) | the tiles not seen changing since; the jumps went on, another cause: the picture turned on past the vertical scroll's copy, fixed by `NET_SHOP_V` (2026-12-05) |
 
 On the way, a Start left over into the shop was cleared (`a03f449`: the
 shop's first tick saw the press that left the results, since a load is
@@ -931,7 +953,8 @@ screen; the upgrades' screen works (but see 2).
      AxROM's single write: a quicker switch there (the plan's item B).
    Check LOCAL GAME's upgrades' screen too: if it jumps as well, the stub
    is the cause, not the session.
-3. **The line's rate with Mesen.** In a session with Mesen as the second
+3. **The line's rate with Mesen** (answered 2026-12-05: the bridge's
+   replies were at 21 whatever the line's rate, #118). In a session with Mesen as the second
    player, the bridge's log (2026-11-30) has the line at the session's
    own rate (14 cycles a bit) fail and fall back to the link's (21) three
    times in three seconds, after which the console asks no more

@@ -349,6 +349,27 @@ NMI as a lag (`net_nmi_stall`). In the simulation, with replies late,
 no shop frame went without its NMI. The jumps were not seen there; that
 they were these frames is a guess.
 
+The guess was wrong: the shop still jumped, once as it loaded and at each
+button press (a real NES, 2026-12-04). Two Mesens in a session, a
+screenshot a frame in the shop (`probes/shop.lua` has the original's),
+showed it: for 3 or 4 frames at a time the whole picture some 8 lines
+higher, the title cut off at the top, in 20 of some 164 shop frames on
+each console, each time a part of a player's picture was being sent
+(`$A09B`, as the shop loads and after each choice). The shop's NMI turns
+its picture on at its end (`$9F6D`), after the part, and its vertical
+scroll ($2005's `$E0`) reaches the PPU's address only by the pre-render
+line's copy, at dots 280 to 304, with the picture on. The original turns
+it on some 150 cycles before that in its longest frames; a session's NMI
+comes to the part some 150 cycles later (the stub 15, `net_nmi` 38,
+`net_far_call` 17, `net_shop_draw` 71, from a trace of both), and turned
+it on up to 33 dots past the copy. The picture then began at `$2006`'s
+`$2000`: row 0, fine Y 2, not row 28. Now, in a session, the shop puts the
+place whole into the PPU's address by `$2006` (`$0380`, `NET_SHOP_V`),
+after `$2005`, in the same 18 bytes and 28 cycles: the copy changes
+nothing, and a picture turned on after it starts at the right place. In
+Mesen the picture is still turned on late in 16 frames of the shop, and
+none jumps; on a real NES (2026-12-05) the shop no longer jumps.
+
 Chasing that, a Start left over into the shop was found and cleared
 (`net_shop_begin`): the shop's work reads the buttons the last tick read,
 and its load is all lags, which read none, so the Start that left the
@@ -491,6 +512,15 @@ cycles before, are 31,886.
   bridge's sessions ran at 21 cycles a bit, not the session's 14, so the
   figures taken before it are at the slower line ("What has been
   learned").
+- `probes/run.sh shop`, then `tools/shop_frames.py build/probe-shop-0`:
+  the original's upgrades' shop in Mesen, a screenshot a frame and the
+  writes that place its picture with their line and dot; the tool lists
+  the frames whose whole picture changed (a jump) and how near the
+  pre-render line's copy of the vertical scroll the picture was turned
+  on. The shop's jumps were found (2026-12-05) with the same log in two
+  Mesens in a session, one bridge between them and each paced to the
+  console's frame rate, a script not kept here; the tool reads its output
+  as it does the probe's.
 - `tools/same_race.py BEFORE_ROM BEFORE_DBG AFTER_ROM AFTER_DBG --races
   1-40`: whether a change to the race leaves the game as it was, two
   builds with no session from the same RAM, tick for tick; with
@@ -624,6 +654,16 @@ cycles before, are 31,886.
   the same tick, so a difference still shows. The place has to be one that
   every NMI of that screen comes to: in the race not the exchange at its
   end, which a late NMI leaves out.
+- **A screen whose NMI ends near the vblank's end can let the PPU's
+  copy of the vertical scroll go by.** It comes at dots 280 to 304 of the
+  pre-render line, and only with the picture on; turned on after, the
+  picture starts where `$2006` last left the PPU's address. A session's
+  work before a screen's writes (the shop's some 150 cycles) is enough.
+  Writing the place whole by `$2006`, after `$2005`, costs nothing and
+  makes the copy not matter (the shop, `NET_SHOP_V`). A screen that jumps
+  for a frame or a few, the whole picture a few lines off, is worth this
+  look first: `probes/shop.lua`'s log of the writes with their line and
+  dot, and `tools/shop_frames.py`.
 - **Mesen's bridge ran sessions at 21 cycles a bit until #118**
   (2026-12-05). Its line model sent every reply at the link's rate, so a
   session that asked for 14 heard no reply at it, went back to 21 after
@@ -642,12 +682,6 @@ cycles before, are 31,886.
 
 PLAN.md, "Next session", has these in order, with what to try first.
 
-- **The shop jumps**, once as it loads and at each button press (hardware,
-  2026-12-04); `d217469` (its digest in its wait, a stall run as a lag)
-  was not it. Earlier its upper half also changed tiles while idle
-  (2026-12-02), not seen since. Next: Mesen against a real NES, where the
-  shop's NMI is against the vblank and its split in the frame that jumps,
-  and the debug ROM's dumps (`make debug`).
 - **The split, paused** (hardware, 2026-12-05): the black bar at the top
   is steady in play now (the user: no jitter seen), and moves a pixel now
   and then while paused. `make measure` (Mesen against a real NES, `8bf1fe0`):
