@@ -602,6 +602,15 @@ cycles before, are 31,886.
   looked at in Mesen, which `make measure`'s line and pictures do. The
   colours over the status bar's black are the original's own: sprites near
   the top, which no split hides.
+- **Two ways to split must split alike.** In a session the split is made
+  by the NMI after sprite 0's hit (the original's way) or by the MMC5's
+  IRQ, whichever comes first: the IRQ at the end of the line 2 below
+  sprite 0, the NMI 0 to 80 dots into the line after. So that line was the
+  status bar's screen in some frames and the playfield's in others, even
+  paused: the bar at the top flickered by a line, and the status bar's
+  screen showed its colours there (the user's screenshots, `make measure`'s
+  split line and dot, 2026-12-04). The NMI's split now comes 5 rounds of
+  its wait sooner, where the IRQ's does (`$8407`'s count, `$0E`).
 - **A digest can be taken in parts**, each in its own tick: the game
   differs between them, but both consoles take each at the same place in
   the same tick, so a difference still shows. The place has to be one that
