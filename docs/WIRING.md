@@ -526,7 +526,9 @@ a SNAC adapter and on a real NES‑001.
   user's, of a model whose others were fine, the pin rested low, and the
   console had a press of the nesp32's button A after another: the
   throughput test started again as each one ended. A 10 kΩ from GPIO41 to
-  3.3 V stopped it. Later firmware reads no buttons on a generic board.
+  3.3 V stopped it. Firmware from 0.5.0 reads no buttons on a generic
+  board: on that board, with the resistor taken off, it had no phantom
+  presses and everything else worked.
 - **Not for a StickC Plus2.** Its TX is G0, the boot‑mode pin, and the
   1 kΩ ties it to D0: a low there at power‑up would start the board in
   firmware‑download mode. Not tried.
