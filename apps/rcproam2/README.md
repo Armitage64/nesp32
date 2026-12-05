@@ -627,6 +627,13 @@ PLAN.md, "Next session", has these in order, with what to try first.
   (2026-12-02), not seen since. Next: Mesen against a real NES, where the
   shop's NMI is against the vblank and its split in the frame that jumps,
   and the debug ROM's dumps (`make debug`).
+- **A split late now and then**: in a session race (Mesen against a real
+  NES, 2026-12-04) 70 of 3,997 splits came from the NMI 80 to 240 dots
+  into the line after the split's, most of that line the status bar's
+  screen: so the split's IRQ did not come at its line in those frames
+  (not armed, or held by the I flag). None with a stall or a catch-up,
+  some paused. Next: `make measure` with the IRQ's line as it was armed,
+  and where the I flag was set across the split's line.
 - **Colours a frame late at the top and the right edges**: the new tiles'
   attributes come a frame or two after the tiles. The original's own
   ($F17D): when a new row or column of tiles goes in the same NMI, it
