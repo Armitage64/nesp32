@@ -610,7 +610,12 @@ cycles before, are 31,886.
   paused: the bar at the top flickered by a line, and the status bar's
   screen showed its colours there (the user's screenshots, `make measure`'s
   split line and dot, 2026-12-04). The NMI's split now comes 5 rounds of
-  its wait sooner, where the IRQ's does (`$8407`'s count, `$0E`).
+  its wait sooner, where the IRQ's does (`$8407`'s count, `$0E`). And
+  the IRQ must be let in wherever its line can come: held by the I flag
+  after the sprite-0 wait's request (`a40e2dc`) or in FAR_CALL's return,
+  which writes the screen and so cannot let it in (`8bf1fe0`:
+  `net_far_early`, no screen write), it came late or was cleared by the
+  NMI's split. With both, 4,329 of 4,360 splits at the IRQ's line and dot.
 - **A digest can be taken in parts**, each in its own tick: the game
   differs between them, but both consoles take each at the same place in
   the same tick, so a difference still shows. The place has to be one that
@@ -627,17 +632,19 @@ PLAN.md, "Next session", has these in order, with what to try first.
   (2026-12-02), not seen since. Next: Mesen against a real NES, where the
   shop's NMI is against the vblank and its split in the frame that jumps,
   and the debug ROM's dumps (`make debug`).
-- **A split late now and then** (hardware, 2026-12-04 and 05): two fixes,
-  the second to be seen. `make measure` (Mesen against a real NES): in 45
-  frames of 3,935 the NMI made the split late (line 9, dots 13 to 178): the
-  IRQ armed for line 8 came while the I flag was set again after the
-  sprite-0 wait's request, and `net_split`, late, cleared it. With IRQs let
-  in through the wait (`a40e2dc`) the IRQ made 5,457 splits of 5,458, but
-  51 came late (dots 79 to 270), most paused: FAR_CALL's return, which
-  writes the screen, still ran with the I flag set. The request is now
-  reached by `net_far_early`, which writes no screen, with IRQs let in
-  throughout. If a console still shows a line now and then, `make
-  measure` says where the IRQ came.
+- **The split, paused** (hardware, 2026-12-05): the black bar at the top
+  is steady in play now (the user: no jitter seen), and moves a pixel now
+  and then while paused. `make measure` (Mesen against a real NES, `8bf1fe0`):
+  in 4,329 of 4,360 frames the IRQ made the split at its line and dot;
+  every IRQ came on time. The 30 others are all paused, light NMIs (some
+  5,700 cycles, against 9,400 for the paused race's), whose status bar's
+  screen was gone at the top (the playfield's put in by a bank switch at
+  line 0, or at line 25): the original's own path, perhaps, when `$0443`
+  is 1 (no status bar, no sprite-0 wait), which `net_read_pads` follows
+  for the bank switches' screen (`RACE_STARTING`). To look at, if worth
+  it: what the NMI is in those frames, and the original paused in Mesen.
+  How it was fixed: README.md, "What has been learned" (two ways to split
+  must split alike), `cf8a919`, `21d7769`, `a40e2dc`, `8bf1fe0`.
 - **Colours a frame late at the top and the right edges**: the new tiles'
   attributes come a frame or two after the tiles. The original's own
   ($F17D): when a new row or column of tiles goes in the same NMI, it
