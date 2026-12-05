@@ -35,7 +35,7 @@ the same as the tests model it, whatever speed Mesen runs at.
 | The Bluetooth keyboard (KBD): pairing in Setup, forgetting, typing in Setup, Weather and the keyboard sample, Ctrl with a key, keys held down | working in a headless MesenCE on Linux; tested against KBD in `tests/test_mesen.py`; not yet tried on Windows |
 | What a nesp32 keeps over power-off, across restarts of Mesen (`bridge-data`) | the paired keyboard and NES Radar's airport tried; Weather's place and Bluesky's favorites tested in `tests/test_mesen.py` |
 | Family BASIC's SAVE and LOAD (TAPE) as files | tested against TAPE in `tests/test_mesen.py`; not yet tried with the game |
-| PEER (the games for two): hosting and joining by address and by a room's code, the idle opponent | Tetris and River City Ransom played between Mesen and a nesp32 on a real NES; Dr. Mario played in two headless MesenCEs on macOS, joined by address, some 1330 ticks in step (five digest checks), and against `--peer idle`; tested by address and in a room in `tests/test_mesen.py`; not yet tried in a room between two Mesens, or with Contra, TMNT II, Bubble Bobble or Jackal |
+| PEER (the games for two): hosting and joining by address and by a room's code, the idle opponent | Tetris and River City Ransom played between Mesen and a nesp32 on a real NES; Dr. Mario played in two headless MesenCEs on macOS, joined by address, some 1330 ticks in step (five digest checks), and against `--peer idle`; tested by address and in a room in `tests/test_mesen.py`; R.C. Pro-Am II against a real NES and between two headless Mesens (`tools/mesen_pair.py`), with the line at the session's own 14 cycles a bit since #118 (before it, every session fell back to 21 after some 4 s of stalls); not yet tried in a room between two Mesens, or with Contra, TMNT II, Bubble Bobble or Jackal |
 | Save states, rewind | not supported (Known limits) |
 | The script starting and stopping the bridge | working in a headless MesenCE on macOS, also with the script named as the Script Window names it (its file's name alone); not yet tried in Mesen's window, on Linux, or on Windows (`BRIDGE_COMMAND`) |
 
@@ -307,6 +307,38 @@ program (default: `/Applications/Mesen.app`). Tried with MesenCE on macOS.
 own bridge, one hosting and one joining 127.0.0.1, are a game for two
 with no window (a `--bridge-data` folder whose `peer-last` holds
 `7f 00 00 01` fills in JOIN's address).
+
+## A session between two Mesens, in real time
+
+`tools/mesen_pair.py ROM SCRIPT.lua` is a netplay session between two
+headless Mesens with one bridge, the nesp32 of both, on free ports (its
+PEER too, so a Mesen being played on this computer with its bridge on
+6502 is left alone). Each Mesen is paced to the console's 60.1 frames a
+second: the network between the two runs in real time whatever the
+emulator does, so only paced are a session's start, its line's rate and
+its delay as on hardware (`tools/mesen_soak.py`, two at full speed with
+random buttons, is for desyncs over a long game). The game's own Lua
+script drives each side: it is given `SIDE` (0 hosts by address, 1
+joins: one computer, so JOIN's address is the host's already), `OUT`
+(its side's folder), `L` (the ROM's `net_*` and `nesp_*` labels from its
+`.dbg`), `peek`, `frame`, `pad` (the buttons to hold), `shot` and `stop`;
+the bridge's log is `bridge.log` in `--out`.
+
+```sh
+SESSION_PLAY=race python3 tools/mesen_pair.py apps/rcproam2/build/rcproam2_net.nes \
+    apps/rcproam2/probes/session.lua --frames 5000 --out build/pair
+```
+
+R.C. Pro-Am II's script (`apps/rcproam2/probes/session.lua`) goes through
+the menu by what is on the screen, then logs each frame of the session
+(the tick, stalls, lags, the delay, the line's rate), and in the shop the
+writes that place the picture, with their line and dot, and a shot of
+each frame. It found two faults the simulation could not show
+(2026-12-05): this bridge's replies at the link's rate after a session
+asked for 14 cycles a bit (#118), and the shop's picture turned on past the
+pre-render line's copy of the vertical scroll (its README). Another game
+needs its own script: its screens' NMI mode, its menu's presses, and what
+to log.
 
 `tools/png_diff.py A.png B.png [--out DIFF.png]` says which pixels of two
 shots differ (and draws them in red), to hold two ROMs to the same picture.

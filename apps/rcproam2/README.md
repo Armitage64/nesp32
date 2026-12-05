@@ -517,10 +517,20 @@ cycles before, are 31,886.
   writes that place its picture with their line and dot; the tool lists
   the frames whose whole picture changed (a jump) and how near the
   pre-render line's copy of the vertical scroll the picture was turned
-  on. The shop's jumps were found (2026-12-05) with the same log in two
-  Mesens in a session, one bridge between them and each paced to the
-  console's frame rate, a script not kept here; the tool reads its output
-  as it does the probe's.
+  on.
+- `tools/mesen_pair.py build/rcproam2_net.nes probes/session.lua` (from
+  the top, with `apps/rcproam2/` before each): a session between two
+  headless Mesens, one bridge between them, each at the console's frame
+  rate. `SESSION_PLAY=initials` (the default, `--frames 1200`): player 1
+  taps Right on the initials screen, to see how soon it takes buttons;
+  `SESSION_PLAY=race` (`--frames 5000`): `probes/common.lua`'s driving,
+  through race 1 to the shop, at about the session's frame 4,000. Each
+  side's folder has `frames.csv` (each frame's mode, tick, stalls, lags,
+  delay and the line's rate), the shop's `shop.txt` and shots for
+  `tools/shop_frames.py`, and with `SESSION_TRACE=1` the shop's NMI traced
+  instruction by instruction to its picture's part. Both of 2026-12-05's
+  faults were found with it (the initials screen's first seconds, the
+  shop's jumps).
 - `tools/same_race.py BEFORE_ROM BEFORE_DBG AFTER_ROM AFTER_DBG --races
   1-40`: whether a change to the race leaves the game as it was, two
   builds with no session from the same RAM, tick for tick; with
@@ -675,8 +685,9 @@ cycles before, are 31,886.
   (two headless Mesens, and the user's Mesen against a real NES). Two real
   NESes were not seen to do it: a nesp32's log of such a session
   (2026-12-04) has the line at 14 from the first ask. Found by two
-  headless Mesens with one bridge, paced to the console's frame rate, which
-  showed what the simulation could not (its own `tests/wire.py` was right).
+  headless Mesens with one bridge, paced to the console's frame rate
+  (`tools/mesen_pair.py`, `probes/session.lua`), which showed what the
+  simulation could not (its own `tests/wire.py` was right).
 
 ## To do
 

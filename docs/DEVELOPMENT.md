@@ -322,6 +322,7 @@ What is still to do on the hardware and the firmware is in
 | `host/nesp_host.c`, `host/nesp.py` | the firmware's code as a library for this computer, with a stand-in for the hardware |
 | `host/serial_host.py` | that, on a USB serial cable in place of a nesp32 |
 | `host/mesen/` | that, in the Mesen emulator: `nesp32.lua` on controller port 2, and `nesp32_bridge.py`, the nesp32 it talks to, which the script starts and which stops after Mesen does |
+| `tools/mesen_run.py`, `tools/mesen_pair.py`, `tools/mesen_soak.py`, `tools/png_diff.py` | Mesen with no window: a ROM with presses, shots and RAM (`--bridge` for a nesp32); two Mesens in a session at the console's frame rate, each driven by the game's own Lua script; two at full speed with random buttons, for desyncs; and which pixels of two shots differ ([host/mesen/README.md](../host/mesen/README.md)) |
 | `host/peer_net.py` | for it, PEER's connection to another nesp32 on this computer's sockets, and an opponent who never presses a button |
 | `host/peer_player.py` | a second player with no second console: the other nesp32 and its console, for trying a netplay ROM on one NES, in a room at the real rendezvous or by address. `--app` is the game's id (TMN2, CNTR, DRMA, TTRS, BUBL, JACK); each game's version is its builds' own (`VERSIONS`), and a room is met only at the same one |
 | `tests/console.py`, `tests/wire.py`, `tests/drive.py` | a console on py65, the serial line, and a hand on the controller |
