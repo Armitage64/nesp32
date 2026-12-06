@@ -19,6 +19,10 @@
 - PEER WIDE: a session's short TICKS replies with room for two ticks, so a game can catch up after a late frame. Requires firmware 0.5.0 (#119)
 - JUKE SEARCH, OPEN and BACK: a ROM can search Zophar's Domain, open a game of the results and list its tracks. Requires firmware 0.5.0 (#116)
 
+### Other
+- Mesen bridge: PEER sessions now save a crash dump when the consoles desync, as a real NESP32 does, and the NESP32's own log lines go in the bridge's log (#119)
+- Two Mesens can play an online session against each other on one computer, paced like real consoles, for testing (tools/mesen_pair.py) (#119)
+
 ## 0.4.0 — 2026-11-26
 
 ### Games
