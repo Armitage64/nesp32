@@ -441,11 +441,11 @@ def test_the_jukebox_waits_for_a_start_of_its_own(cart, images):
     c.strict = False
     c.run_until(lambda: program_hello(stick), 300)
     c.run(60, pad=PAD_A)
-    assert c.line(16) == "> First"      # nothing plays: that A was the menu's
+    assert c.line(17) == "> First"      # nothing plays: that A was the menu's
     c.run(10, pad=0)                    # nor once it is let go
-    assert c.line(16) == "> First" and c.line(13) == ""
+    assert c.line(17) == "> First" and c.text(13)[9:22].strip() == ""
     c.press(PAD_START)                  # and a Start of its own plays
-    c.run_until(lambda: c.line(13).startswith("0:01"), 300)
+    c.run_until(lambda: c.text(13)[9:22].strip().startswith("0:01"), 300)
 
 
 # How each looks while it waits for a Start: NPR's status line has nothing
@@ -504,7 +504,7 @@ def test_select_in_the_jukeboxs_menu_is_the_menu_again_and_b_is_not(cart, images
     c.run_until(lambda: program_hello(stick), 300)
     c.run(40)
     assert not c.home
-    assert c.line(16) == "> First" and c.line(26) == "A : PLAY   SELECT : MENU"
+    assert c.line(17) == "> First" and c.line(26) == "A : PLAY   SELECT : MENU"
     c.press(PAD_B)                      # B never leaves a program
     c.run(30)
     assert not c.home
