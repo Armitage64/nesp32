@@ -1,54 +1,43 @@
 # R.C. Pro-Am II for two consoles
 
 Rare's R.C. Pro-Am II (NES, 1992) races up to four cars on one screen,
-two of them the players'. This is the work on its netplay ROM for
+two of them the players'. This is its netplay ROM for
 nesp32: each player on a console of their own, each console with a
 nesp32 on controller port 2.
 
-**It is not finished.** What there is, and what was tried where:
+**It has been played on hardware** (November and December 2026): two
+consoles in a session, each with a nesp32, a real NES with an EverDrive
+N8 replica against a second real NES or against Mesen with its bridge,
+the line at 14 cycles a bit. Whole games played in step: races, the
+results, the upgrades' shop, the continue screen, and a game over with
+its high scores (2026-12-06). In play at 14 (Mesen against a real NES,
+race 1 twice): no frame dropped in some 5,300; what is lost is the
+stalls, 2.5 to 3 in 100 frames, the Wi-Fi's ("What has been learned").
+The rest was tried in the simulation (py65: two consoles, each with
+nesp32's firmware built for this computer, and a network between) and in
+Mesen.
 
-- The game built from `baserom.nes` byte for byte (`make verify`), with no
-  disassembly to start from ("Building").
-- The netplay ROM on an MMC5 ("The cartridge"), which with no session
-  plays the original game. On hardware (2026-11-30) it played a race on
-  the MiSTer and on a real NES with an EverDrive N8 replica.
-- The session ("The session"): two consoles, each with a nesp32, the same
-  game at every tick, from the initials screen through races and the
-  screens between them; and when the games differ, each console's RAM
-  sent to its nesp32, which keeps it in its flash. Tried only in the
-  simulation.
-- The menu ("The menu"): drawn and LOCAL GAME tried in Mesen; HOST GAME
-  and JOIN GAME, by a room's code and by an address, in the simulation.
-- On hardware, two consoles in a session (2026-11-30, each build in
-  turn, last `6bea100`): both join on the initials screen; races play,
-  the status bar's split holds and the picture no longer jumps; the race's
-  results screen draws right. Still wrong there: the race is slow and its
-  delay can be felt, worse in places; the upgrades' screen jumps up and
-  down when a button is pressed, though it works; and at a game over the
-  screen flickered several times, then the games differed and both went
-  back to the title. (In the simulation the upgrades' screen turns its
-  picture on in time, with 29 cycles to spare: the simulation's timing is
-  not the console's to the cycle.)
-- On hardware again (2026-12-02 and 03, a real NES with a nesp32 against
-  a second console, then against Mesen; WIDE in both nesp32s' firmware):
-  the race plays slightly better with its exchange after its work, but
-  still slower than it should; the race's status bar and the results'
-  screen no longer flash; the upgrades' shop no longer desyncs, and
-  player 1's pictures there are right. Its upper half changing tiles
-  while idle, and its jumping on a press, have a fix (`d217469`) not yet
-  tried. A delay held at 3 was tried and dropped. PLAN.md's "Next
-  session" has the list, with each cause and commit.
-- In Mesen with the bridge (`host/mesen`; run `make host` in the checkout
-  the bridge is started from), against `host/peer_player.py`: Mesen
-  joined by an address and by a room's code, and played races in step.
+Players apply `dist/rcproam2_net.bps` to their own copy of the US
+release (nesp32's [user guide](../../docs/USER_GUIDE.md), chapter 11).
+It plays on firmware 0.4.0; the firmware after it adds PEER's WIDE,
+which lets a session catch up after a late frame (not yet tried with
+0.4.0 itself).
 
-The plan, the measurements before any of this and what is left are in
-[PLAN.md](PLAN.md).
+Start on the title opens the menu: HOST GAME, JOIN GAME (by a room's
+code, or with Select by an address) and LOCAL GAME, as in nesp32's other
+games. Once the two nesp32s are joined, both consoles go past the title
+to the initials screen, both players in, player 1 on the host's console.
+When the game is over (both players out, after the high scores) the
+title comes back and the session ends.
+
+What is left is in "To do", below; the plan, the measurements and each
+step's dated notes in [PLAN.md](PLAN.md).
 
 ## Building
 
 ```sh
 make && make verify && make test
+make bps                # dist/rcproam2_net.bps again, for players
 ```
 
 The game is not in the repository: put your own copy of the US release
@@ -871,19 +860,21 @@ PLAN.md, "Next session", has these in order, with what to try first.
   calls left), and the full-duplex link in `docs/TODO.md`.
 - **The delay.** A delay held at 3 is not the answer (tried, dropped);
   what the nesp32s choose follows the Wi-Fi.
-
-Not on the list: **the stalls**, which are all of what is lost in play
-(at line 14, 2026-12-06: 79 in 2,507 race frames and 68 in 2,761, the
-delay 2 to 5; at 21, 45 in 2,675). They come from the Sticks' 2.4 GHz
-round trips ("What has been learned"), and the user's Wi-Fi is not one
-to tune: moving the router's channel did not help for long, as the
-networks around it keep changing theirs with their traffic (2026-12-06).
-Dropped from this list; what the firmware could do about the access point
-for every game is in `docs/TODO.md`.
-- **The season's end in a session** goes back to the title, which in a
-  session is not passed by: what it should do there.
 - Screens the trace never reached (a game over, the high scores) for waits
   missing from `NET_WAITS`, which would leave them with no ticks, and for
   delays still counted in CPU time: played through on hardware in step
   (2026-12-06, above), not yet looked at for waits or timing.
-- The patch for players (step 6), and the pull request.
+
+Not on the list:
+
+- **The stalls**, all of what is lost in play (at line 14, 2026-12-06: 79 in 2,507 race frames and 68 in 2,761, the
+  delay 2 to 5; at 21, 45 in 2,675). They come from the Sticks' 2.4 GHz
+  round trips ("What has been learned"), and the user's Wi-Fi is not one
+  to tune: moving the router's channel did not help for long, as the
+  networks around it keep changing theirs with their traffic (2026-12-06).
+  Dropped from this list; what the firmware could do about the access point
+  for every game is in `docs/TODO.md`.
+- **The end of a game in a session** (both players out, or the season's
+  end) goes back to the title, and the session ends there: kept so by
+  choice (2026-12-06), as by then both players have used the continues
+  they wanted.

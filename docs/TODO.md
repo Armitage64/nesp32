@@ -213,7 +213,7 @@ For later (November 2026).
      address), tried until both screens are in the game.
   2. A `make soak-mesen` in each netplay app (Contra, Dr. Mario, Tetris,
      TMNT II, Bubble Bobble, Jackal, River City Ransom, Tecmo Super Bowl,
-     Rescue Rangers),
+     Rescue Rangers, R.C. Pro-Am II),
      opt-in like `NESP_SLOW_TESTS`: Mesen is a desktop program, not in
      the workflows. Run before a hardware session and a release.
   3. A delay between the bridges (and a StickC Plus2's slower replies),

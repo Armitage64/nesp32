@@ -12,6 +12,8 @@
 #   make profile    where a race's frames go, routine by routine
 #                   (tools/profile.py)
 #   make patches    write patches/ again from the sources in build/src
+#   make bps        dist/rcproam2_net.bps again, the netplay ROM as a
+#                   patch to the game, which players apply to their own
 #   make clean
 #
 # The game is not here. There is no disassembly of it to start from, so
@@ -37,6 +39,11 @@ NESP := $(NESP_BUILD)/nesp.stamp
 NESP_LIB := $(NESP32)/nes/lib/nesp.inc $(NESP32)/nes/lib/gen_link.py
 ROM := $(BUILD)/rcproam2.nes
 NET_ROM := $(BUILD)/rcproam2_net.nes
+# The netplay ROM as a patch to the US release, for players who build
+# nothing: kept in the repository, as it holds none of the game
+# (tools/gen_patch.py refuses one that would).
+DIST := dist
+GEN_PATCH := $(NESP32)/tools/gen_patch.py
 # R.C. Pro-Am II (USA), with its iNES header.
 SHA512_ORIGINAL := d032c13d7162312033a76eb2015c1101ec3ba713976ae16d72cc611c40ca10c43c5032ba7584047539a907ec727d0dfe1db884a5d69e23d506c306aa55eed379
 BASEROM ?= baserom.nes
@@ -52,7 +59,7 @@ NET_OBJECTS := $(NAMES:%=$(BUILD)/net/%.o)
 NET_SOURCES := $(wildcard net/*.inc) $(BUILD)/link.inc $(BUILD)/font.chr $(BUILD)/fast_gen.inc $(NESP_LIB) $(NESP)
 NET_INCLUDES := -I net -I $(BUILD) -I $(NESP_BUILD) -I $(NESP32)/nes/lib
 
-.PHONY: all verify test trace bench profile patches clean FORCE
+.PHONY: all verify test trace bench profile patches bps clean FORCE
 
 all: $(ROM) $(NET_ROM)
 
@@ -155,6 +162,12 @@ XDIST = $(shell $(PYTHON) -c 'import xdist' 2>/dev/null \
 
 test:
 	$(PYTHON) -m pytest $(XDIST) -q tests
+
+# From the original as built, once it is known to be the game: the patch
+# is for the US release and no other.
+bps: verify $(NET_ROM)
+	mkdir -p $(DIST)
+	$(PYTHON) $(GEN_PATCH) $(ROM) $(NET_ROM) $(DIST)/rcproam2_net.bps
 
 trace: $(BASEROM)
 	$(PYTHON) tools/trace.py $(BASEROM) tools/entries.txt

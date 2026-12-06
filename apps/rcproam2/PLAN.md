@@ -460,8 +460,9 @@ session on hardware.
 
 ## Next session
 
-**Start here (2026-12-06, branch `rcproam2`, pushed, no pull
-request).** Where the race stands, what is next, and how to go about it.
+**Start here (2026-12-06, branch `rcproam2`, pushed; the first release's
+pull request opened: `dist/rcproam2_net.bps`, the web site's card, every
+list of the games).** Where the race stands, what is next, and how to go about it.
 The dated entries below have the details (each says its date); README.md
 has the tools ("Measuring the frame time"), the lessons ("What has been
 learned") and the full "To do".
