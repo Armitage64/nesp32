@@ -12,6 +12,19 @@ on it. Each program in `apps/` keeps its own list in its README.
   packet's way and differ from day to day; marking the packets for the
   class Wi-Fi sends first, and never holding one back to send with others,
   were not seen to help ([nes-contra's figures](../apps/contra/docs/Netplay.md)).
+  Measured 2026-12-04 with R.C. Pro-Am II on a home network (both ends on
+  it, met directly), from the nesp32s' logs
+  ([R.C. Pro-Am II's plan](../apps/rcproam2/PLAN.md), "Next session"):
+  with Mesen on a Mac (5 GHz) at one end and a StickS3 at the other, the
+  other's buttons too late for a delay of 2 frames 3.5 and 5.5 times in
+  100; with a StickS3 and a StickC Plus2, 17 and 20 times in 100, both
+  nesp32s holding the delay at 4 or 5 all game. Idle after, 300 pings from
+  the Mac to each Stick: means 14 and 22 ms, 5% and 13% over 40 ms, in
+  bursts of 100-220 ms at no steady interval, where the Mac's pings to the
+  router were all under 9 ms. Power saving was off and Bluetooth off; the
+  Sticks are on 2.4 GHz, where four other networks were on channels 5 and
+  6. Next to try: the router's 2.4 GHz on channel 1 or 11, the Sticks
+  nearer it, and the same pings and logs again.
 - Why a real NES's receiver that hunts for each start bit fails at 8
   cycles a bit and the MiSTer's does not. A sweep of the throughput test
   on a real NES passed every rate from 14 cycles to 6 but 8, which lost
@@ -97,6 +110,36 @@ on it. Each program in `apps/` keeps its own list in its README.
   (46.6 frames a second against 48.2 in level 2), where a model of one
   console had it faster: the early exchange seldom has the other
   console's buttons.
+- **A full-duplex exchange.** For later consideration (December 2026).
+  The two directions are separate wires (OUT0 out, D0 in), but a short
+  frame goes one way and then the other. Measured in R.C. Pro-Am II's
+  simulation at 14 cycles a bit, a race's exchange is some 3,300 cycles,
+  of which the request on the wire is 780 and the reply 830 with the wait
+  for it; the rest is the console's own work (its README and PLAN.md).
+  With the nesp32 starting its reply as the request begins, both would
+  go at once. What it wants:
+  1. *A routine that sends a bit and takes one in the same period*
+     (`nes/lib/gen_link.py`), with the NMI's timeout as today. Both in one
+     bit is some 20 to 24 cycles, so not at 14: five bytes each way at 22
+     would be some 1,100 cycles against 1,610 now, about 500 saved a frame.
+  2. *PEER's short frames changed* (`docs/PROTOCOL.md`, `peer.c`): a
+     reply that cannot depend on the request it overlaps, so its CRC no
+     longer covers the request's first byte, and the guard against a
+     damaged request made up by the next one looked at again.
+  3. *The simulated wire* both ways at once (`host/nesp_host.c`, each
+     program's `tests/wire.py`).
+  4. *The ten programs on short frames* moved to it, or kept on the old
+     way: Bubble Bobble, Contra, Dr. Mario, Jackal, R.C. Pro-Am II, River
+     City Ransom, Rescue Rangers, Tecmo Super Bowl, Tetris and TMNT II.
+     Tens of lines each; then each tried on a real NES and on the MiSTer
+     with SNAC, whose margins at faster rates have differed.
+
+  Worth it once the cuts a game can make alone are done: in R.C. Pro-Am
+  II those come to some 900 to 1,200 cycles, without the link changing.
+  R.C. Pro-Am II then moved its exchange after its frame's work instead,
+  left out when the frame runs late (PEER's WIDE): 14.2 frames dropped in
+  100 to 9.7 at a delay of 2, 5.2 at 3 (simulation, its PLAN.md), more
+  than 500 cycles a frame would give.
 - **Games for three or four, a console each.** For later consideration
   (November 2026); a big lift. Everything today is for two: a room holds
   a host and one more (`ROOM IS FULL`), PEER talks to one other nesp32,
@@ -170,7 +213,7 @@ For later (November 2026).
      address), tried until both screens are in the game.
   2. A `make soak-mesen` in each netplay app (Contra, Dr. Mario, Tetris,
      TMNT II, Bubble Bobble, Jackal, River City Ransom, Tecmo Super Bowl,
-     Rescue Rangers),
+     Rescue Rangers, R.C. Pro-Am II),
      opt-in like `NESP_SLOW_TESTS`: Mesen is a desktop program, not in
      the workflows. Run before a hardware session and a release.
   3. A delay between the bridges (and a StickC Plus2's slower replies),

@@ -235,6 +235,7 @@ static void greet(nesp_peer_t *peer, uint8_t conn, uint32_t now)
         peer->exchanged_at = peer->came_at = peer->lost_at = now;
         peer->alike = 0;
         peer->ours_at = peer->theirs_at = peer->differed_at = 0;
+        peer->wide = false;
         peer->save_on = false;
         peer->save_head_sent = 0;
         peer->their_head_len = 0;
@@ -697,11 +698,18 @@ static int quick(void *ctx, uint8_t count, const uint8_t *in, uint8_t *reply_cou
     if (ready != 0) {
         out[0] = held[0];
     }
-    *reply_count = peer->lost && ready == 0 ? NESP_SHORT_NONE : (ready != 0 ? 1 : 0);
     if (tuning) {
+        *reply_count = peer->lost && ready == 0 ? NESP_SHORT_NONE : (ready != 0 ? 1 : 0);
         out[1] = tune(peer, in[2]);
         return 2;
     }
+    if (peer->wide) {
+        /* Two ticks' room (WIDE): as many as are here, up to two. */
+        out[1] = ready > 1 ? held[1] : 0;
+        *reply_count = peer->lost && ready == 0 ? NESP_SHORT_NONE : ready;
+        return 2;
+    }
+    *reply_count = peer->lost && ready == 0 ? NESP_SHORT_NONE : (ready != 0 ? 1 : 0);
     return 1;
 }
 
@@ -1094,6 +1102,21 @@ static void rate(nesp_peer_t *peer, const nesp_request_t *request, nesp_reply_t 
     reply->len = 1;
 }
 
+/* WIDE: from now on in this session, a short TICKS reply (but a report's)
+ * has two bytes of data, and as many ticks of the other's as are here, up
+ * to two: its count says how many. For a console that leaves an exchange
+ * out when its frame runs late, and catches up after. */
+static void wide(nesp_peer_t *peer, const nesp_request_t *request, nesp_reply_t *reply)
+{
+    if (request->len != 0) {
+        reply->status = NESP_ST_BAD_ARG;
+        return;
+    }
+    peer->wide = in_session(peer);
+    reply->data[0] = peer->wide ? 1 : 0;
+    reply->len = 1;
+}
+
 /* --- a game's save ------------------------------------------------------------- */
 
 static bool hosting(const nesp_peer_t *peer)
@@ -1312,6 +1335,9 @@ static void handle(void *ctx, const nesp_request_t *request, nesp_reply_t *reply
         break;
     case NESP_PEER_SAVE_DONE:
         save_done(peer, request, reply);
+        break;
+    case NESP_PEER_WIDE:
+        wide(peer, request, reply);
         break;
     default:
         reply->status = NESP_ST_NO_OP;

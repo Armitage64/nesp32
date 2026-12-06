@@ -1,6 +1,6 @@
 ---
 name: nes-netplay-port
-description: How a two-player NES game is made a nesp32 netplay ROM in this repo, and how one already made is changed, tested, measured and shipped. Use when starting a new game's port under apps/, changing an existing port (Contra, Dr. Mario, Tetris, TMNT II, Bubble Bobble, Jackal, River City Ransom, Tecmo Super Bowl, Rescue Rangers), chasing a desync between two consoles, measuring frame time, or rebuilding a game's BPS patch.
+description: How a two-player NES game is made a nesp32 netplay ROM in this repo, and how one already made is changed, tested, measured and shipped. Use when starting a new game's port under apps/, changing an existing port (Contra, Dr. Mario, Tetris, TMNT II, Bubble Bobble, Jackal, River City Ransom, Tecmo Super Bowl, Rescue Rangers, R.C. Pro-Am II), chasing a desync between two consoles, measuring frame time, or rebuilding a game's BPS patch.
 ---
 
 # A game for two consoles, on nesp32
@@ -9,7 +9,7 @@ Read `docs/MULTIPLAYER.md` first: what a tick, a stall and a lag are, where
 the exchange goes, the music, the digest. Then the nearest port's README,
 which says what was that game's own. Jackal's (`apps/jackal/README.md`) is
 the most complete, with "What has been learned". RCR, Bubble Bobble
-and Rescue Rangers had no disassembly to start from: their builds make one from the ROM
+Rescue Rangers and R.C. Pro-Am II had no disassembly to start from: their builds make one from the ROM
 (`tools/trace.py` notes where the game runs, in `entries.txt`;
 `tools/game.map` has the names; `tools/convert.py` makes ca65 source that
 rebuilds the ROM byte for byte). Start a game with no disassembly from
@@ -97,6 +97,15 @@ make && make verify && make test
   samples, the session's read must read twice and compare, as the game's
   own routine usually does and Dr. Mario's `session_read_pad` now does.
   Contra does not have the problem.
+- **A game short of frame time** can move its exchange after the
+  frame's work and leave it out of a frame that runs late, catching up
+  from replies that carry two ticks (PEER's WIDE, asked once a session
+  begins): R.C. Pro-Am II's README, "The race's exchange comes after its
+  work", and `docs/MULTIPLAYER.md`, "What it costs a frame". It needs a
+  scanline IRQ (or the like) to tell a late frame, a catch-up exchange
+  when a tick is missing, and the IRQs let in during the exchange; and
+  the game must still play on a nesp32 without WIDE (0.4.0 says NO_OP).
+  Measure first: it wins back frames run late, not stalls.
 - **A new build that changes the game is a new version in the hello**, so
   two different builds never join.
 - **A game too full for its own cartridge** moves to an MMC3 with PRG

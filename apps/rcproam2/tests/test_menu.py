@@ -1,0 +1,183 @@
+"""The netplay ROM's menu: what it shows, what it tells the nesp32, and that
+HOST GAME on one console and JOIN GAME on the other end in one game on
+both, whether they meet by a room's code or, with Select on either screen,
+by an address. After Rescue Rangers' tests
+(apps/rescuerangers/tests/test_menu.py)."""
+
+import nesp_proto as p
+
+from drive import (PAD_A, PAD_B, PAD_DOWN, PAD_RIGHT, PAD_SELECT, PAD_START, PAD_UP,
+                   marker_row, screen_row, screen_text)
+from netplay import APP, Table
+from test_lockstep import INITIALS_MODE, NMI_MODE_NUMBER, drive, modes, to_race
+from wire import ms
+
+OWN_ROW, HOST_ROW, DIGITS_ROW, MARK_ROW, STATUS_ROW = 20, 14, 12, 13, 16
+HOST_GAME_ROW, LOCAL_GAME_ROW = 9, 13
+LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+STATUS_POLL = 16                # frames between the menu's questions
+PLAYER_STATE = 0x90             # 4 on the initials screen: 0 not in, 4 done
+
+
+def tap(table, side, pad, rest=6):
+    pads = [0, 0]
+    pads[side] = pad
+    table.run(3, pads=tuple(pads))
+    table.run(rest)
+
+
+def open_menu(table, side):
+    """Start on the title is the menu."""
+    tap(table, side, PAD_START, rest=3 * STATUS_POLL)
+    console = table.consoles[side]
+    assert console.byte("net_menu") == 0x80
+    assert "NETWORK GAME" in screen_text(console)
+
+
+def test_local_game_with_no_nesp32(net_console):
+    """Nothing on port 2 answers. The menu says so, and LOCAL GAME goes on
+    to the initials screen, as the title's Start does on the original,
+    with only player 1 in."""
+    table = Table(net_console)
+    table.ports[0].deaf = True
+    table.boot()
+    open_menu(table, 0)
+    console = table.consoles[0]
+    table.run(10 * STATUS_POLL)
+    assert screen_row(console, HOST_GAME_ROW).strip() == "HOST GAME"
+    assert screen_row(console, OWN_ROW).strip() == "NO NESP32"
+    tap(table, 0, PAD_A, rest=10)               # HOST GAME does nothing without one
+    assert "WAITING" not in screen_text(console)
+    for _ in range(2):
+        tap(table, 0, PAD_DOWN)
+    assert marker_row(console) == LOCAL_GAME_ROW
+    tap(table, 0, PAD_A, rest=2)
+    assert console.byte("net_menu") == 0 and console.byte("net_mode") == 0
+    for _ in range(400):
+        if console.byte(NMI_MODE_NUMBER) == INITIALS_MODE:
+            break
+        table.run(1)
+    assert console.byte(NMI_MODE_NUMBER) == INITIALS_MODE
+    table.run(60)
+    assert console.ram[PLAYER_STATE + 1] == 0   # player 2 not in: no session
+
+
+def test_the_menu_says_hello_and_shows_the_nesp32s_address(net_console):
+    table = Table(net_console)
+    table.boot()
+    open_menu(table, 0)
+    console, stick = table.consoles[0], table.sticks[0]
+    assert screen_row(console, 18).strip() == "THIS NESP32 IS AT"
+    assert screen_row(console, OWN_ROW).strip() == "192.168.001.023"
+    assert stick.app == (APP, 1) and stick.active(p.NESP_SVC_PEER)
+    assert stick.hellos == 1
+    assert marker_row(console) == HOST_GAME_ROW
+    table.run(4 * STATUS_POLL)
+    assert stick.hellos == 1 and stick.repeats == 0
+
+
+def host_room(table, side=0):
+    """HOST GAME, by a room's code: the room's code, once it is shown."""
+    open_menu(table, side)
+    console = table.consoles[side]
+    tap(table, side, PAD_A, rest=4 * STATUS_POLL)
+    assert "THE ROOM CODE IS" in screen_text(console)
+    code = screen_row(console, HOST_ROW).strip()
+    assert len(code) == 4 and all(letter in LETTERS for letter in code)
+    return code
+
+
+def enter_code(table, side, code):
+    """On the join screen, from the code it shows, to this one."""
+    console = table.consoles[side]
+    shown = screen_row(console, DIGITS_ROW).strip()
+    for place, (now, wanted) in enumerate(zip(shown, code)):
+        steps = (LETTERS.index(wanted) - LETTERS.index(now)) % len(LETTERS)
+        pad = PAD_UP if steps <= len(LETTERS) // 2 else PAD_DOWN
+        for _ in range(steps if pad == PAD_UP else len(LETTERS) - steps):
+            tap(table, side, pad, rest=2)
+        if place < 3:
+            tap(table, side, PAD_RIGHT, rest=2)
+    assert screen_row(console, DIGITS_ROW).strip() == code
+
+
+def join_room(table, side, code):
+    open_menu(table, side)
+    tap(table, side, PAD_DOWN)
+    tap(table, side, PAD_A, rest=2 * STATUS_POLL)
+    console = table.consoles[side]
+    assert "JOIN THE ROOM OF CODE" in screen_text(console)
+    enter_code(table, side, code)
+    tap(table, side, PAD_START, rest=2)
+
+
+def test_a_host_by_room_shows_its_code_and_back(net_console):
+    table = Table(net_console)
+    table.boot()
+    code = host_room(table)
+    stick = table.sticks[0]
+    assert stick.lobby == p.NESP_LOBBY_HOSTING
+    assert code in table.lan.rooms.rooms
+    tap(table, 0, PAD_B, rest=2 * STATUS_POLL)
+    assert marker_row(table.consoles[0]) == HOST_GAME_ROW
+    assert stick.lobby == p.NESP_LOBBY_IDLE
+
+
+def test_host_and_join_by_code_start_one_game(net_console):
+    """HOST GAME on one console, the room's code entered on the other: a
+    session, from the initials screen, player 2 in already, and a race."""
+    table = Table(net_console, delay=ms(5))
+    table.boot()
+    code = host_room(table, 0)
+    join_room(table, 1, code)
+    assert screen_row(table.consoles[1], STATUS_ROW).strip() == "CONNECTING"
+    # The host hears of player 2 when it next asks the rendezvous.
+    table.run(p.NESP_PEER_POLL_MS * 60 // 1000 + 6 * STATUS_POLL)
+    for side, console in enumerate(table.consoles):
+        assert console.byte("net_mode") == 1
+        assert console.byte("net_role") == side
+    table.begun()
+    for _ in range(600):
+        if modes(table) == (INITIALS_MODE, INITIALS_MODE):
+            break
+        table.run(1)
+    table.run(60)
+    for console in table.consoles:
+        assert console.ram[PLAYER_STATE + 1] != 0
+    to_race(table)
+    drive(table, 300)
+    assert table.same_game() > 300
+
+
+def test_host_and_join_by_address_start_one_game(net_console):
+    """With Select on both screens: by address."""
+    table = Table(net_console)
+    table.boot()
+    open_menu(table, 0)
+    tap(table, 0, PAD_A, rest=2 * STATUS_POLL)
+    tap(table, 0, PAD_SELECT, rest=2 * STATUS_POLL)
+    assert "PLAYER 2 JOINS AT" in screen_text(table.consoles[0])
+    open_menu(table, 1)
+    tap(table, 1, PAD_DOWN)
+    tap(table, 1, PAD_A)
+    tap(table, 1, PAD_SELECT, rest=3 * STATUS_POLL)
+    console = table.consoles[1]
+    assert screen_row(console, DIGITS_ROW).strip() == "192.168.001.042"
+    for _ in range(10):
+        tap(table, 1, PAD_RIGHT)
+    tap(table, 1, PAD_DOWN)
+    tap(table, 1, PAD_DOWN)
+    tap(table, 1, PAD_RIGHT)
+    tap(table, 1, PAD_UP)
+    assert screen_row(console, DIGITS_ROW).strip() == "192.168.001.023"
+    tap(table, 1, PAD_START, rest=6 * STATUS_POLL)
+    for side, console in enumerate(table.consoles):
+        assert console.byte("net_menu") == 0
+        assert console.byte("net_mode") == 1
+        assert console.byte("net_role") == side
+    table.begun()
+    for _ in range(600):
+        if modes(table) == (INITIALS_MODE, INITIALS_MODE):
+            break
+        table.run(1)
+    assert modes(table) == (INITIALS_MODE, INITIALS_MODE)
