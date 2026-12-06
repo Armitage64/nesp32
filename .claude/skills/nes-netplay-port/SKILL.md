@@ -97,6 +97,15 @@ make && make verify && make test
   samples, the session's read must read twice and compare, as the game's
   own routine usually does and Dr. Mario's `session_read_pad` now does.
   Contra does not have the problem.
+- **A game short of frame time** can move its exchange after the
+  frame's work and leave it out of a frame that runs late, catching up
+  from replies that carry two ticks (PEER's WIDE, asked once a session
+  begins): R.C. Pro-Am II's README, "The race's exchange comes after its
+  work", and `docs/MULTIPLAYER.md`, "What it costs a frame". It needs a
+  scanline IRQ (or the like) to tell a late frame, a catch-up exchange
+  when a tick is missing, and the IRQs let in during the exchange; and
+  the game must still play on a nesp32 without WIDE (0.4.0 says NO_OP).
+  Measure first: it wins back frames run late, not stalls.
 - **A new build that changes the game is a new version in the hello**, so
   two different builds never join.
 - **A game too full for its own cartridge** moves to an MMC3 with PRG

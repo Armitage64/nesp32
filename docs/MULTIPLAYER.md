@@ -372,6 +372,25 @@ own work is the place to find the cycles; a faster exchange (To do)
 gives some back: TMNT II's level 7 overruns some 1.5 frames in 100 with
 it, against some 4 at the link's rate.
 
+**Or the exchange after the work, left out when the frame runs late**
+(R.C. Pro-Am II, its README, "The race's exchange comes after its
+work"). The exchange is made once the frame's work is done, where most
+frames have time to spare; a frame whose work ran past a line set by a
+scanline IRQ (the MMC5's there) leaves it out, at a delay of 2 still
+sending its request so that the other console is not kept waiting. The
+ticks of the other's it missed come two at a time in the replies after:
+the console asks its nesp32 for PEER's WIDE when the session begins, and
+from then on a short TICKS reply has room for two ticks
+([`PROTOCOL.md`](PROTOCOL.md), the TICKS request's short frame). In
+R.C. Pro-Am II's simulation that took all 40 races from 14.2 frames
+dropped in 100 to 9.7 at a delay of 2. It needs a way to tell a late
+frame (a scanline IRQ, or the like), a catch-up exchange at the next
+read when the tick needed is not there, and care that the exchange does
+not hold the game's IRQs; and the game has to play without it: a
+nesp32 older than 0.5.0 answers WIDE with NO_OP, and then every
+exchange is made, as before. A game with time to spare gains nothing
+from it.
+
 ### The delay
 
 Each console keeps a delay for its own buttons, from 1 tick to 5, and
@@ -542,6 +561,14 @@ What is left on the nesp32 itself is in [`TODO.md`](TODO.md). In all
 ten games:
 
 
+- **PEER's WIDE in Jackal, TMNT II, River City Ransom and Tecmo Super
+  Bowl**, if worth it ("What it costs a frame", the exchange after the
+  work): each an MMC3, with a scanline IRQ to tell a late frame by. First
+  `make bench` in each, to see how many of a session's lost frames are
+  frames run late, which WIDE can win back, and how many are stalls,
+  which it cannot. Contra and Rescue Rangers stand still in under half a
+  frame in 100 already; Dr. Mario and Tetris have time to spare; Bubble
+  Bobble's MMC1 has no scanline IRQ.
 - **Say why on the console** when a session ends (the other console left,
   the nesp32 went quiet, the games differed); it only goes back to the
   title now, but for Tecmo Super Bowl, whose NETWORK GAME screen says
