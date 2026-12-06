@@ -316,7 +316,8 @@ for 3,000 ticks, the rest parting first in a new row's or column's tiles
 (`$0451`-`$048E`), and in nothing else of the RAM (races 10, 13, 19, 20,
 26 and 36 checked byte by byte, the queue left out). Those tiles are read
 from past the track's map, at `$200F`, a mirror of `PPUDATA`: what the
-PPU's read buffer holds, which the colours' writes change (To do).
+PPU's read buffer holds, which the colours' writes change; now read
+from RAM instead (To do, the game over desyncs).
 
 The other screens are as tight. The upgrades' screen turns its picture
 on at most 2,184 cycles in, and the race's results write their medals'
@@ -622,6 +623,11 @@ cycles before, are 31,886.
   where `net_split` runs after the picture is turned on, in `split.csv`:
   line 8 or 9 is under the status bar, in the vblank is the status bar
   gone.
+- `probes/run.sh ppuread [RACE]`: every read of the PPU's registers at a
+  mirror (`$2008`-`$3FFF`), which no code means; `probes/run.sh chunks
+  [RACE]` (`ENTRIES`, the builders' `net_row_tileN`/`net_col_tileN`
+  addresses from the `.dbg`): each chunk the row and column builders read
+  from past the track's table. Both `NETROM=1 ROM=...`.
 - `probes/run.sh shop`, then `tools/shop_frames.py build/probe-shop-0`:
   the original's upgrades' shop in Mesen, a screenshot a frame and the
   writes that place its picture with their line and dot; the tool lists
@@ -833,17 +839,26 @@ PLAN.md, "Next session", has these in order, with what to try first.
   it: what the NMI is in those frames, and the original paused in Mesen.
   How it was fixed: README.md, "What has been learned" (two ways to split
   must split alike), `cf8a919`, `21d7769`, `a40e2dc`, `8bf1fe0`.
-- **The tiles read from the PPU** (found 2026-12-05, simulation only):
-  near the track map's end the builder of a new row (bank 3's map in race
-  13, net_row's `($8C),y` at `$1FAC` + 99) reads `$200F`, a mirror of
-  `PPUDATA`, and puts what the PPU's read buffer holds in the row: a tile
-  of nothing in particular, the original's own. On a console the read
-  comes while the picture is drawn, so its value goes by the PPU's place
-  in the frame, and it nudges the PPU's address. The buffers are in the
-  digest (page 4): two consoles reading it at different moments could
-  part, one way to the desync seen once at the game's end. To look at:
-  where in the map it happens and how often, whether the tile ever shows,
-  and reading 0 there in place of `$2007` in a session.
+- **The game over desyncs** (hardware, once, 2026-11-30, a real NES
+  against Mesen): the real console's dump puts the parting in the 255
+  ticks before the continue screen of race 2. One cause found since and
+  removed (2026-12-06): near a track's edge the builders of a new row or
+  column read a chunk past the track's table of chunks (a map byte of
+  `$FF`), at `$1FAC`, running into the PPU's registers (`$2000`-`$202B`)
+  in the main code while the picture is drawn: what a console reads there
+  goes by its PPU's place in the frame, a real NES and Mesen differently,
+  and the tiles are in the digest. In the simulation with the bench's
+  driving it happened in races 9 to 23 (some 40 to 140 ticks a race); in
+  Mesen with the probes' driving never (40 races, `probes/ppuread.lua`,
+  `probes/chunks.lua`), so whether players drive there is not known. The
+  netplay ROM now reads such a chunk from the RAM it would mirror
+  (`net/fast.inc`, the scroll's tiles). Then (2026-12-06, Mesen against
+  a real NES, line 14) a whole game in a session, three races until both
+  players were out, the game over and the high scores: in step all
+  through (the bridge: 58 digests alike, no dump), and back to the title,
+  where the session ended (the console stops asking, "session over, the
+  console stopped"). Whether the stray reads were the 11-30 desync is
+  not known; it has not been seen again.
 - **The frame time**, what is left: in play none dropped at line 14
   (2026-12-06, `e23a8a1`, Mesen against a real NES, two runs of race 1:
   0 in 2,507 and 0 in 2,761 race frames; at 21 it was 1 in 2,675). The
@@ -865,10 +880,10 @@ to tune: moving the router's channel did not help for long, as the
 networks around it keep changing theirs with their traffic (2026-12-06).
 Dropped from this list; what the firmware could do about the access point
 for every game is in `docs/TODO.md`.
-- **The game over desyncs** (hardware, once): the two kept dumps say where.
 - **The season's end in a session** goes back to the title, which in a
   session is not passed by: what it should do there.
 - Screens the trace never reached (a game over, the high scores) for waits
   missing from `NET_WAITS`, which would leave them with no ticks, and for
-  delays still counted in CPU time.
+  delays still counted in CPU time: played through on hardware in step
+  (2026-12-06, above), not yet looked at for waits or timing.
 - The patch for players (step 6), and the pull request.

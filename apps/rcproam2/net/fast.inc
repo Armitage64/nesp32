@@ -239,6 +239,16 @@ net_far_early:
 ; their loops over the tiles, unrolled over a chunk of the map at a time
 ; (16 tiles wide, 8 high): 19 and 23 cycles a tile. Each leaves the RAM,
 ; X and Y as the original's does.
+; A map byte of $FF picks a chunk $7F80 past the track's table: for the
+; table at $A02C, $1FAC, whose 128 bytes run from the RAM's last mirror
+; into the PPU's registers ($2000-$202B), read in the main code while the
+; picture is drawn. What a console reads there goes by the PPU's place in
+; the frame, and the tiles are in the digest: two consoles could part.
+; Other tables would put it at the APU's, the MMC5's or the PRG RAM's.
+; Here a chunk from $1F00 to $7FFF is taken in the RAM below ($07AC for
+; $1FAC: the same bytes as the original's for its first 84, then the zero
+; page's in place of the registers'). Found in the simulation, races 10 to
+; 23 with the bench's driving; not in Mesen's 40 races with the probes'.
 NET_TILES_ROW   = $046F
 NET_TILES_COL   = $0451
 
@@ -326,7 +336,11 @@ net_row_chunk:                  ; L1_8124
     sta $8C
     lda $8D
     adc $0449
-    sta $8D
+    bmi :+                      ; the track's table of chunks, as it should be
+    cmp #$1F                    ; past it (a map byte of $FF, NET_CHUNK_PAST):
+    bcc :+                      ; not the PPU's registers, the MMC5's or the
+    and #$07                    ; PRG RAM's, but the RAM they would mirror
+:   sta $8D
     lda $92                     ; this chunk's tiles: to its right edge,
     and #$0F                    ; or as many as are left
     eor #$0F
@@ -484,7 +498,11 @@ net_col_chunk:                  ; L1_8204
     sta $8C
     lda $8D
     adc $0449
-    sta $8D
+    bmi :+                      ; the track's table of chunks, as it should be
+    cmp #$1F                    ; past it (a map byte of $FF, NET_CHUNK_PAST):
+    bcc :+                      ; not the PPU's registers, the MMC5's or the
+    and #$07                    ; PRG RAM's, but the RAM they would mirror
+:   sta $8D
     lda $92                     ; this chunk's tiles: to its foot, or as
     lsr a                       ; many as are left
     lsr a

@@ -540,6 +540,22 @@ the bridge's log in `LuaScriptData/nesp32/bridge.log`. Before a pull
 request: `make test` (28 tests), and `tools/same_race.py` against the
 build before for any change to the race's work.
 
+**The game over, and the reads past the map (2026-12-06).** Near a
+track's edge a map byte of `$FF` makes the row and column builders read
+a chunk `$7F80` past the table: for the table at `$A02C`, `$1FAC`, whose
+last 44 bytes are the PPU's registers, read in the main code while the
+picture is drawn (`$2007` moves the PPU's address, `$2002` clears the
+vblank's flag), the tiles going into the digest. The simulation with
+the bench's driving found it in races 9 to 23; Mesen with the probes'
+driving never (`probes/ppuread.lua`, `probes/chunks.lua`). The netplay
+ROM now reads such a chunk from the RAM below (`and #$07` on its page,
+some 10 cycles a chunk): 0 such reads in the 40 races after, `make
+test` 28 passed. Then the user played a whole game, Mesen against a real
+NES at line 14: three races, both players out, the game over and the
+high scores, in step (58 digests alike, no dump), and the title, where
+the session ended as the console stopped asking. The 11-30 desync not
+seen again.
+
 **`make measure` at line 14 (2026-12-06).** Mesen against a real NES,
 `e23a8a1`, the bridge at line 14 (its log), race 1 twice: 0 frames
 dropped in 2,507 and in 2,761 race frames (at 21: 1 in 2,675); 79 and 68
