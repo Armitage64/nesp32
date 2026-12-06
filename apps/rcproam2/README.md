@@ -855,8 +855,9 @@ PLAN.md, "Next session", has these in order, with what to try first.
   this game's alone: `docs/TODO.md`, the access point.
 - **The frame time**, what is left: in play 1 frame dropped in 2,675 (race
   1, Mesen against a real NES, the last build, but with the line at 21:
-  to measure again at 14, now that the bridge has it, #118); in the simulation 0.6 in
-  100 over the 40 races (the original 0.4), race 20 the worst, some 4 to 7.
+  to measure again at 14, now that the bridge has it, #118); in the
+  simulation 0.5 in 100 over the 40 races (the original 0.4), race 20 the
+  worst at 3.5 (2026-12-06).
   Smaller cuts are in PLAN.md (the attributes unrolled, `$B994`, the far
   calls left), and the full-duplex link in `docs/TODO.md`.
 - **The delay.** A delay held at 3 is not the answer (tried, dropped);
