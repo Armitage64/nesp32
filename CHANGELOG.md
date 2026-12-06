@@ -5,7 +5,7 @@
 ## 0.5.0 — 2026-12-06
 
 ### Games
-- R.C. Pro-Am II online added: two players racing, each on their own console, through whole games to the game over. Needs a flash cartridge or emulator with the MMC5. Requires firmware 0.4.0; with the next firmware it can catch up after a slow frame. It saves a crash dump to the nesp32 when the consoles desync (#119)
+- R.C. Pro-Am II online added: two players racing, each on their own console, through whole games to the game over. Needs a flash cartridge or emulator with the MMC5. Requires firmware 0.4.0; with firmware 0.5.0 it can catch up after a slow frame. It saves a crash dump to the nesp32 when the consoles desync (#119)
 - Chip 'n Dale Rescue Rangers online co-op added, optimized for a steadier framerate and at the faster link speed (firmware 0.3.0 or newer; it also plays at the slower one with 0.2.0). It saves a crash dump to the nesp32 when the consoles desync, for the website's log page, with firmware 0.4.0 (#114)
 - Contra saves a crash dump to the nesp32 when the consoles desync, for collecting later on the website's log page. Requires firmware 0.4.0 (#112)
 - Bugfix for a desync after a network outage of a few seconds at a delay of 4 or 5, in every online game: Bubble Bobble, Contra, Dr. Mario, Jackal, Rescue Rangers, River City Ransom, Tecmo Super Bowl, Tetris and TMNT II (#117)
