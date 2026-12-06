@@ -844,16 +844,6 @@ PLAN.md, "Next session", has these in order, with what to try first.
   part, one way to the desync seen once at the game's end. To look at:
   where in the map it happens and how often, whether the tile ever shows,
   and reading 0 there in place of `$2007` in a session.
-- **The stalls: the Wi-Fi.** In play the stalls are all of what is lost
-  (at line 14, 2026-12-06: 79 in 2,507 race frames and 68 in 2,761, the
-  delay 2 to 5, none dropped; at 21, 45 in 2,675), and with a
-  nesp32 on each end the nesp32s raise the delay to 4 or 5, from the
-  Sticks' 2.4 GHz round trips ("What has been learned"). Next: the
-  router's 2.4 GHz channel moved off the crowded 5 and 6 (to 1 or 11), the
-  Sticks nearer it, then the idle pings and a session's logs again. And
-  outages 2 minutes apart in a Mesen session (each the delay to 5 and a
-  minute back to 2): the Stick's log in a Mesen session to say whose. Not
-  this game's alone: `docs/TODO.md`, the access point.
 - **The frame time**, what is left: in play none dropped at line 14
   (2026-12-06, `e23a8a1`, Mesen against a real NES, two runs of race 1:
   0 in 2,507 and 0 in 2,761 race frames; at 21 it was 1 in 2,675). The
@@ -865,7 +855,16 @@ PLAN.md, "Next session", has these in order, with what to try first.
   Smaller cuts are in PLAN.md (the attributes unrolled, `$B994`, the far
   calls left), and the full-duplex link in `docs/TODO.md`.
 - **The delay.** A delay held at 3 is not the answer (tried, dropped);
-  what the nesp32s choose follows the Wi-Fi, above.
+  what the nesp32s choose follows the Wi-Fi.
+
+Not on the list: **the stalls**, which are all of what is lost in play
+(at line 14, 2026-12-06: 79 in 2,507 race frames and 68 in 2,761, the
+delay 2 to 5; at 21, 45 in 2,675). They come from the Sticks' 2.4 GHz
+round trips ("What has been learned"), and the user's Wi-Fi is not one
+to tune: moving the router's channel did not help for long, as the
+networks around it keep changing theirs with their traffic (2026-12-06).
+Dropped from this list; what the firmware could do about the access point
+for every game is in `docs/TODO.md`.
 - **The game over desyncs** (hardware, once): the two kept dumps say where.
 - **The season's end in a session** goes back to the title, which in a
   session is not passed by: what it should do there.

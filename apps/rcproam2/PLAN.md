@@ -521,9 +521,9 @@ link) is the firmware's, for every game.
 Next, in order (README.md, "To do", has each with what to try first):
 
 1. ~~**`make measure` again at 14**~~ done 2026-12-06 (below).
-2. **The network**: the user's Wi-Fi change (the router's 2.4 GHz channel
-   off 5 and 6, the Sticks nearer), then the idle pings and both Sticks'
-   logs again; the outages 2 minutes apart in a Mesen session.
+2. ~~**The network**~~ dropped 2026-12-06: the user moved the router's
+   channel, which did not help for long, the networks around changing
+   theirs with their traffic. The stalls stay what is lost in play.
 3. **The split while paused**, if worth it: 30 light NMIs in a race whose
    status bar's screen was gone at the top (`$0443`'s path, perhaps).
 4. README.md's "To do", the rest: the game over (a desync seen once), the
