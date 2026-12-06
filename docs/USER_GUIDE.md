@@ -812,8 +812,8 @@ catch up after a slow frame. Ask on the
 Contra, TMNT II, Jackal, River City Ransom, Tecmo Super Bowl and Rescue
 Rangers need a flash cartridge or emulator that supports their cartridge
 type (MMC3; Rescue Rangers' original is an MMC1), and R.C. Pro-Am II one
-that supports the MMC5 (tried on an EverDrive N8 replica, the MiSTer and
-Mesen);
+that supports the MMC5 (tried on an EverDrive N8 replica with updated
+firmware for MMC5 support, the MiSTer and Mesen);
 River City Ransom's, Tecmo Super Bowl's and Rescue Rangers' also have
 twice the original's program ROM, and 8 KB of RAM (Tecmo Super Bowl's
 kept by its battery, as the original's is), which their headers ask for. Bubble Bobble keeps its own (MMC1), but needs the
