@@ -310,69 +310,97 @@
 +.else
 @@ -11181,0 +11411 @@
 +.endif
-@@ -14767,0 +14998,3 @@
+@@ -11635,0 +11866,4 @@
++.ifdef NETPLAY
++    jmp net_attr_row_built     ; net/fast.inc: only the colours changed
++    .byte $EA, $EA
++.else
+@@ -11637,0 +11872 @@
++.endif
+@@ -12186,0 +12422,4 @@
++.ifdef NETPLAY
++    jmp net_attr_col_built     ; net/fast.inc: only the colours changed
++    .byte $EA, $EA
++.else
+@@ -12188,0 +12428 @@
++.endif
+@@ -14767,0 +15008,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 1, RESET_1, NMI_1, FAR_CALL_1, FAR_JUMP_1, BANK_TABLE_1
 +.else
-@@ -14817,0 +15051 @@
+@@ -14817,0 +15061 @@
 +.endif
-@@ -14820,0 +15055,3 @@
+@@ -14820,0 +15065,3 @@
 +.ifdef NETPLAY
 +    .addr NMI_1, RESET_1, NET_IRQ         ; net/cart.inc: the split's IRQ
 +.else
-@@ -14821,0 +15059 @@
+@@ -14821,0 +15069 @@
 +.endif
-@@ -19774,0 +20013,3 @@
+@@ -19774,0 +20023,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 2, RESET_2, NMI_2, FAR_CALL_2, FAR_JUMP_2, BANK_TABLE_2
 +.else
-@@ -19824,0 +20066 @@
+@@ -19824,0 +20076 @@
 +.endif
-@@ -19827,0 +20070,3 @@
+@@ -19827,0 +20080,3 @@
 +.ifdef NETPLAY
 +    .addr NMI_2, RESET_2, NET_IRQ         ; net/cart.inc: the split's IRQ
 +.else
-@@ -19828,0 +20074 @@
+@@ -19828,0 +20084 @@
 +.endif
-@@ -19884,0 +20131,3 @@
+@@ -19884,0 +20141,3 @@
 +.ifdef NETPLAY
 +    jsr net_row                ; net/fast.inc: the row's tiles, unrolled
 +.else
-@@ -19885,0 +20135 @@
+@@ -19885,0 +20145 @@
 +.endif
-@@ -19891,0 +20142,3 @@
+@@ -19891,0 +20152,3 @@
 +.ifdef NETPLAY
 +    jsr net_column                ; net/fast.inc: the column's tiles, unrolled
 +.else
-@@ -19892,0 +20146 @@
+@@ -19892,0 +20156 @@
 +.endif
-@@ -23431,0 +23686,3 @@
+@@ -20346,0 +20611,4 @@
++.ifdef NETPLAY
++    jmp net_attr_row_built     ; net/fast.inc: only the colours changed
++    .byte $EA, $EA
++.else
+@@ -20348,0 +20617 @@
++.endif
+@@ -20897,0 +21167,4 @@
++.ifdef NETPLAY
++    jmp net_attr_col_built     ; net/fast.inc: only the colours changed
++    .byte $EA, $EA
++.else
+@@ -20899,0 +21173 @@
++.endif
+@@ -23431,0 +23706,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 3, RESET_3, NMI_3, FAR_CALL_3, FAR_JUMP_3, BANK_TABLE_3
 +.else
-@@ -23481,0 +23739 @@
+@@ -23481,0 +23759 @@
 +.endif
-@@ -23484,0 +23743,3 @@
+@@ -23484,0 +23763,3 @@
 +.ifdef NETPLAY
 +    .addr NMI_3, RESET_3, NET_IRQ         ; net/cart.inc: the split's IRQ
 +.else
-@@ -23485,0 +23747 @@
+@@ -23485,0 +23767 @@
 +.endif
-@@ -24938,0 +25201,3 @@
+@@ -24938,0 +25221,3 @@
 +.ifdef NETPLAY
 +    jmp net_shop_begin          ; net/ticks.inc: no press left over
 +.else
-@@ -24940,0 +25206 @@
+@@ -24940,0 +25226 @@
 +.endif
-@@ -25027,0 +25294,5 @@
+@@ -25027,0 +25314,5 @@
 +.ifdef NETPLAY
 +    jsr net_shop_draw           ; net/ticks.inc: in a tick only
 +    jmp L4_9F6D
 +    .res 16,$FF
 +.else
-@@ -25035,0 +25307 @@
+@@ -25035,0 +25327 @@
 +.endif
-@@ -25037,0 +25310,9 @@
+@@ -25037,0 +25330,9 @@
 +.ifdef NETPLAY
 +    lda #$00                    ; net/ticks.inc, NET_SHOP_V: the place whole
 +    sta PPUSCROLL               ; in the PPU's address, not by the
@@ -382,16 +410,16 @@
 +    lda #<NET_SHOP_V
 +    sta PPUADDR
 +.else
-@@ -25044,0 +25326,2 @@
+@@ -25044,0 +25346,2 @@
 +.endif
 +    .assert * = $9F7F, error
-@@ -25046,0 +25330,5 @@
+@@ -25046,0 +25350,5 @@
 +.ifdef NETPLAY
 +    jsr net_shop_work           ; net/ticks.inc: the screen's work, in a tick only
 +    jmp L4_9F99
 +    .res 15, $FF
 +.else
-@@ -25053,0 +25342,7 @@
+@@ -25053,0 +25362,7 @@
 +.endif
 +L4_9F99:
 +    .assert * = $9F99, error
@@ -399,96 +427,110 @@
 +    jsr net_shop_wait           ; net/ticks.inc: or the digest, in its tick
 +    .res 7,$EA
 +.else
-@@ -25063,0 +25359 @@
+@@ -25063,0 +25379 @@
 +.endif
-@@ -25075,0 +25372,3 @@
+@@ -25075,0 +25392,3 @@
 +.ifdef NETPLAY
 +    jsr net_shop_tail           ; net/ticks.inc: in a lag, no more
 +.else
-@@ -25076,0 +25376 @@
+@@ -25076,0 +25396 @@
 +.endif
-@@ -27482,0 +27783,4 @@
+@@ -27482,0 +27803,4 @@
 +.ifdef NETPLAY
 +    jmp net_delay_4             ; net/ticks.inc: the delay in ticks
 +    nop
 +.else
-@@ -27484,0 +27789 @@
+@@ -27484,0 +27809 @@
 +.endif
-@@ -27500,0 +27806,3 @@
+@@ -27500,0 +27826,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 4, RESET_4, NMI_4, FAR_CALL_4, FAR_JUMP_4, BANK_TABLE_4
 +.else
-@@ -27550,0 +27859 @@
+@@ -27550,0 +27879 @@
 +.endif
-@@ -27553,0 +27863,3 @@
+@@ -27553,0 +27883,3 @@
 +.ifdef NETPLAY
 +    .addr NMI_4, RESET_4, NET_IRQ         ; net/cart.inc: the split's IRQ
 +.else
-@@ -27554,0 +27867 @@
+@@ -27554,0 +27887 @@
 +.endif
-@@ -29393,0 +29707,5 @@
+@@ -29393,0 +29727,5 @@
 +.ifdef NETPLAY
 +    jmp net_obj_sprites         ; net/fast.inc: the sprites from code
 +    nop
 +    .assert * = OBJ_SPRITES_ON, error
 +.else
-@@ -29395,0 +29714 @@
+@@ -29395,0 +29734 @@
 +.endif
-@@ -30279,0 +30599,3 @@
+@@ -30279,0 +30619,3 @@
 +.ifdef NETPLAY
 +    jmp net_car_sprites         ; net/fast.inc: the car's sprites from code
 +.else
-@@ -30280,0 +30603 @@
+@@ -30280,0 +30623 @@
 +.endif
-@@ -34019,0 +34343,3 @@
+@@ -34019,0 +34363,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 5, RESET_5, NMI_5, FAR_CALL_5, FAR_JUMP_5, BANK_TABLE_5
 +.else
-@@ -34069,0 +34396 @@
+@@ -34069,0 +34416 @@
 +.endif
-@@ -34072,0 +34400,3 @@
+@@ -34072,0 +34420,3 @@
 +.ifdef NETPLAY
 +    .addr NMI_5, RESET_5, NET_IRQ         ; net/cart.inc: the split's IRQ
 +.else
-@@ -34073,0 +34404 @@
+@@ -34073,0 +34424 @@
 +.endif
-@@ -34437,0 +34769,3 @@
+@@ -34437,0 +34789,3 @@
 +.ifdef NETPLAY
 +    jsr net_row                ; net/fast.inc: the row's tiles, unrolled
 +.else
-@@ -34438,0 +34773 @@
+@@ -34438,0 +34793 @@
 +.endif
-@@ -34444,0 +34780,3 @@
+@@ -34444,0 +34800,3 @@
 +.ifdef NETPLAY
 +    jsr net_column                ; net/fast.inc: the column's tiles, unrolled
 +.else
-@@ -34445,0 +34784 @@
+@@ -34445,0 +34804 @@
 +.endif
-@@ -38008,0 +38348,3 @@
+@@ -34899,0 +35259,4 @@
++.ifdef NETPLAY
++    jmp net_attr_row_built     ; net/fast.inc: only the colours changed
++    .byte $EA, $EA
++.else
+@@ -34901,0 +35265 @@
++.endif
+@@ -35450,0 +35815,4 @@
++.ifdef NETPLAY
++    jmp net_attr_col_built     ; net/fast.inc: only the colours changed
++    .byte $EA, $EA
++.else
+@@ -35452,0 +35821 @@
++.endif
+@@ -38008,0 +38378,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 6, RESET_6, NMI_6, FAR_CALL_6, FAR_JUMP_6, BANK_TABLE_6
 +.else
-@@ -38058,0 +38401 @@
+@@ -38058,0 +38431 @@
 +.endif
-@@ -38061,0 +38405,3 @@
+@@ -38061,0 +38435,3 @@
 +.ifdef NETPLAY
 +    .addr NMI_6, RESET_6, NET_IRQ         ; net/cart.inc: the split's IRQ
 +.else
-@@ -38062,0 +38409 @@
+@@ -38062,0 +38439 @@
 +.endif
-@@ -40365,0 +40713,3 @@
+@@ -40365,0 +40743,3 @@
 +.ifdef NETPLAY
 +    NET_STUB 7, RESET_7, NMI_7, FAR_CALL_7, FAR_JUMP_7, BANK_TABLE_7
 +.else
-@@ -40415,0 +40766 @@
+@@ -40415,0 +40796 @@
 +.endif
-@@ -40418,0 +40770,3 @@
+@@ -40418,0 +40800,3 @@
 +.ifdef NETPLAY
 +    .addr NMI_7, RESET_7, NET_IRQ         ; net/cart.inc: the split's IRQ
 +.else
-@@ -40419,0 +40774 @@
+@@ -40419,0 +40804 @@
 +.endif
-@@ -40420,0 +40776,4 @@
+@@ -40420,0 +40806,4 @@
 +
 +.ifdef NETPLAY
 +.include "net.inc"

@@ -90,7 +90,11 @@ net_reset:
     inc $03
     dex
     bne :-
+    NET_CAR_FORGET              ; net/fast.inc: no car's picture known in its tiles
+    ldx #$00
     txa                         ; NET_PAGE_MAP (net/ticks.inc, net_scan) from net_waits
+    sta net_attr_row            ; net/fast.inc: no colours to send
+    sta net_attr_col
 :   sta NET_PAGE_MAP,x
     inx
     bne :-
@@ -117,7 +121,8 @@ NET_RESET_SWITCH = $FF82
 .import __NETIRQ_LOAD__, __NETIRQ_RUN__, __NETIRQ_SIZE__
 .import __NETFAST_LOAD__, __NETFAST_RUN__, __NETFAST_SIZE__
 .assert __NETIRQ_SIZE__ <= $300, lderror, "the PRG RAM's code: the copy is of three pages"
-.assert __NETIRQ_RUN__ + $300 <= NET_PAGE_MAP, lderror, "the PRG RAM's code runs into NET_PAGE_MAP"
+.assert __NETIRQ_RUN__ + $300 <= __NETFAST_RUN__, lderror, "the PRG RAM's code: NETIRQ runs into NETFAST"
+.assert NET_PAGE_MAP >= menu_oam + $100 && NET_PAGE_MAP + $100 <= net_boot, lderror, "NET_PAGE_MAP"
 
 .segment "NETSTUB"
     NET_STUB NET_BANK, NET_STUB_RESET, NET_STUB_NMI, NET_STUB_FAR_CALL, NET_STUB_FAR_JUMP, NET_STUB_BANKS

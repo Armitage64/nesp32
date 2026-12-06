@@ -105,7 +105,7 @@ def kept(nes, game):
     states = []
 
     def digest(console):
-        state = race_digest(console)
+        state = race_digest(console)[:4]    # not the late colours' count
         states.append(state)
         return state
     try:

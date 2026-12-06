@@ -227,6 +227,97 @@ it, sprite 0 never came, and the race's NMI waited for its hit for ever.
 The simulated console does not model that, nor whether sprite 0 has
 anything to hit: try such changes in Mesen too.
 
+### The colours at the scroll's edges
+
+The playfield's colours (its attributes, 64 bytes for the 8 by 8 squares
+of 32 pixels) are kept whole in `$048F`-`$04CE`. Each time the scroll
+crosses a 16-pixel line the race's work changes one row of them, or one
+column, and the original queues all 64 bytes for the NMIs (`$04D0`):
+`$F17D` sends 5 of the 8 rows a frame, 3 with a row or a column of tiles
+due, none with both, at some 100 cycles a row. So the new tiles at the
+top or the right edge had the old colours for a frame or two, three when
+a row and a column came together: in Mesen (race 1, the original) the
+colours on the screen were not the game's as the picture began in 816 of
+2,876 frames.
+
+The netplay ROM sends only what changed, in the NMI after: the builders
+(bank 1's `$8302` and `$865C`, and their copies in banks 3 and 6) note the
+row or the column (`net_attr_row_built`, `net_attr_col_built`), and
+`net_attrs` writes that row (some 100 cycles) or column (some 130, two
+bytes for each address with the PPU's +32 step) after the tiles. A second
+change before the NMI, or one while the original's queue is still going,
+queues the whole as the original did. The deadline is not the vblank's
+end but the picture turned on after the sprites' DMA, before the
+pre-render line's copy of the scroll (dot 280): the original's worst is
+dot 142, and the netplay ROM before this reached 272 at the race's first
+frame, sending the whole table that the track's drawing had queued
+(though the drawing writes all 64 bytes itself). So:
+
+- with a row and a column of tiles due (where `$F17D` sends nothing),
+  the column's colours go too only if the NMI skipped its car's picture
+  (below), else in the next NMI;
+- `net_race_wait` clears the queue the drawing left.
+
+The room came from the cars' pictures. The race's NMI writes one car's
+picture (128 bytes, some 740 cycles) to that car's tiles each frame, the
+four in turn (`$0440`), and a car's picture changes only as it turns: in
+Mesen 83% of the race's NMIs wrote a picture the tiles already had.
+`net_car_tiles` keeps which picture each car's tiles have (`net_car_in`)
+and skips one already there; the record is forgotten at the reset, at a
+race's start and end (other screens write the pattern tables, and each
+race's set up its cars' tiles), and after an NMI whose six bytes
+(`$06EE`) went to the cars' tiles, which the second race's first did. An
+NMI that writes its picture spends 15 cycles more; and with a row and a
+column of tiles due `net_f17d` does `$F17D`'s part itself (a return, and
+its jump's address left in `$A4`), 16 cycles sooner.
+
+The first build of this (2026-12-06) broke the status bar on a real NES:
+its black lines flashed, the playfield's top in them (water, a blue bar
+in the countdown). An NMI that skipped its picture came to the race's
+wait for sprite 0 (`$83F5`) before the pre-render line had cleared the
+last frame's hit, so the wait passed at once and the split came in the
+vblank. Mesen showed it as well, in its screenshots; the probes had
+looked only at the colours and the turn-on. Now `net_tiles_sent`, after
+the picture is on, spends the cycles skipped (`NET_CAR_CYCLES`, 720)
+before anything else: from the turn-on the NMI goes as when it wrote the
+picture. Waiting for the hit to clear instead waited a whole frame when
+a long NMI of a session came there past this frame's hit
+(`test_the_status_bar_holds_in_frames_with_no_nmi`). In Mesen, race 1:
+the split at line 8 or 9 in all but 1 frame (`probes/split.lua`; 6 with
+the skip turned off), every screenshot's status bar the original's. On
+a real NES after the fix the top and the foot were steady again.
+
+What is left at the right edge is the original's own and stays: the
+playfield wraps in one 256-pixel screen, so the column at the right edge
+is the one at the left, and the NES blanks only the left 8 pixels. The
+right edge shows a few pixels of the column the game keeps for the other
+side, paused or not (water from the other side, a blue bar, in the
+original's countdown of race 1 too, in Mesen).
+
+Measured in Mesen with `probes/attrs.lua` (no session), 8 races (1, 5,
+10, 15, 20, 25, 30, 35): colours late in 20 frames in all, 0 to 6 a race
+(each with a row and a column of tiles, both colours and a car's picture
+due), against 600 to 870 a race for the original; the picture on at dot
+112 of the pre-render line at the latest (the original's 142; race 5's
+first frame, whose NMI comes during the picture, is the original's own).
+Before the cars' pictures were skipped: 2 to 22 a race, dot 124; on a
+real NES and in Mesen the user saw the right edge's column still flash
+(2026-12-06), which these were.
+In a session of two Mesens through race 1 (`probes/session.lua`,
+`race.csv`): late in 1 of some 3,200 race NMIs on each side (7 before),
+the picture on at dot 49 at the latest. `make bench`, all 40 in a
+session: 0.5 frames dropped in 100 as before (the original 0.4), race 20
+3.5 (4.3 before).
+`tests/test_cart.py` holds the colours on the screen to the game's at
+each tick (`late_colours`): 3 ticks of 2,817 late (10 before the cars'
+pictures were skipped), the original 826.
+`tools/same_race.py` against the build before: 12 of the 40 races alike
+for 3,000 ticks, the rest parting first in a new row's or column's tiles
+(`$0451`-`$048E`), and in nothing else of the RAM (races 10, 13, 19, 20,
+26 and 36 checked byte by byte, the queue left out). Those tiles are read
+from past the track's map, at `$200F`, a mirror of `PPUDATA`: what the
+PPU's read buffer holds, which the colours' writes change (To do).
+
 The other screens are as tight. The upgrades' screen turns its picture
 on at most 2,184 cycles in, and the race's results write their medals'
 tiles near the vblank's end too: with the session's decision before
@@ -415,7 +506,7 @@ next race, the same game at every tick.
 The original's race already ran within some 6,000 cycles of a frame; a
 session's exchange took most of that. So some of the game's own work is
 done more quickly in the netplay ROM (`net/fast.inc`), with the MMC5's
-room: code in the PRG RAM at `$7400`, which every bank sees, and banks 9
+room: code in the PRG RAM at `$7300`, which every bank sees, and banks 9
 and 10. Each does exactly what the original's does, the same bytes to
 the same places; `tests/test_cart.py` holds race 1 to the original tick
 for tick, with the tiles every sprite shows.
@@ -512,6 +603,25 @@ cycles before, are 31,886.
   bridge's sessions ran at 21 cycles a bit, not the session's 14, so the
   figures taken before it are at the slower line ("What has been
   learned").
+- `probes/run.sh attrs [RACE]` (the original), and `NETROM=1
+  ROM=build/rcproam2_net.nes probes/run.sh attrs [RACE]` (the netplay ROM
+  with no session, its menu's LOCAL GAME first): each race NMI's tiles
+  due, the colours sent, how many of the 64 bytes of colours on the screen
+  are not the game's as the picture begins, and where the last write to
+  the PPU, the scroll and the picture's turning on came (line and dot),
+  where the NMI reached the tiles (`$83B2`) and the netplay ROM's colours
+  due, in `build/probe-attrs-RACE[-ROM]/attrs.csv`. From `$83B2` each case
+  costs the same; the arrival is what varies. `LATE_SHOTS=1` saves each
+  frame drawn with colours late, and the one after (`late-F.png`,
+  `next-F.png`).
+- `probes/run.sh chr [RACE]` (`NETROM=1 ROM=...` as for attrs): every
+  write to the pattern tables, by the code that made it, in `chr.csv`;
+  what besides the race's NMI writes the cars' tiles (`$0000`-`$01FF`),
+  which the netplay ROM has to forget its record of them for.
+- `probes/run.sh split [RACE]` (`NETROM=1 ROM=build/rcproam2_net.nes`):
+  where `net_split` runs after the picture is turned on, in `split.csv`:
+  line 8 or 9 is under the status bar, in the vblank is the status bar
+  gone.
 - `probes/run.sh shop`, then `tools/shop_frames.py build/probe-shop-0`:
   the original's upgrades' shop in Mesen, a screenshot a frame and the
   writes that place its picture with their line and dot; the tool lists
@@ -526,7 +636,8 @@ cycles before, are 31,886.
   `SESSION_PLAY=race` (`--frames 5000`): `probes/common.lua`'s driving,
   through race 1 to the shop, at about the session's frame 4,000. Each
   side's folder has `frames.csv` (each frame's mode, tick, stalls, lags,
-  delay and the line's rate), the shop's `shop.txt` and shots for
+  delay and the line's rate), `race.csv` (each race NMI's late colours and
+  where its picture is turned on), the shop's `shop.txt` and shots for
   `tools/shop_frames.py`, and with `SESSION_TRACE=1` the shop's NMI traced
   instruction by instruction to its picture's part. Both of 2026-12-05's
   faults were found with it (the initials screen's first seconds, the
@@ -674,6 +785,22 @@ cycles before, are 31,886.
   for a frame or a few, the whole picture a few lines off, is worth this
   look first: `probes/shop.lua`'s log of the writes with their line and
   dot, and `tools/shop_frames.py`.
+- **The race's NMI's deadline is its picture turned on, after the
+  sprites' DMA**, not the vblank's end: the DMA's 513 cycles come between
+  the last write to the PPU and `$2001`, which has to be before dot 280
+  of the pre-render line. A first try at the colours sent a row and a
+  column at once with both tiles due, still within the vblank by Mesen's
+  log of `$2007`, and the simulated session (`tests/test_ticks.py`)
+  caught the picture on past the copy in 12 frames. Log where `$2001`
+  lands (`probes/attrs.lua`), and compare with the original's. The room
+  for both colours came from not writing a car's picture its tiles
+  already have, most of the NMI's arrival time (2026-12-06).
+- **The race's NMI must not get shorter after its picture is on.** The
+  sprite-0 wait after it counts on the pre-render line having cleared the
+  last frame's hit; an NMI some 740 cycles lighter got there first and
+  split the screen in the vblank (2026-12-06). Time saved before `$2001`
+  is spent again after it. Look at the screenshots, not only a probe's
+  numbers: `probes/split.lua` (where `net_split` runs).
 - **Mesen's bridge ran sessions at 21 cycles a bit until #118**
   (2026-12-05). Its line model sent every reply at the link's rate, so a
   session that asked for 14 heard no reply at it, went back to 21 after
@@ -706,15 +833,17 @@ PLAN.md, "Next session", has these in order, with what to try first.
   it: what the NMI is in those frames, and the original paused in Mesen.
   How it was fixed: README.md, "What has been learned" (two ways to split
   must split alike), `cf8a919`, `21d7769`, `a40e2dc`, `8bf1fe0`.
-- **Colours a frame late at the top and the right edges**: the new tiles'
-  attributes come a frame or two after the tiles. The original's own
-  ($F17D): when a new row or column of tiles goes in the same NMI, it
-  sends 5 or 3 of the 8 rows of attributes ($04D0 what is left, $04CF
-  this NMI's) to keep within the vblank, the rest in the NMIs after. The
-  session sends the same once a tick. A fix with no more cycles: the
-  vblank that the cars' pictures as code gave back (some 100 cycles), or
-  the MMC5's own (its ExRAM attributes, written outside the vblank), to
-  send them all at once; first see it in the original in Mesen.
+- **The tiles read from the PPU** (found 2026-12-05, simulation only):
+  near the track map's end the builder of a new row (bank 3's map in race
+  13, net_row's `($8C),y` at `$1FAC` + 99) reads `$200F`, a mirror of
+  `PPUDATA`, and puts what the PPU's read buffer holds in the row: a tile
+  of nothing in particular, the original's own. On a console the read
+  comes while the picture is drawn, so its value goes by the PPU's place
+  in the frame, and it nudges the PPU's address. The buffers are in the
+  digest (page 4): two consoles reading it at different moments could
+  part, one way to the desync seen once at the game's end. To look at:
+  where in the map it happens and how often, whether the tile ever shows,
+  and reading 0 there in place of `$2007` in a session.
 - **The stalls: the Wi-Fi.** In play the stalls are most of what is lost
   (45 in a race of 2,675 frames, against 1 frame dropped), and with a
   nesp32 on each end the nesp32s raise the delay to 4 or 5, from the

@@ -92,6 +92,14 @@ A Lua probe for more (an app's `probes/`, R.C. Pro-Am II's the model;
 - A screen that jumps for a frame: is the picture turned on (`$2001`)
   after dot 280 of the pre-render line, where the PPU copies the vertical
   scroll in? (R.C. Pro-Am II's shop, its README.)
+- More writes in an NMI that turns its picture off: the deadline is that
+  `$2001` turn-on, not the vblank's end, and an OAM DMA (513 cycles) may
+  come between the last `$2007` and it. Log where `$2001` lands, on the
+  original too, and keep each case no later than the original's worst
+  (R.C. Pro-Am II's `probes/attrs.lua`, the colours at the scroll's
+  edges). Log too where the NMI reaches a fixed point before the work in
+  question: from there each case's cost is fixed, and the arrival says
+  what earlier work to make room in.
 
 ## 3. Two Mesens in a session
 

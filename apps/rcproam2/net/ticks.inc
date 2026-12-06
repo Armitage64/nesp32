@@ -60,7 +60,19 @@ net_nt          = $AD           ; the screen a bank switch picks (net/cart.inc):
                                 ; NMI's stub, which has a byte for it
 net_display     = $600B         ; bit 7: the race's tiles are to be sent in this NMI
 net_waiting     = $600C         ; bit 7: the main code waits for this NMI (net_scan)
-NET_PAGE_MAP    = $7300         ; 256: for each page, its first wait's place in net_waits, plus 1
+NET_PAGE_MAP    = $6E00         ; 256: for each page, its first wait's place in net_waits, plus 1
+
+; No car's picture known to be in its tiles (net/fast.inc, net_car_tiles),
+; and the NMI's upload not skipped. A only.
+.macro NET_CAR_FORGET
+    lda #$FF
+    sta net_car_in
+    sta net_car_in + 1
+    sta net_car_in + 2
+    sta net_car_in + 3
+    lda #$00
+    sta net_car_skip
+.endmacro
                                 ; (after the code the reset copies to $7000: IRQRAM)
 net_ready       = $600E         ; bit 7: the next tick's buttons are here (net_ready_now)
 net_take        = $600F         ; bit 7: this NMI's tick is to be taken at the controllers' read
@@ -841,16 +853,28 @@ net_ee1d:
 ; it would be with no stalls. Not by the tick's decision, which in the race comes after
 ; them, once the NMI's writes to the PPU are done. With no session
 ; net_display stays set: every NMI.
+.pushseg
+.segment "NETFAST"          ; for bank 0's room
 net_f17d:
     bit net_display
     bpl :+
-    jmp RACE_TILES
+    lda TILES_ROW               ; a row and a column of tiles: $F17D's choice
+    beq @own                    ; for them ($F1D7) is its rts, none of the queue
+    lda TILES_COLUMN            ; ($04E1 is 4); here 16 cycles sooner, with its
+    beq @own                    ; jump's address left in $A4 as it leaves it
+    lda #<$F1D7
+    sta $A4
+    lda #>$F1D7
+    sta $A5
 :   rts
+@own:
+    jmp RACE_TILES
+.popseg
 
 net_91ff:
     bit net_display
     bpl :+
-    jmp RACE_ATTRIBUTES
+    jmp net_attrs               ; net/fast.inc: and the colours changed
 :   rts
 
 ; And their flags for a row and a column of tiles, which F17D has sent.
@@ -916,10 +940,16 @@ net_split:
 ; then on, the screen's own writes going to it too. On a real NES the
 ; results flashed once, and a player's options in the shop were missing
 ; (2026-12-02). So the race over leaves it off (NET_IRQ_OVER) until this.
-; Both in the NETIRQ code, for bank 0's room.
+; Both in the PRG RAM's code (NETFAST), for bank 0's room. Each forgets
+; which car's picture is in its tiles (net/fast.inc, net_car_tiles): the
+; screens between races write the pattern tables, and the next race's set
+; up its cars' tiles ($8A77), before its first NMI.
 .pushseg
-.segment "NETIRQ"
+.segment "NETFAST"
 net_race_wait:
+    lda #$00                    ; the track's drawing wrote all its colours: none
+    sta NET_ATTRS_LEFT          ; queued to send again (net/fast.inc, net_attrs)
+    NET_CAR_FORGET
     bit net_session
     bpl :+
     lda #$80
@@ -931,6 +961,7 @@ net_race_wait:
 :   jmp RACE_WAIT
 
 net_race_over:
+    NET_CAR_FORGET
     bit net_session
     bpl :+
     sei
@@ -945,8 +976,29 @@ net_race_over:
 :   jmp RACE_RESULTS
 .popseg
 
+; With the car's picture skipped (net/fast.inc, net_car_tiles) the NMI
+; came here up to 740 cycles sooner, before the pre-render line cleared
+; the last frame's sprite-0 hit: the race's wait for it ($83F5) passed at
+; once, and the split came in the vblank, the status bar's lines the
+; playfield's (a real NES, 2026-12-06). So those cycles are spent here,
+; after the picture is on: from here the NMI goes as when it wrote the
+; picture. (Waiting for the hit to clear instead waited a whole frame
+; when a long NMI came here past it: tests/test_lockstep.py.)
+NET_CAR_CYCLES = 720
 net_tiles_sent:
-    bit net_display
+    bit net_car_skip
+    bpl :++
+    lda #NET_CAR_CYCLES / 5
+    sec
+:   sbc #$01                    ; 5 cycles a time round, the carry kept
+    bne :-
+:   lda #$00                    ; the car's picture skipped or not, for the
+    sta net_car_skip            ; next NMI to say (net/fast.inc, net_car_tiles)
+    lda $06EE                   ; and if this one's six bytes went to the cars'
+    cmp #$02                    ; tiles, none of them known
+    bcs :+
+    NET_CAR_FORGET
+:   bit net_display
     bpl :+
     lda #$00
     sta TILES_ROW

@@ -27,6 +27,12 @@
 --               writes that place its picture with their line and dot;
 --               s-FRAME.png a screenshot of each (tools/shop_frames.py)
 --   shot-S.png  every 15 frames for the session's first 600
+--   race.csv    each race NMI ($83B2): the flags for a row and a column
+--               of tiles, how many bytes of the playfield's colours on
+--               screen are not the game's as the scroll is written (late
+--               colours), and the line and dot the picture is turned on
+--               at after the OAM DMA, which has to be before dot 280 of
+--               line -1 (probes/attrs.lua has the same with no session)
 --   trace-N.txt with SESSION_TRACE=1: every instruction (cycle, address)
 --               from the shop's NMI to the first write of a picture's
 --               part ($2006 = $10-$1F), three of them
@@ -38,6 +44,32 @@ local SHOP_FRAMES = tonumber(os.getenv("SHOP_FRAMES") or "600")
 local MODE = 0x0755                    -- NMI_MODE_NUMBER
 local TITLE, INITIALS, SHOP = 6, 3, 2
 local MENU = SIDE == 0 and {"a", "select"} or {"down", "a", "select", "start"}
+
+
+-- race.csv: see above.
+local racelog = assert(io.open(OUT .. "/race.csv", "w"))
+racelog:write("s,row,column,late,on_line,on_dot\n")
+local race = nil
+local s_now = -1
+emu.addMemoryCallback(function()
+  if emu.read(0x83B2, emu.memType.nesMemory) ~= 0xA9 or emu.read(0x83B3, emu.memType.nesMemory) ~= 0x04 then return end
+  race = {row = peek(0x04DF), column = peek(0x04E0)}
+end, emu.callbackType.exec, 0x83B2)
+emu.addMemoryCallback(function()
+  if race == nil or race.late then return end
+  local n = 0
+  for i = 0, 63 do
+    if emu.read(0x3C0 + i, emu.memType.nesNametableRam) ~= peek(0x048F + i) then n = n + 1 end
+  end
+  race.late = n
+end, emu.callbackType.write, 0x2005)
+emu.addMemoryCallback(function()
+  if race == nil or race.late == nil then return end
+  local st = emu.getState()
+  racelog:write(string.format("%d,%d,%d,%d,%d,%d\n", s_now, race.row, race.column, race.late,
+    st["ppu.scanline"], st["ppu.cycle"]))
+  race = nil
+end, emu.callbackType.write, 0x2001)
 
 local stage, wait, step = "boot", 0, 1
 local s = -1                           -- the session's frame
@@ -174,4 +206,5 @@ emu.addEventCallback(function()
     inshop = false
   end
   s = s + 1
+  s_now = s
 end, emu.eventType.endFrame)

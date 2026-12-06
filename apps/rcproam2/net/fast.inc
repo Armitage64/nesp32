@@ -1,5 +1,5 @@
 ; Netplay: the game's own work made quicker, for the frame time a session
-; needs. net.inc includes it. The code is in the PRG RAM ($7400, NETFAST,
+; needs. net.inc includes it. The code is in the PRG RAM ($7300, NETFAST,
 ; which the reset copies there), which every bank sees, so the game's
 ; code in any bank reaches it without a switch.
 ;
@@ -8,6 +8,9 @@
 
 net_car_now     = $601E         ; $5117 of the routine of the last car picture picked; 0: in $01-$80
 net_car_code    = $601F         ; 2: its address
+net_car_pic     = $602B         ; the last picture picked ($05EA's), when it has a routine
+net_car_in      = $602C         ; 4: the picture in each car's tiles ($0440), or $FF: not known
+net_car_skip    = $6030         ; bit 7: this NMI skipped its car's picture (net_attrs)
 
 .pushseg
 .segment "NETFAST"
@@ -26,6 +29,16 @@ net_car_code    = $601F         ; 2: its address
 ; last copy had it, which the NMI wrote to the rest of the car's tiles;
 ; here those tiles keep what they had. The sprites never show them (the
 ; picture's own tiles are all its sprites use).
+;
+; And a picture already in its car's tiles is not written again: the NMI
+; writes one car's in turn ($0440, 0-3), and a car's picture changes only
+; as it turns, so most NMIs had 740 cycles of writes that changed nothing.
+; net_car_in has the picture each car's tiles have; it is forgotten
+; (NET_CAR_FORGET, net/ticks.inc) at the reset and at a race's start and
+; end, as other screens write the pattern tables, and after an NMI whose
+; six bytes ($06EE, $830A) went to the cars' tiles (net_tiles_sent). Only
+; 15 cycles more for an NMI that writes its picture. Pictures with no routine
+; (the zero page's) are not kept.
 
 ; In the race's work, for FAR_CALL 2,#$12: the picture of car $0440.
 ; A and X as FAR_CALL leaves them, net_nt.
@@ -35,6 +48,7 @@ net_car_pick:
     ldy $05EA,x
     cpy #NET_CAR_PICTURES
     bcs @copy                   ; past the game's table: the original's copy
+    sty net_car_pic
     lda net_car_page,y
     sta net_car_now
     beq @copy                   ; no routine: the original's copy
@@ -60,17 +74,27 @@ net_car_pick:
 ; In the race's NMI, at the first of its 128 writes of $01-$80 (PPUADDR is
 ; the car's tiles already): the routine in at $C000 and run, and bank 0's
 ; second half back. 39 cycles of its own, against 896 for the 128 writes.
-net_car_tiles:
-    lda net_car_now
+net_car_tiles:                  ; X is $0440, as the NMI left it
+    ldy net_car_now
     beq @zero_page
-    sta MMC5_PRGC
+    lda net_car_pic
+    cmp net_car_in,x
+    beq @same
+    sta net_car_in,x
+    sty MMC5_PRGC
     jsr @go
     lda #$82                    ; bank 0's second half
     sta MMC5_PRGC
     jmp NET_CAR_DONE
+@same:
+    lda #$80                    ; for net_attrs; cleared after the picture is
+    sta net_car_skip            ; on (net_tiles_sent, net/ticks.inc)
+    jmp NET_CAR_DONE
 @go:
     jmp (net_car_code)
 @zero_page:
+    lda #$FF                    ; not kept
+    sta net_car_in,x
     lda $01
     sta PPUDATA
     jmp NET_CAR_ZP
@@ -540,6 +564,110 @@ net_col_entry_hi:
 .repeat 8, count
     .byte >.ident(.sprintf("net_col_tile%d", 7 - count))
 .endrepeat
+
+; --- the scroll's colours ----------------------------------------------------
+;
+; The playfield's colours, its attributes, are kept whole in $048F-$04CE
+; (8 rows of 8 bytes, the screen's $23C0-$23FF). When the scroll crosses a
+; 16-pixel line, the race's work changes one row of them (bank 1's $8302,
+; for a new row of tiles) or one column ($865C), and queues all 64 bytes
+; for the NMIs ($04D0 = 8 rows; $F17D sends 5, 3 or none a frame, by the
+; tiles due with them, some 100 cycles a row). So the new tiles at the
+; screen's edge had the old colours for a frame or two, three when a row
+; and a column of tiles came together; the original's own. Bank 3 has the
+; same at the same addresses, bank 6 at others.
+;
+; Here the builder notes which row or column it changed, and the NMI after
+; sends only that: some 100 cycles for a row, 130 for a column, at once,
+; in place of 800 over two or three NMIs. A second change before that NMI,
+; or one while the original's queue is still being sent, queues the whole
+; as the original did. Measured in Mesen on the original (race 1): at
+; least 525 cycles of the vblank are left after its last write to the
+; PPU, a row and a column of tiles due or not (probes/attrs.lua).
+NET_ATTRS       = $048F
+NET_ATTRS_LEFT  = $04D0         ; rows of the 8 still to send, $F17D's
+net_attr_row    = $6029         ; bit 7: the row (bits 3-5, times 8) to send
+net_attr_col    = $602A         ; bit 7: the column (bits 0-2) to send
+
+; The row's builder's end, in place of its lda #$08 / sta $04D0 / rts:
+; $A7 is the row times 8. The column's, with X the column. X and Y kept.
+net_attr_row_built:
+    lda NET_ATTRS_LEFT
+    ora net_attr_row
+    bne net_attr_whole          ; the original's queue under way, or one waits
+    lda $A7
+    ora #$80
+    sta net_attr_row
+    rts
+net_attr_col_built:
+    lda NET_ATTRS_LEFT
+    ora net_attr_col
+    bne net_attr_whole
+    txa
+    ora #$80
+    sta net_attr_col
+    rts
+net_attr_whole:
+    lda #$00
+    sta net_attr_row
+    sta net_attr_col
+    lda #$08
+    sta NET_ATTRS_LEFT
+    rts
+
+; The race's attributes (RACE_ATTRIBUTES, $91FF: the tiles, then what
+; $F17D picked of the queue), then the row and the column noted. The NMI
+; turns the picture on after its OAM DMA, which has to be before the
+; pre-render line's copy of the scroll (README.md, the shop's jumps); so
+; with a row and a column of tiles due, when $F17D sends none, the column
+; goes too only in an NMI that skipped its car's picture (net_car_tiles);
+; else in the next NMI.
+net_attrs:
+    jsr RACE_ATTRIBUTES
+    lda net_attr_row
+    bpl @column
+    ldy #$10                    ; +1 across, as $939F has it
+    sty PPUCTRL
+    ldy #$23
+    sty PPUADDR
+    and #$38
+    tax
+    ora #$C0
+    sta PPUADDR
+.repeat 8, i
+    lda NET_ATTRS + i,x
+    sta PPUDATA
+.endrepeat
+    lda #$00
+    sta net_attr_row
+    lda TILES_ROW
+    beq @column
+    lda TILES_COLUMN
+    beq @column
+    bit net_car_skip            ; both: the column waits, unless the car's
+    bpl @done                   ; picture was not written
+@column:
+    lda net_attr_col
+    bpl @done
+    and #$07
+    tax
+    ldy #$14                    ; +32 down: rows 0 and 4 for one address
+    sty PPUCTRL
+    ldy #$23
+.repeat 4, i
+    sty PPUADDR
+    txa
+    ora #$C0 + i * 8
+    sta PPUADDR
+    lda NET_ATTRS + i * 8,x
+    sta PPUDATA
+    lda NET_ATTRS + (i + 4) * 8,x
+    sta PPUDATA
+.endrepeat
+    lda #$00
+    sta net_attr_col
+@done:
+    rts
 
 ; --- the race's far calls ---------------------------------------------------
 ;

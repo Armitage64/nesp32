@@ -460,7 +460,7 @@ session on hardware.
 
 ## Next session
 
-**Start here (2026-12-05, branch `rcproam2`, nothing pushed, no pull
+**Start here (2026-12-06, branch `rcproam2`, pushed, no pull
 request).** Where the race stands, what is next, and how to go about it.
 The dated entries below have the details (each says its date); README.md
 has the tools ("Measuring the frame time"), the lessons ("What has been
@@ -504,6 +504,15 @@ Done on 2026-12-03 to 05, each in its entry below or in README.md:
   copy of the vertical scroll; now the place whole by `$2006`
   (`NET_SHOP_V`), fixed on a real NES (below and README.md, the shop).
   `probes/shop.lua`, `tools/shop_frames.py`.
+- The colours a frame late at the scroll's edges: only the row or column
+  of attributes that changed, in the NMI after (below and README.md, "The
+  colours at the scroll's edges"). On a real NES and in Mesen
+  (2026-12-06) the flashes much fewer; then the cars' pictures not
+  written again when the tiles have them (with the cycles spent after the
+  picture is on, as a first try broke the status bar), the top and foot
+  steady on a real NES. The bar at the right edge left is the original's
+  own seam (README.md, the colours). `probes/attrs.lua`, `probes/chr.lua`,
+  `probes/split.lua`.
 
 The cuts A to H ("The frame time", below): A and C done (the sprites); B,
 D, E not done (small); F dropped; G as far as it goes; H (the full-duplex
@@ -514,15 +523,12 @@ Next, in order (README.md, "To do", has each with what to try first):
 1. **`make measure` again at 14**: a race or two, Mesen against a real NES,
    with the bridge restarted since #118 (its log says `line 14`). The
    figures so far are at 21.
-2. **Colours a frame late at the top and right edges**: the original's own
-   ($F17D's vblank budget). First see it in the original in Mesen; then,
-   if it can cost nothing, send all the attributes at once.
-3. **The network**: the user's Wi-Fi change (the router's 2.4 GHz channel
+2. **The network**: the user's Wi-Fi change (the router's 2.4 GHz channel
    off 5 and 6, the Sticks nearer), then the idle pings and both Sticks'
    logs again; the outages 2 minutes apart in a Mesen session.
-4. **The split while paused**, if worth it: 30 light NMIs in a race whose
+3. **The split while paused**, if worth it: 30 light NMIs in a race whose
    status bar's screen was gone at the top (`$0443`'s path, perhaps).
-5. README.md's "To do", the rest: the game over (a desync seen once), the
+4. README.md's "To do", the rest: the game over (a desync seen once), the
    season's end in a session, screens the trace never reached, then the
    patch for players (step 6) and the pull request (`CHANGELOG.md`).
 
@@ -535,6 +541,82 @@ EverDrive too) and `build/rcproam2_measure.lua` (one Script Window, beside
 the bridge's log in `LuaScriptData/nesp32/bridge.log`. Before a pull
 request: `make test` (28 tests), and `tools/same_race.py` against the
 build before for any change to the race's work.
+
+**The right edge's column, and the cars' pictures (2026-12-06).** The
+user tried the build above on a real NES and in Mesen: the colours'
+flashes much fewer, the top's gone, but a column at the right edge still
+flashed now and then, a blue bar for a frame; play as good, nothing new
+wrong. `probes/attrs.lua`, now with where each NMI reaches `$83B2` and
+which colours were due (and `LATE_SHOTS=1`, a screenshot of each frame
+late): every late frame left was one with a row and a column of tiles
+and both colours due, the column's held back. From `$83B2` to the
+picture on, each case costs the same to 3 dots; what varies is the
+arrival, 1,860 to 2,900 dots into the vblank, most of it the car's
+picture (some 740 cycles, every NMI). Sending both colours in those
+frames would have passed dot 280 in most. So the NMI now skips a car's
+picture its tiles already have (`net_car_in`, 83% of the race's NMIs),
+forgotten at the reset, a race's start and end and after an NMI whose
+six bytes (`$06EE`) went to the cars' tiles, which a probe of every PPU
+write below `$0200` found once (the second race's first NMI); and with
+both tiles due, the column's colours go too when the picture was
+skipped. `net_f17d` returns for `$F17D` with both tiles due (writing
+`$A4`, which `test_the_same_race` caught it leaving). For the room,
+`NET_PAGE_MAP` moved to `$6E00` and NETFAST starts at `$7300` (3,328
+bytes, 110 free); `net_race_wait`, `net_race_over` and `net_f17d` are in
+it now. In Mesen, 8 races, no session: 16 frames late in all (0 to 6 a
+race; 85 before), the picture on by dot 112 (124 before; the original
+142). `test_the_same_race`: 3 ticks late of 2,817 (10 before). Two Mesens in a session,
+race 1: 1 late of some 3,200 a side, dot 49, no desync. `make bench`:
+0.5 dropped in 100 as before (race 20 3.5, was 4.3). `make test` 28
+passed. On a real NES that build broke the status bar (its lines
+flashing, the playfield's top in them, a blue bar in the countdown, once
+one at the foot): the lighter NMI reached the sprite-0 wait before the
+pre-render line cleared the last hit, and split in the vblank (Mesen's
+screenshots showed it too; I had read only the probes' numbers). Fixed
+by spending the skipped cycles after `$2001` (`NET_CAR_CYCLES`); a wait
+for the hit to clear failed `test_the_status_bar_holds_in_frames_with_no_nmi`
+(a long NMI past the hit waited a frame). After: split at line 8 or 9 in
+all but 1 frame of race 1 (6 with no skip), status bars as the
+original's in every screenshot of 8 races, colours late in 20 frames of
+the 8, two Mesens in a session 1 late a side, `make test` 28 passed.
+On a real NES (2026-12-06): the top and the foot steady again. The bar
+left at the right edge, there while paused at the finish too, is the
+original's: its playfield wraps in one 256-pixel screen, and the NES
+blanks only the left 8 pixels, so the right edge shows the column kept
+for the other side (the original's countdown in Mesen, frame 1500: a
+block of water at the right edge). Left as it is, by the user's choice.
+
+**The colours at the scroll's edges (2026-12-05).** In Mesen, the
+original: the race's NMI sends the colours (`$048F`, 8 rows of 8) as
+`$F17D` allows, 5 rows a frame, 3 with a row or a column of tiles, none
+with both, 101 cycles a row; and the builders queue all 8 rows for each
+row or column that changed. The colours on the screen were not the
+game's as the picture began in 816 of 2,876 race frames (race 1); the
+netplay ROM the same (838). Sending the whole at once does not fit (808
+cycles, some 525 left after the last write); sending what changed does:
+the builders' ends (`lda #$08 / sta $04D0`, six of them in banks 1, 3
+and 6) jump to `net_attr_row_built` / `net_attr_col_built` in the PRG
+RAM, and `net_91ff` to `net_attrs`, after `$91FF`. A first version sent
+a row and a column whenever both were noted: Mesen's `$2007` log said
+the vblank had room, but `tests/test_ticks.py` failed: the picture on
+past the scroll's copy in 12 frames of a simulated session. The race's
+NMI turns it on after the sprites' DMA, 513 cycles after its last write,
+so the deadline is `$2001` before dot 280 of the pre-render line; the
+netplay ROM before this already reached dot 272 there (the race's first
+frame), the original 142. Now: the column by +32, two bytes an address
+(some 130 cycles); with both tiles due, the row's colours only and the
+column's next NMI; and the queue the track's drawing leaves cleared at
+`net_race_wait` (the drawing writes all 64 bytes itself). After, in
+Mesen, 8 races, no session: colours late in 2 to 22 frames a race (the
+original 600 to 870), the picture on by dot 124 at the latest (the
+original's 142). Two Mesens in a session through race 1: 7 of 3,258,
+dot 60. `make bench`, all 40 in a session: 0.5 dropped in 100 (0.6
+before; race 20 4.3). `make test` 28 passed (`test_the_same_race` leaves the queue,
+`$04CF`-`$04D1`, out, and holds the late colours under a twentieth of
+the original's). `tools/same_race.py` against the build before:
+12 of 40 alike for 3,000 ticks; the rest part only in a new row's tiles,
+read from `$200F` (`PPUDATA`) past the map's end, whose value the
+colours' writes change (README.md, "To do", the tiles read from the PPU).
 
 **The shop's jumps, found and fixed (2026-12-05).** The shop jumped once
 as it loaded and at each button press (a real NES, 2026-12-04, after

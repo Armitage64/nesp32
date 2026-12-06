@@ -28,6 +28,13 @@ RACE_TICKS = 3500
 CAR_PICTURE = slice(0x01, 0x81)
 FAR_TARGET = slice(0xA8, 0xAA)
 CARS_WRITTEN = 8
+# The playfield's colours (attributes) as the game keeps them, the
+# screen's $23C0-$23FF, and the original's queue of them for the NMIs
+# ($04CF-$04D1), which the netplay ROM leaves for the row or column that
+# changed (net/fast.inc, net_attrs).
+ATTRS = slice(0x048F, 0x04CF)
+ATTRS_QUEUE = slice(0x04CF, 0x04D2)
+PLAYFIELD = 0                           # the console's first nametable
 
 
 def digest(nes):
@@ -40,16 +47,28 @@ def race_digest(nes):
     for its NMI to write to the CHR RAM, and the netplay ROM writes it
     from code instead, and FAR_TARGET, which the netplay ROM's far calls
     in the race do not write (net/fast.inc): with the tiles every sprite
-    shows, as the CHR RAM has them. (Only the RAM is the same as the race starts:
-    each car's tiles are written again within 4 ticks, CARS_WRITTEN.)"""
+    shows, as the CHR RAM has them; and the attributes' queue, which the
+    netplay ROM does not use. (Only the RAM is the same as the race starts:
+    each car's tiles are written again within 4 ticks, CARS_WRITTEN.) Last,
+    how many of the 64 bytes of colours on the playfield's screen are not
+    the game's yet: not compared, the original's are often late."""
     ram = bytearray(nes.ram)
     ram[CAR_PICTURE] = bytes(len(ram[CAR_PICTURE]))
     ram[FAR_TARGET] = bytes(len(ram[FAR_TARGET]))
+    ram[ATTRS_QUEUE] = bytes(len(ram[ATTRS_QUEUE]))
     table = 0x1000 if nes.ctrl & 0x08 else 0
     shown = b"".join(bytes(nes.vram[table + 16 * nes.oam[n + 1]:table + 16 * nes.oam[n + 1] + 16])
                      for n in range(0, 256, 4) if nes.oam[n] < 0xEF)
     return (hashlib.sha1(bytes(ram[:0x100]) + bytes(ram[0x200:])).hexdigest(),
-            hashlib.sha1(shown).hexdigest(), nes.nametable, nes.ram[NMI_MODE_NUMBER])
+            hashlib.sha1(shown).hexdigest(), nes.nametable, nes.ram[NMI_MODE_NUMBER],
+            late_colours(nes))
+
+
+def late_colours(nes):
+    """The bytes of the playfield's colours on its screen that are not the
+    game's."""
+    shown = nes.tiles(0x3C0, 64, PLAYFIELD)
+    return sum(a != b for a, b in zip(shown, nes.ram[ATTRS]))
 
 
 def test_the_same_game_from_the_title(console, net_console):
@@ -85,7 +104,13 @@ def test_the_same_race(console, net_console):
     assert end > 2000
     for each in (first, second):
         each[:CARS_WRITTEN] = [(state[0], None) + state[2:] for state in each[:CARS_WRITTEN]]
-    assert first[:end + 1] == second[:end + 1]
+    assert [state[:4] for state in first[:end + 1]] == [state[:4] for state in second[:end + 1]]
+    # The colours: the original's a tick or more late after each change,
+    # the netplay ROM's at once, but for a column held back a tick when a
+    # row and a column of tiles were due too, and a car's picture.
+    late = [sum(1 for state in each[:end] if state[4]) for each in (first, second)]
+    assert late[0] > 300
+    assert late[1] < late[0] / 20
 
 
 def test_the_mmc5_is_set_up(net_console):
