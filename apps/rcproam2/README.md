@@ -844,8 +844,9 @@ PLAN.md, "Next session", has these in order, with what to try first.
   part, one way to the desync seen once at the game's end. To look at:
   where in the map it happens and how often, whether the tile ever shows,
   and reading 0 there in place of `$2007` in a session.
-- **The stalls: the Wi-Fi.** In play the stalls are most of what is lost
-  (45 in a race of 2,675 frames, against 1 frame dropped), and with a
+- **The stalls: the Wi-Fi.** In play the stalls are all of what is lost
+  (at line 14, 2026-12-06: 79 in 2,507 race frames and 68 in 2,761, the
+  delay 2 to 5, none dropped; at 21, 45 in 2,675), and with a
   nesp32 on each end the nesp32s raise the delay to 4 or 5, from the
   Sticks' 2.4 GHz round trips ("What has been learned"). Next: the
   router's 2.4 GHz channel moved off the crowded 5 and 6 (to 1 or 11), the
@@ -853,11 +854,14 @@ PLAN.md, "Next session", has these in order, with what to try first.
   outages 2 minutes apart in a Mesen session (each the delay to 5 and a
   minute back to 2): the Stick's log in a Mesen session to say whose. Not
   this game's alone: `docs/TODO.md`, the access point.
-- **The frame time**, what is left: in play 1 frame dropped in 2,675 (race
-  1, Mesen against a real NES, the last build, but with the line at 21:
-  to measure again at 14, now that the bridge has it, #118); in the
+- **The frame time**, what is left: in play none dropped at line 14
+  (2026-12-06, `e23a8a1`, Mesen against a real NES, two runs of race 1:
+  0 in 2,507 and 0 in 2,761 race frames; at 21 it was 1 in 2,675). The
+  longest NMI 29,323 cycles, 457 short of a frame: the margin to keep if
+  anything is added to the race. The split at its line in all race
+  frames but 2; the picture on by dot 91 of the pre-render line. In the
   simulation 0.5 in 100 over the 40 races (the original 0.4), race 20 the
-  worst at 3.5 (2026-12-06).
+  worst at 3.5.
   Smaller cuts are in PLAN.md (the attributes unrolled, `$B994`, the far
   calls left), and the full-duplex link in `docs/TODO.md`.
 - **The delay.** A delay held at 3 is not the answer (tried, dropped);

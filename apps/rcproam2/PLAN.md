@@ -520,9 +520,7 @@ link) is the firmware's, for every game.
 
 Next, in order (README.md, "To do", has each with what to try first):
 
-1. **`make measure` again at 14**: a race or two, Mesen against a real NES,
-   with the bridge restarted since #118 (its log says `line 14`). The
-   figures so far are at 21.
+1. ~~**`make measure` again at 14**~~ done 2026-12-06 (below).
 2. **The network**: the user's Wi-Fi change (the router's 2.4 GHz channel
    off 5 and 6, the Sticks nearer), then the idle pings and both Sticks'
    logs again; the outages 2 minutes apart in a Mesen session.
@@ -541,6 +539,18 @@ EverDrive too) and `build/rcproam2_measure.lua` (one Script Window, beside
 the bridge's log in `LuaScriptData/nesp32/bridge.log`. Before a pull
 request: `make test` (28 tests), and `tools/same_race.py` against the
 build before for any change to the race's work.
+
+**`make measure` at line 14 (2026-12-06).** Mesen against a real NES,
+`e23a8a1`, the bridge at line 14 (its log), race 1 twice: 0 frames
+dropped in 2,507 and in 2,761 race frames (at 21: 1 in 2,675); 79 and 68
+stalls (3.2 and 2.5 in 100; the delay 4 to 5 in the first, 2 to 3 in
+the second, the network needing 3 to 5 frames now and then); 0 and 1
+catch-ups. The split at line 8 in every race frame but 2 (the race's
+first at 12); the picture on by dot 91 of the pre-render line at the
+latest; NMIs 23,850 cycles on average, 29,323 at most (457 short of the
+frame). The frames with fewer than 9 black rows at the top are cars'
+sprites over the status bar, the original's own. What is left in play
+is the network.
 
 **The right edge's column, and the cars' pictures (2026-12-06).** The
 user tried the build above on a real NES and in Mesen: the colours'
