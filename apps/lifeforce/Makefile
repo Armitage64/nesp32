@@ -1,0 +1,93 @@
+# Life Force build.
+#
+#   make            build/lifeforce.nes, the original, made from the
+#                   converted source
+#   make verify     check it against the ROM's SHA-512
+#   make trace      tools/entries.txt again, from the game run in Mesen
+#                   (tools/trace.py; some minutes)
+#   make patches    write patches/ again from the sources in build/src
+#   make clean
+#
+# The game is not here. There is no disassembly of it to start from, so
+# tools/convert.py makes one: ca65 source in build/gen, every byte of it
+# from baserom.nes, which whoever builds has to put here, with the names
+# and comments of tools/game.map. The source is copied to build/src, and
+# patches/ (none yet) puts the netplay's lines into the copy, each under
+# .ifdef NETPLAY, so lifeforce.nes stays the original, byte for byte.
+# The netplay ROM is to come (PLAN.md, "The work").
+
+PYTHON ?= $(if $(wildcard ../../.venv/bin/python),../../.venv/bin/python,python3)
+BUILD ?= build
+ROM := $(BUILD)/lifeforce.nes
+# Life Force (USA), with its iNES header.
+SHA512_ORIGINAL := 0bdfc5c0a0d4a117e82086f249d63b2520f9fc5258072ce35d87d90933630574a21801807c4970c51228cb1b82c487f5fa11a63075879090b69666f04ce9f98b
+BASEROM ?= baserom.nes
+GEN := $(BUILD)/gen
+SRC := $(BUILD)/src
+CONVERTED := $(BUILD)/converted.stamp
+UPSTREAM := $(BUILD)/upstream.stamp
+PATCHED := $(patsubst patches/%.patch,%,$(wildcard patches/*.patch))
+NAMES := header lifeforce
+SOURCES := $(NAMES:%=$(SRC)/%.asm)
+OBJECTS := $(NAMES:%=$(BUILD)/orig/%.o)
+
+.PHONY: all verify trace patches clean
+
+all: $(ROM)
+
+.SECONDARY:
+
+$(BUILD) $(BUILD)/orig:
+	mkdir -p $@
+
+$(CONVERTED): tools/convert.py tools/game.map tools/entries.txt $(BASEROM) | $(BUILD)
+	rm -rf $(GEN) $(BUILD)/convert
+	$(PYTHON) tools/convert.py $(BASEROM) $(BUILD)/convert
+	mv $(BUILD)/convert/src $(GEN)
+	rmdir $(BUILD)/convert
+	touch $@
+
+# The converted sources, copied and patched. A patch that has changed
+# makes them again.
+$(UPSTREAM): $(CONVERTED) $(PATCHED:%=patches/%.patch)
+	rm -rf $(SRC)
+	cp -R $(GEN) $(SRC)
+	for name in $(PATCHED); do patch -s -p1 -d $(BUILD) < patches/$$name.patch || exit 1; done
+	touch $@
+
+$(SOURCES): $(UPSTREAM) ;
+
+$(BASEROM):
+	@echo "no $(BASEROM): the game is built from the ROM"; exit 1
+
+$(BUILD)/orig/%.o: $(SRC)/%.asm | $(BUILD)/orig
+	ca65 --debug-info -o $@ $<
+
+$(ROM): $(OBJECTS) lifeforce.cfg
+	ld65 -C lifeforce.cfg --dbgfile $(BUILD)/lifeforce.dbg -o $@ $(OBJECTS)
+
+verify: $(ROM)
+	@test "$$(shasum -a 512 $(ROM) | cut -d' ' -f1)" = "$(SHA512_ORIGINAL)" \
+		&& echo "$(ROM) matches the original" \
+		|| { echo "$(ROM) differs from the original"; exit 1; }
+
+trace: $(BASEROM)
+	$(PYTHON) tools/trace.py $(BASEROM) tools/entries.txt
+
+# What a source in build/src has that the converted one has not.
+PATCH_OF = diff -U0 --label a/src/$(1).asm --label b/src/$(1).asm \
+	$(GEN)/$(1).asm $(SRC)/$(1).asm
+
+patches: $(UPSTREAM)
+	mkdir -p patches
+	$(foreach name,header lifeforce,$(call PATCH_OF,$(name)) > patches/$(name).patch; test $$? -le 1;)
+
+# Not while build/src has changes that patches/ has not.
+clean:
+	@if [ -f $(UPSTREAM) ] && [ -d $(GEN) ]; then \
+		for name in $(PATCHED); do \
+			$(call PATCH_OF,$$name) | cmp -s - patches/$$name.patch || { \
+				echo "$(SRC)/$$name.asm has changes that patches/ has not:" \
+					"make patches, or delete $(BUILD) yourself"; exit 1; }; \
+		done; fi
+	rm -rf $(BUILD)

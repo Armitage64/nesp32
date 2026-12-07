@@ -29,25 +29,44 @@ local BITS = {a = 0x01, b = 0x02, select = 0x04, start = 0x08,
 
 -- The title by tick (player 1): the Konami code, Select, Start. The title
 -- is up from about frame 150; its demo starts at about 290.
+-- PROBE_PLAYERS (1 or 2, default 2), PROBE_KONAMI (0 for none),
+-- PROBE_PAUSE (1: player 1 pauses for a second every 1500 ticks),
+-- PROBE_IDLE (1: press nothing at all: the title and its demo).
+local PLAYERS = tonumber(os.getenv("PROBE_PLAYERS") or "2")
+local KONAMI = os.getenv("PROBE_KONAMI") ~= "0"
+local PAUSE = os.getenv("PROBE_PAUSE") == "1"
+local IDLE = os.getenv("PROBE_IDLE") == "1"
 local T0 = 140
 local title = {}
-for i, k in ipairs({"up","up","down","down","left","right","left","right","b","a"}) do
-  title[T0 + i * 8] = k
+if KONAMI then
+  for i, k in ipairs({"up","up","down","down","left","right","left","right","b","a"}) do
+    title[T0 + i * 8] = k
+  end
 end
-title[T0 + 100] = "select"
-title[T0 + 130] = "start"
+-- With no presses the demo starts some 240 ticks from power-on; a press
+-- on the title puts it off.
+local t1 = KONAMI and T0 + 100 or T0 + 20
+if PLAYERS == 2 then title[t1] = "select" end
+title[t1 + 30] = "start"
 local PLAY = T0 + 300
 
 -- Play: B and A on alternate ticks, up and down, forward and back; player
--- 2 the mirror. They die often and keep no power-ups.
+-- 2 the mirror. They die often and keep no power-ups. After a game over,
+-- Start now and then for the screens after it.
 function held(t, port)
   local b = {}
+  if IDLE or (PLAYERS == 1 and port == 1) then return b end
   if t < PLAY then
     if port == 0 then
       for s, k in pairs(title) do if t >= s and t < s + 3 then b[k] = true end end
     end
     return b
   end
+  if port == 0 and ((PAUSE and t % 1500 < 3) or (PAUSE and t % 1500 >= 60 and t % 1500 < 63)) then
+    b.start = true
+    return b
+  end
+  if port == 0 and t % 400 < 3 and ram(0x18) ~= 5 then b.start = true; return b end
   if t % 4 < 2 then b.b = true else b.a = true end
   local k = (t // 60) % 4
   if k == 0 then b.up = true elseif k == 2 then b.down = true end
@@ -153,6 +172,17 @@ local function ranges(set)
   return table.concat(t, " ")
 end
 
+-- PROBE_TRACE=1: every instruction run in ROM, by bank, to seen.txt
+-- (tools/trace.py). The bank is the last written to $8000-$FFFF.
+local TRACE = os.getenv("PROBE_TRACE") == "1"
+local seen, bank = {}, 0
+if TRACE then
+  emu.addMemoryCallback(function(a, v) bank = v & 7 end, emu.callbackType.write, 0x8000, 0xFFFF)
+  emu.addMemoryCallback(function(a)
+    seen[(a >= 0xC000 and 7 or bank) * 0x10000 + a] = true
+  end, emu.callbackType.exec, 0x8000, 0xFFFF)
+end
+
 -- The sample channel: any write to $4010-$4013, or $4015 with bit 4.
 local apu = {}
 emu.addMemoryCallback(function(a, v)
@@ -180,6 +210,12 @@ emu.addEventCallback(function()
     save("apu.txt", table.concat(apu, "\n") .. "\n")
     save("dumps.txt", table.concat(dumps, "\n") .. "\n")
     save("sound.txt", ranges(soundw) .. "\n")
+    if TRACE then
+      local t = {}
+      for k, _ in pairs(seen) do t[#t + 1] = string.format("%d %d", k >> 16, k & 0xFFFF) end
+      table.sort(t)
+      save("seen.txt", table.concat(t, "\n") .. "\n")
+    end
     emu.stop(0)
   end
   frame = frame + 1

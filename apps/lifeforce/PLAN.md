@@ -58,8 +58,8 @@ below was read off the ROM with py65's disassembler and watched in Mesen.
 - **The controllers** are read once, in `$EE2F`, each port's D0 and D1
   ORed (a Famicom's pads), into `$04` and `$05`; held in `$F1`/`$F2`,
   newly pressed in `$F5`/`$F6`. With `$1D` clear (1 PLAYER) port 2 is
-  ORed into player 1. The pause (`$EE78`) looks at player 1's presses
-  alone, so only player 1 can pause, as in Contra.
+  ORed into player 1. The pause (`$FD81`, `$24`) looks at player 1's
+  Start alone, so only player 1 can pause, as in Contra.
 - **No samples.** No write to `$4010`-`$4013`, nor one to `$4015` with
   the sample channel's bit, in all the play below (some 100,000 frames of
   play for two over the six stages). A play for one wrote `$4011` (the
@@ -155,10 +155,16 @@ the MMC3's; the vertical mirroring is set at the reset.
 
 ## The work
 
-1. **The build.** `tools/trace.py`, `tools/convert.py` and `tools/game.map`
-   from Rescue Rangers': a trace of the game's code from play of all six
-   stages for one and for two, the title and a game over; ca65 source of
-   the whole ROM in `build/gen`; `make verify` against the SHA-512 above.
+1. **The build.** Done (2026-12-07): `make && make verify` rebuilds the
+   original byte for byte from source that `tools/convert.py` (Rescue
+   Rangers', for a UxROM, with the dispatcher's tables of addresses)
+   makes from the ROM, `tools/game.map` and `tools/entries.txt`.
+   `tools/trace.py` (`make trace`, some 2 minutes) runs the game in Mesen,
+   not on py65, which has no sprite 0 yet: the title and its demo, a game
+   for one to a game over and the continue, and each stage for one and
+   for two, with the pause. It saw 9,622 instructions; 24.6 KB of the
+   128 KB is placed as code, the rest written as bytes. Not traced yet:
+   the end of the game, and stages past the one poked in.
 2. **The simulated console** (`tests/console.py`), from Contra's (UxROM,
    then the MMC3) with R.C. Pro-Am II's sprite-0 hit: the game waits for
    it in its work and in its split, and would hang without it.
