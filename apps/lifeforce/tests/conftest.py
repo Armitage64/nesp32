@@ -32,3 +32,14 @@ def console(build):
     def make(**kwargs):
         return Console(str(build / "lifeforce.nes"), str(build / "lifeforce.dbg"), **kwargs)
     return make
+
+
+@pytest.fixture
+def net_console(build):
+    """Make a Console on the netplay ROM."""
+    from console import Console
+
+    def make(**kwargs):
+        return Console(str(build / "lifeforce_net.nes"),
+                       [str(build / "lifeforce_net.dbg"), str(build / "lifeforce.dbg")], **kwargs)
+    return make

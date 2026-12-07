@@ -1,7 +1,9 @@
 # Life Force build.
 #
 #   make            build/lifeforce.nes, the original, made from the
-#                   converted source
+#                   converted source, and build/lifeforce_net.nes, the
+#                   netplay ROM: so far the game on an MMC3 with PRG RAM
+#                   (net/cart.inc), with no session yet
 #   make verify     check it against the ROM's SHA-512
 #   make test       the simulation's tests (pytest, py65)
 #   make trace      tools/entries.txt again, from the game run in Mesen
@@ -13,13 +15,14 @@
 # tools/convert.py makes one: ca65 source in build/gen, every byte of it
 # from baserom.nes, which whoever builds has to put here, with the names
 # and comments of tools/game.map. The source is copied to build/src, and
-# patches/ (none yet) puts the netplay's lines into the copy, each under
-# .ifdef NETPLAY, so lifeforce.nes stays the original, byte for byte.
-# The netplay ROM is to come (PLAN.md, "The work").
+# patches/ puts the netplay's lines into the copy, each under .ifdef
+# NETPLAY, so lifeforce.nes stays the original, byte for byte. The session
+# is to come (PLAN.md, "The work").
 
 PYTHON ?= $(if $(wildcard ../../.venv/bin/python),../../.venv/bin/python,python3)
 BUILD ?= build
 ROM := $(BUILD)/lifeforce.nes
+NET_ROM := $(BUILD)/lifeforce_net.nes
 # Life Force (USA), with its iNES header.
 SHA512_ORIGINAL := 0bdfc5c0a0d4a117e82086f249d63b2520f9fc5258072ce35d87d90933630574a21801807c4970c51228cb1b82c487f5fa11a63075879090b69666f04ce9f98b
 BASEROM ?= baserom.nes
@@ -31,14 +34,16 @@ PATCHED := $(patsubst patches/%.patch,%,$(wildcard patches/*.patch))
 NAMES := header lifeforce
 SOURCES := $(NAMES:%=$(SRC)/%.asm)
 OBJECTS := $(NAMES:%=$(BUILD)/orig/%.o)
+NET_OBJECTS := $(NAMES:%=$(BUILD)/net/%.o)
+NET_SOURCES := $(wildcard net/*.inc)
 
 .PHONY: all verify test trace patches clean
 
-all: $(ROM)
+all: $(ROM) $(NET_ROM)
 
 .SECONDARY:
 
-$(BUILD) $(BUILD)/orig:
+$(BUILD) $(BUILD)/orig $(BUILD)/net:
 	mkdir -p $@
 
 $(CONVERTED): tools/convert.py tools/game.map tools/entries.txt $(BASEROM) | $(BUILD)
@@ -64,8 +69,15 @@ $(BASEROM):
 $(BUILD)/orig/%.o: $(SRC)/%.asm | $(BUILD)/orig
 	ca65 --debug-info -o $@ $<
 
+$(BUILD)/net/%.o: $(SRC)/%.asm $(NET_SOURCES) | $(BUILD)/net
+	ca65 -D NETPLAY --debug-info -I net -o $@ $<
+
 $(ROM): $(OBJECTS) lifeforce.cfg
 	ld65 -C lifeforce.cfg --dbgfile $(BUILD)/lifeforce.dbg -o $@ $(OBJECTS)
+
+$(NET_ROM): $(NET_OBJECTS) net/lifeforce_net.cfg
+	ld65 -C net/lifeforce_net.cfg --dbgfile $(BUILD)/lifeforce_net.dbg \
+		-m $(BUILD)/lifeforce_net.map -o $@ $(NET_OBJECTS)
 
 verify: $(ROM)
 	@test "$$(shasum -a 512 $(ROM) | cut -d' ' -f1)" = "$(SHA512_ORIGINAL)" \

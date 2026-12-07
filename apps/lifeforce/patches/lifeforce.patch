@@ -1,0 +1,25 @@
+--- a/src/lifeforce.asm
++++ b/src/lifeforce.asm
+@@ -4,0 +5,3 @@
++.ifdef NETPLAY
++.include "cart.inc" ; the MMC3, and FREE_7_3F3B's code (net/cart.inc)
++.endif
+@@ -18831,0 +18835,4 @@
++.ifdef NETPLAY
++    jmp net_set_bank    ; on the netplay ROM's MMC3 (net/cart.inc); the same length, so nothing moves
++    .byte $FF,$FF,$FF,$FF
++.else
+@@ -18834,0 +18842 @@
++.endif
+@@ -19117,0 +19126,3 @@
++.ifdef NETPLAY
++    jsr net_lag_leave   ; the same, and a switch broken into begun again (net/cart.inc)
++.else
+@@ -19118,0 +19130 @@
++.endif
+@@ -21728,0 +21741,3 @@
++.ifdef NETPLAY
++    .addr NMI, net_cart_start, L7_E7D1 ; the MMC3 set up first (net/cart.inc)
++.else
+@@ -21729,0 +21745 @@
++.endif

@@ -206,6 +206,7 @@ class Console:
         self.banks = [0x11, 0x13, 0x15, 0x17, 0x19, 0x1B, 0x05, 0x09]
         self.mirroring = None       # 0 vertical, 1 horizontal: none written yet
         self.prg_ram_on = False
+        self.irq_enables = 0
         self.ram = self.bus.ram
         self.vram = bytearray(0x4000)
         self.oam = bytearray(256)
@@ -368,6 +369,8 @@ class Console:
                 self.mirroring = value & 1
             else:
                 self.prg_ram_on = value & 0xC0 == 0x80
+        elif address >= 0xE000 and not even:
+            self.irq_enables += 1           # the scanline counter's IRQ turned on
 
     def _map_mmc3(self):
         self.bus.map_mmc3(self.banks[6], self.banks[7], bool(self.bank_select & 0x40))

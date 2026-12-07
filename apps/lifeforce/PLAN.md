@@ -176,8 +176,17 @@ the MMC3's; the vertical mirroring is set at the reset.
    with its split; the original not the same on two consoles; with the
    main loop's stir left out, the same game at frames 7% shorter and 5%
    longer.
-3. **The MMC3 cartridge**, as Contra's: no session yet, and the netplay
-   ROM the original's game tick for tick (the probe's sums, and a test).
+3. **The MMC3 cartridge.** Done (2026-12-07): `build/lifeforce_net.nes`,
+   256 KB on an MMC3 with 8 KB of PRG RAM, an NES 2.0 header
+   (`net/cart.inc`, `net/lifeforce_net.cfg`, `patches/`). The fixed bank
+   keeps only the reset's setting of the MMC3, in `FREE_7_3F3B` (64 of
+   its 149 bytes); the bank switch and the lag's repair of a switch it
+   broke into (Contra's `net_lag_leave`) run from the PRG RAM, copied
+   there from bank 8 before the game's reset. In the simulation the same
+   game as the original tick for tick, power-on through 1,500 ticks of
+   stage 1 for two, and a lag that breaks into a switch before any of its
+   instructions leaves it right (a test that fails without the repair).
+   In Mesen, stage 3 for two plays with its picture and split.
 4. **The session and the menu**: the exchange at `$E7B4`; a stall that
    runs the sound and still makes the split, as the lag's path does; the
    main loop still and `$2D` stirred once a tick; the title's 2 PLAYERS
