@@ -3,6 +3,7 @@
 #   make            build/lifeforce.nes, the original, made from the
 #                   converted source
 #   make verify     check it against the ROM's SHA-512
+#   make test       the simulation's tests (pytest, py65)
 #   make trace      tools/entries.txt again, from the game run in Mesen
 #                   (tools/trace.py; some minutes)
 #   make patches    write patches/ again from the sources in build/src
@@ -31,7 +32,7 @@ NAMES := header lifeforce
 SOURCES := $(NAMES:%=$(SRC)/%.asm)
 OBJECTS := $(NAMES:%=$(BUILD)/orig/%.o)
 
-.PHONY: all verify trace patches clean
+.PHONY: all verify test trace patches clean
 
 all: $(ROM)
 
@@ -70,6 +71,14 @@ verify: $(ROM)
 	@test "$$(shasum -a 512 $(ROM) | cut -d' ' -f1)" = "$(SHA512_ORIGINAL)" \
 		&& echo "$(ROM) matches the original" \
 		|| { echo "$(ROM) differs from the original"; exit 1; }
+
+# On every core if this Python has pytest-xdist (conftest.py at the top of
+# nesp32 starts the longest first).
+XDIST = $(shell $(PYTHON) -c 'import xdist' 2>/dev/null \
+	&& printf '%s' '-n auto --dist load --maxschedchunk 1')
+
+test:
+	$(PYTHON) -m pytest $(XDIST) -q tests
 
 trace: $(BASEROM)
 	$(PYTHON) tools/trace.py $(BASEROM) tools/entries.txt

@@ -165,9 +165,17 @@ the MMC3's; the vertical mirroring is set at the reset.
    for two, with the pause. It saw 9,622 instructions; 24.6 KB of the
    128 KB is placed as code, the rest written as bytes. Not traced yet:
    the end of the game, and stages past the one poked in.
-2. **The simulated console** (`tests/console.py`), from Contra's (UxROM,
-   then the MMC3) with R.C. Pro-Am II's sprite-0 hit: the game waits for
-   it in its work and in its split, and would hang without it.
+2. **The simulated console.** Done (2026-12-07): `tests/console.py` is
+   Contra's (UxROM, and the MMC3 for later) with sprite 0's hit, whose
+   flag stands until the next vblank ends, as the game's waits need; the
+   waits on it are skipped rather than stepped (some 100 frames a second
+   of play for two). Against Mesen, with the same buttons by the tick and
+   the main loop still in both: the same RAM at every tick's controller
+   read for 2,500 ticks, power-on to stage 1 for two, but for scratch, the
+   stack, the sound's and the split's timing. `make test`: a game for two
+   with its split; the original not the same on two consoles; with the
+   main loop's stir left out, the same game at frames 7% shorter and 5%
+   longer.
 3. **The MMC3 cartridge**, as Contra's: no session yet, and the netplay
    ROM the original's game tick for tick (the probe's sums, and a test).
 4. **The session and the menu**: the exchange at `$E7B4`; a stall that
