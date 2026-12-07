@@ -3,10 +3,17 @@
 What was found out about Life Force (Konami, 1988, the US release) before
 any work on its netplay ROM, and the plan for that work. Life Force is a
 shooter for two played at once, on one screen: each player has a ship,
-and the two scroll through the stage together. Everything here was
-measured in Mesen 2 on the original ROM, or on the original with a few
-bytes changed to stand in for a session (`probes/`), with scripted play
-and no session (2026-12-07). Nothing has been tried on hardware.
+and the two scroll through the stage together. The measurements in "The
+ROM" to "The cartridge" were made in Mesen 2 on the original ROM, or on
+the original with a few bytes changed to stand in for a session
+(`probes/`), with scripted play and no session, before the work.
+
+**Where it stands** (2026-12-07): steps 1 to 5 of "The work" are done:
+the netplay ROM has its session, its menu and two faster routines, and has
+played in the simulation, in Mesen against `host/peer_player.py` and
+between two Mesens. Nothing has been tried on hardware, and the release
+(the patch, the web site, the docs' lists) is held. `README.md` says what
+the netplay ROM is now and what was learned; this file, how it got there.
 
 The short of it: a good candidate. Its NMI is built as Contra's is, and
 Contra's port is the model for nearly all of it: the exchange at the

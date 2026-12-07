@@ -1,0 +1,382 @@
+# Life Force for two consoles
+
+Konami's Life Force (NES, 1988, the US release) is a shooter for two
+played at once, on one screen. This is its netplay ROM for nesp32: each
+player on a console of their own, each console with a nesp32 on
+controller port 2.
+
+**It has not been played on hardware yet.** What has been tried, and
+where (December 2026):
+
+- **In Mesen, against `host/peer_player.py`** as the other console: a
+  session through stage 1, which worked and felt responsive (2026-12-07).
+- **Two Mesens in a session** (`tools/mesen_pair.py`, paced to the NES's
+  frame rate, on one computer by address): stage 1, and stage 3 with
+  power-ups, each console the same game as the other at every tick.
+- **One Mesen with the bridge's idle peer:** the menu, HOST GAME, the
+  line at 14 cycles a bit, a game for two; and LOCAL GAME.
+- **The simulation** (py65: two consoles, each with nesp32's firmware
+  built for this computer, and a network between): sessions on networks
+  slow, jittery and lossy, the menu by code and by address, the digests
+  and their dumps (`make test`).
+
+How far a session goes past stage 1 or stage 3, a game over in one, and
+the CONTINUE screen in one have not been tried anywhere yet ("Not done").
+
+`PLAN.md` has what was found out before the work began, the measurements
+the work was guided by, and each step of it as it was done.
+
+## Building
+
+You need your own copy of the US release, as `baserom.nes` here. It is
+not in the repository (`*.nes` is ignored).
+
+```sh
+make && make verify     # build/lifeforce.nes, and its SHA-512 checked;
+                        # build/lifeforce_net.nes, the netplay ROM;
+                        # build/lifeforce_net_slow.nes, the same with the
+                        # game's own routines where the netplay has faster ones
+make test               # the simulation's tests
+make trace              # tools/entries.txt again, from the game in Mesen
+make probe-roms         # the probes' builds ("Measuring")
+```
+
+The ROM's SHA-512 is in the Makefile (`SHA512_ORIGINAL`); its SHA-1 is
+`56167c8fb79645b830934aba5f916d44bb36cad6`.
+
+There is no disassembly of the game to start from, so the build makes one,
+as Rescue Rangers' does. `tools/trace.py` runs the game in Mesen and notes
+every instruction it runs (`tools/entries.txt`); `tools/convert.py`
+follows the code from there and from the names in `tools/game.map`, and
+writes ca65 source of the whole ROM to `build/gen`, every byte from
+`baserom.nes`. None of the game is in the repository: only addresses,
+names and comments. The trace runs in Mesen, not on py65 as Rescue
+Rangers' does, because the game waits for sprite 0's hit, which py65 did
+not have when the trace was made. It has seen 9,622 instructions: the
+title and its demo, a game for one to a game over and the continue, and
+each of the six stages for one and for two, with the pause. Some 24.6 KB
+of the 128 KB of PRG ROM is placed as code; the rest is written as bytes,
+which rebuild the ROM all the same. The end of the game is not traced.
+
+`tools/game.map` is in the repository although `*.map` is ignored (for
+ld65's maps): it was added with `git add -f`, as Rescue Rangers' was.
+
+**Changing the game's source.** `patches/` holds the netplay's lines, as
+diffs with no lines of context, so they apply by line number alone: a
+change to `tools/game.map` or `tools/entries.txt` that moves the converted
+source's lines would put them in the wrong place. `tools/net_edits.py`
+puts the same lines into `build/src` from `build/gen` by what they
+replace, wherever it has moved to; after such a change:
+
+```sh
+rm -rf patches build/src build/upstream.stamp
+make build/upstream.stamp && python3 tools/net_edits.py && make patches && make
+```
+
+A new change to the game is made in `tools/net_edits.py`, and `patches/`
+written from it so.
+
+## The cartridge
+
+The game's own board is a UxROM: 128 KB of PRG ROM in eight banks of
+16 KB, the last fixed at $C000, 8 KB of CHR RAM, vertical mirroring, and
+no PRG RAM. The fixed bank has 149 bytes free (`FREE_7_3F3B`), and the
+whole ROM some 1.7 KB, in pieces.
+
+So the netplay ROM is on an MMC3 (mapper 4) with 256 KB of PRG ROM, 8 KB
+of PRG RAM and the game's 8 KB of CHR RAM, with an NES 2.0 header, as
+Contra's is (`net/cart.inc`, `net/lifeforce_net.cfg`).
+
+- **The banks.** The game's banks 0 to 6 are the MMC3's 8 KB banks two by
+  two, R6 at $8000 and R7 at $A000; its fixed bank 7 is the MMC3's last
+  two, the last in the file. Bank 8 (after bank 6 in the file) holds the
+  PRG RAM's image, and bank 9 the menu; banks 10 to 15 are empty. Each
+  bank begins with its own number, as the game's do: `LDA $8000` is how
+  the game tells which bank is in.
+- **The fixed bank keeps only the reset's setting of the MMC3**, in
+  `FREE_7_3F3B` (64 of its 149 bytes): the PRG RAM on, the scanline
+  counter's IRQ off, vertical mirroring, the CHR RAM in order, bank 8 in
+  to copy the PRG RAM's image from, then bank 0 and the game's reset.
+- **The PRG RAM** holds the session, nesp32's library, the bank switch,
+  the faster routines, and the netplay's memory (`net/ram.inc`). The game
+  switches its bank in one place (`SET_BANK_Y`, a write to a table of the
+  banks' numbers, for the bus conflict), which now jumps to the PRG RAM's
+  `net_set_bank`: R6 and R7, two writes each.
+- **A lag that breaks into a switch.** A lag's NMI switches to bank 3 for
+  the sound engine and back, and may come between a register picked and
+  its bank written. As in Contra, the NMI's switch back
+  (`net_lag_leave`) looks at where it returns to, and if that is in
+  `net_set_bank` it returns to its start, so the switch is made again
+  whole (`tests/test_cart.py` breaks in before each of its
+  instructions).
+
+With no session the netplay ROM plays the same game as the original, tick
+for tick, given RANDOM's stir once a tick ("What had to change in the
+game"; `tests/test_cart.py`).
+
+## The game, as far as it has been read
+
+- **The NMI** (`$E76B`) turns the picture off, makes the OAM DMA and
+  looks at `WORK_BUSY` ($1B), set while the last tick's work is under way.
+  A tick's NMI (`NMI_TICK`) makes the PPU's writes, sets the picture and
+  the scroll, runs the sound engine (bank 3, `$8001`), reads the
+  controllers (`CTRL_READ`, `$EE2F`), and does the tick's work
+  (`GAME_TICK`, by `MODE`). A lag's (`NMI_LAG`) runs the sound engine and
+  little else. All of the game runs in the NMI, as all of Contra's does:
+  a tick is the NMI that runs the game, and a lag the game's own lag
+  frame. The music already runs in every NMI.
+- **The status bar is split from sprite 0's hit**, at line 198, in every
+  frame of play. The work keeps a budget of cycles (`SPLIT_BUDGET`, $50),
+  set each tick and spent by its objects; when it runs out the work stops
+  to make the split (`SPLIT_WAIT`), and goes on after, so a tick's work may
+  run past the split and the split still comes on time. Play's work also
+  waits at its start for the hit's flag to clear (the vblank's end). None
+  of these waits changes the game; the budget and the split's bytes
+  ($F9-$FB) are left out of the digest.
+- **The main loop** (`MAIN_LOOP`) only adds `TICK_COUNT` to `RANDOM` ($2D)
+  for as long as the CPU is idle, as Contra's does: the game's random
+  number hangs on each frame's cycles.
+- **The controllers** are read once, D0 and D1 of each port ORed (a
+  Famicom's pads), into `PAD_1` and `PAD_2`; held in `HELD_1`/`HELD_2`,
+  newly pressed in `PRESSED_1`/`PRESSED_2`. In a game for one, port 2's
+  buttons are player 1's too. The pause (`PAUSE`, `$FD81`) is player 1's
+  Start alone.
+- **No samples.** No write to the sample channel's registers in some
+  100,000 frames of play for two, so a single read of the controller is
+  safe (no "phantom Right", `docs/PHANTOM-RIGHT.md`).
+- **Lives** are at $34 and $35. A player out of lives who presses A takes
+  one of the other's (`$C449`), as in Contra.
+- **The power meter** is at $78 and $79 (1 speed to 6 the shield), which A
+  takes (`$C604`): speed in $80, missile in $86, ripple or laser in $76,
+  the options in places from $90.
+- **The title** (`MODE` 1): Select moves `TITLE_CURSOR` ($22) between 1
+  PLAYER and 2 PLAYERS, and Start begins a game (`TITLE_GAME`, `MODE` 3),
+  for which `TWO_PLAYERS` is set from it. The Konami code gives 30 lives
+  each. Some 240 ticks with nothing pressed, and the demo begins.
+- **The stage** is `STAGE` ($30), 0 to 5, which also picks its bank. Put
+  in while a game starts, the game starts there.
+- **The sound engine** keeps $E0-$EF and $0600-$06FF.
+- **The reset** clears $xx01-$xxDF of each page, not the rest.
+- **The zero page is all but full**: the game never touches only $F0,
+  $F3-$F4 and $F7-$F8 (the trace's record of the RAM it uses).
+
+## How the netplay works
+
+Contra's session (`apps/contra/net/net.inc`), for this NMI, which is built
+like Contra's, with nesp32's other games' menu. What every netplay game
+shares (the menu, what a tick, a stall and a lag are, the exchange, the
+delay, the digest and the dump) is in nesp32's
+[`docs/MULTIPLAYER.md`](../../docs/MULTIPLAYER.md). This is what is Life
+Force's own.
+
+### Playing
+
+At the title, Select moves the cursor to 2 PLAYERS, and Start there opens
+the menu: HOST GAME, JOIN GAME (by a room's code, or with Select by an
+address) and LOCAL GAME. 1 PLAYER is the original's, and says nothing to
+a nesp32. Once the two nesp32s are joined, both consoles start again from
+a reset with all 2 KB of RAM cleared, and the title's Start is pressed
+for 2 PLAYERS on both at its first tick, so the two go from the title's
+jingle into a game for two. Player 1 is on the host's console. Only
+player 1 can pause.
+
+The hello is `LIFE`, version 1.
+
+### The NMI in a session
+
+The NMI's own first part (the picture off, the OAM DMA) is left as it
+is, and then a gate (`net_nmi_gate`, in place of the NMI's test of
+`WORK_BUSY`) picks one of four:
+
+- **the menu's**, while it has the console (`net_menu_nmi`);
+- **a lag**, the game's own (`NMI_LAG`);
+- **a stalled tick's**: the NMI after one that had no buttons for its
+  tick (`net_nmi_stalled`) sets the picture and the scroll as a tick's
+  does, clears the split's bytes, runs the sound engine, and tries the
+  exchange again;
+- **a tick**, the game's.
+
+The exchange is in place of `CTRL_READ` (`net_nmi_read`), after the PPU's
+writes and the sound. With the buttons there, the game's read goes on
+from its two pads (`CTRL_EDGES`) and the work runs. With none, the NMI
+ends with no work, but splits the status bar at sprite 0 as the work
+would have (`net_stall_end`): a stall's picture keeps its status bar.
+
+### What had to change in the game
+
+- **The random number.** The main loop does nothing, and `RANDOM` is
+  stirred once a tick (`net_stir`), from the number itself, `TICK_COUNT`
+  and both pads, in a local game too.
+- **The controller read** leaves OUT0 at mark, the line to the nesp32.
+- **The NMI**: the gate, the exchange, the stall's end.
+- **The reset**: OUT0 to mark, and into a session if one was asked for
+  (`net_reset`, in place of the reset's `APU_INIT`).
+- **The title's Start on 2 PLAYERS** opens the menu (`net_title_start`).
+- **The bank switch and the lag's switch back** (the cartridge).
+- **The sprite pass and the look into the background's map**, faster,
+  from the PRG RAM ("The frame rate").
+
+### The digest, and what differs by design
+
+The digest is of the zero page from $10, less `SPLIT_BUDGET`,
+`BANK_LAST` ($27) and the sound engine's, with the pads, the scroll and
+the PPU's copies; and the sprites' page. `BANK_LAST` is the bank the last
+switch came from, which a stalled NMI's switch for the sound sets as a
+tick's does not: the two consoles' differ when one has stalled.
+
+A dump (`net_differ`) is the RAM as it stood at the start of the tick
+whose digests differed, after the NMI's writes to the PPU: so its scratch
+($00-$0F), the PPU's buffer ($0700, and `PPU_BUFFER_END`, $21, which the
+NMI's writes put back to 0), `WORK_BUSY` and `PICTURE_DELAY` are the NMI's
+and not where the games parted.
+
+### Memory
+
+The library needs six bytes of zero page: the five the game never touches
+($F0, $F3-$F4, $F7-$F8) and the game's scratch $07, which its own read
+leaves the last of port 2's bits in. The exchange is made in its place,
+and a session leaves $07 the same on both consoles after. Everything else
+of the netplay's is in the PRG RAM (`net/ram.inc`): its code up to
+$7C00, its memory on the page after, the request on the next, the menu's
+memory and its sprites, and `net_boot` at $7FF0, which a reset keeps.
+
+### The menu
+
+`net/menu.inc` is R.C. Pro-Am II's, in bank 9. The title has only the
+letters of its own lines in its tiles (no G, H or J, no 0 or 3 to 7), so
+the menu loads a font of its own (`tools/font.py`) into the pattern table
+at $0000, which the title leaves empty (its tiles are at $1000), and
+draws on the second nametable, in the title's own first palette: LOCAL
+GAME goes back to the title as it was. The game's NMI sends its own
+sprites' page to the OAM before the gate gives the menu the NMI, which
+then sends the menu's: both in the vblank, and the menu's is what is
+shown.
+
+## The frame rate
+
+The figures here are Mesen's, with scripted play: two players who fire,
+weave and drift, by the tick (`probes/frame.lua`). "Standing still" is
+the frames of play that ran no tick.
+
+**The exchange's cost.** A stand-in for it (`probes/delayrom.py`: the
+original with its controller read made 2,549 cycles longer, the
+exchange's at 14 cycles a bit) stood still in each stage, with players
+who keep no power-ups, in 0.21%, 6.94%, 1.72%, 1.44%, 0.44% and 3.75% of
+frames, against 0.04%, 6.92%, 0.11%, 1.44%, 0.14% and 3.73% for the
+original. Stages 2, 4 and 6 stand still as much in the original. In a
+session between two Mesens, stage 3 stood still in 1.68%.
+
+**With power-ups** (missile, laser, four options and speed, given again
+every 150 ticks as the scripted players die; `PROBE_POWER=1`), stages 1
+and 3 are the heavy ones. The netplay ROM with an exchange's cycles
+burned and no menu (`make probe-roms`, `probes/run.sh passes`), the two
+builds the same game at every tick:
+
+| Stage | The original | Netplay, the game's routines | Netplay, the faster ones |
+|---|---|---|---|
+| 1 | 0.88% | 3.83% | 2.75% |
+| 2 | 7.78% | 9.71% | 9.63% |
+| 3 | 1.08% | 3.23% | 2.26% |
+| 4 | 1.49% | 1.58% | 1.53% |
+| 5 | 0.05% | 0.89% | 0.53% |
+| 6 | 8.84% | 9.36% | 9.05% |
+
+(The original's column is the original with no exchange. The netplay
+ROM stands still more than the original with the exchange's cycles
+alone: its stir, its read and the MMC3's switches cost too.)
+
+**The faster routines**, each from the PRG RAM, each leaving what the
+game's leaves (the `_slow` build has the game's, and the tests hold the
+two alike):
+
+- **The sprite pass** (`net/sprites.inc`, in place of `$F676`), the most
+  of a tick's work: some 30% of it in a powered-up stage 1. Contra's
+  engine's pass, which Contra's netplay ROM makes faster too. The empty
+  slots in a shorter loop, each tile's next place from a table, and the
+  places left hidden by a run of stores in the order the step visits
+  them. A frame of stage 1's objects: 2,282 cycles, where the game's took
+  3,511; every slot full, 3,883 against 4,826.
+- **The look into the background's map** (`net/playfield.inc`, in place
+  of `$E3B8`'s work), which the objects that keep to the ground ask some
+  12 times a tick: its column's bit and byte from tables, some 10 cycles
+  a call of its 100. A little: stage 1 from 2.94% to 2.75%.
+
+## Measuring
+
+`probes/` has the tools, each run from here in Mesen with no window:
+
+- `probes/run.sh one ROM OUT [STAGE] [FRAMES]`: `probes/frame.lua` on one
+  ROM. Each NMI's cycles to the controller read, to the work's end and to
+  the split, and a sum of the game's RAM at each tick (`nmi.csv`); with
+  `PROBE_DUMP_FROM`/`PROBE_DUMP_TO` the RAM at each tick between
+  (`probes/dumpdiff.py` finds where two builds' first part);
+  `PROBE_POWER=1` the power-ups; `PROBE_PROFILE=1` each tick's work by
+  instruction (`probes/profile.py` puts it by routine);
+  `PROBE_CALLERS=ADDR` a routine's calls by caller; `PROBE_TRACE=1` the
+  code run and the RAM used (`make trace`).
+- `probes/run.sh stages`: the original and the stand-ins for the
+  exchange, each stage (`probes/lags.py`'s table).
+- `probes/run.sh passes`: the netplay ROM's routines against the game's,
+  each stage (`make probe-roms`).
+- `tools/mesen_pair.py build/lifeforce_net.nes probes/session.lua`: two
+  Mesens in a session; `probes/pair.py` says what each did and whether
+  they were alike at every tick. `SESSION_STAGE=N`, `SESSION_POWER=1`;
+  `probes/pairs.sh` four at once (run that way, the computer is busy
+  enough that the delay goes to 2, and each session is its own game:
+  for one build against another, `probes/run.sh passes`).
+
+## What has been learned
+
+- **Buttons by the tick, not the frame.** To hold two builds to each
+  other, the probe answers the controllers itself at `$4016`/`$4017`,
+  latched at each tick's read (`CTRL_READ`): Mesen's `inputPolled` did
+  not line up with the ticks, and buttons by the frame make every lag
+  move them to another tick, so two builds play two games.
+- **The stand-in's figures held.** The original with 2,549 cycles more at
+  its read said stage 3 would stand still in 1.72% of frames; two Mesens
+  in a session said 1.68%.
+- **What a stall must still do.** In a lag the game's work, when it goes
+  on, makes the split itself; a stall has no work, so it splits the
+  status bar itself, and the stalled NMIs after it clear the split's
+  bytes as a tick's NMI does, or the split waits on nothing.
+- **What differs between two consoles by design**: the split's budget
+  and bytes, the bank the last switch came from (a stalled NMI's switch
+  for the sound), the sound engine's memory: out of the digest and the
+  tests' comparisons.
+- **py65 with sprite 0.** The simulated console's sprite 0 flag stands
+  from the hit until the next vblank ends, as on a console, and its waits
+  on it are skipped rather than stepped (some 100 frames a second of play
+  for two, where stepping them gave 57). With the main loop still in
+  both, it had the same RAM as Mesen at every tick's read for 2,500
+  ticks.
+- **The sprite pass's place.** Its next tile's place is the last one's
+  and $C4, past place 0, starting where the last frame's began and $4C:
+  always a multiple of 4. A test that put any byte there found the faster
+  pass differ; the game never does.
+- **Reckon a routine's saving before writing it.** The map's look was
+  reckoned at some 110 cycles a tick from its instructions and its calls
+  (`PROBE_CALLERS`), and gave that: a fifth of a point. The sprite pass,
+  a third of the work, gave four times as much.
+
+## Not done
+
+- **Hardware**: two consoles, each with a nesp32; a real NES and the
+  MiSTer, each its own trial.
+- **A game for two past stage 1 and stage 3 in a session**, a game over,
+  the CONTINUE screen (it waited for a press in a session between two
+  Mesens: whose has not been read), and A taking a life from the other
+  player.
+- **The Konami code in a session**: a session starts from a cleared RAM,
+  so the code entered on the title before the menu is not in it.
+- **A dump on hardware**, read back from the web site's log page.
+- **More of the frame**: the tiles of the sprite pass's objects that are
+  lists (some 92 cycles a tile), the callers of the map's look (`$CC66`,
+  `$CD87`), and the routines next in the work (`$CBDB`, `$D49B`).
+- **The release**, held for now: `dist/lifeforce_net.bps`, the web site's
+  patch page, the CHANGELOG, and the lists of games in nesp32's docs. And
+  an iNES header for a cartridge or an emulator that takes no NES 2.0
+  (Contra's `make ines`).
+- **`make bench`** (Jackal's `tools/bench.py`): the probes do its work in
+  Mesen so far.
+- **The end of the game** is not traced (`make trace`), and stages are
+  traced only from their starts.
