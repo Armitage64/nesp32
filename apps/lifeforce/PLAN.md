@@ -246,13 +246,45 @@ the MMC3's; the vertical mirroring is set at the reset.
    ticks, delay 1, no stalls, 1.68% standing still, all lags: what the
    probe's stand-in for the exchange said (1.72%, "The frame time"). The
    split at lines 198 to 201, as the original's.
-5. **The frame time** with power-ups (above), and if stage 3 or the
+5. **The sprite pass, faster.** Done (2026-12-07): `net/sprites.inc`,
+   from the PRG RAM, in place of `$F676` (`$E663`'s jump), but in the
+   `_slow` build: the empty slots in a shorter loop, each tile's next
+   place from a table, and the places left hidden by a run of stores in
+   the order the step visits them, entered at the first and ended after
+   the last. It leaves the OAM's page, `$00`-`$0F`, X and Y as the
+   game's does (`tests/test_sprites.py`: 150 random memories; and the
+   game, tick by tick, against the `_slow` build). A frame of stage 1's
+   objects: 2,282 cycles, where the game's took 3,511; every slot full:
+   3,883 against 4,826. With power-ups, in the netplay ROM with an
+   exchange's cycles burned and no menu (`make probe-roms`,
+   `PROBE_POWER=1 probes/run.sh passes`; the two builds the same game at
+   every tick of every stage):
+
+   | Stage | The game's pass | `net/sprites.inc` |
+   |---|---|---|
+   | 1 | 3.83% | 2.94% |
+   | 2 | 9.71% | 9.63% |
+   | 3 | 3.23% | 2.28% |
+   | 4 | 1.58% | 1.53% |
+   | 5 | 0.89% | 0.53% |
+   | 6 | 9.36% | 9.10% |
+
+   (The netplay ROM stands still more than the original with the
+   exchange's cycles alone, "With power-ups": its stir, its read and the
+   MMC3's switches cost too.) Four sessions between two Mesens with
+   power-ups, stages 1 and 3, each build: alike at all 23,333 ticks.
+   What is left of the pass is mostly the tiles of objects that are lists
+   (some 92 cycles a tile). Next in the work: `$E3B8` (some 70 cycles a
+   call, 16 calls a tick: a point of the screen to a bit of the
+   background's map of what a ship hits, at `$0500`), `$CBDB`, `$D49B`,
+   `$CD7A`.
+6. **The frame time** with power-ups (above), and if stage 3 or the
    options need it, the game's own routines made faster from the PRG RAM,
    as Contra's sprite pass and bullet test were.
-6. **The rest of a game for two**: what happens when one player runs out
+7. **The rest of a game for two**: what happens when one player runs out
    of lives (a life taken from the other, as in Contra, or a wait), the
    continue, a game over and the title in a session. Not read yet.
-7. Hardware, then the docs and the release (the skill's "Shipping a
+8. Hardware, then the docs and the release (the skill's "Shipping a
    change").
 
 ## The probe

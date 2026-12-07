@@ -163,8 +163,8 @@ end, emu.callbackType.exec, 0xE7B4)
 
 -- PROBE_PROFILE=1: the cycles of each tick's work (NMI_WORK to the work's
 -- end, $E7BD) in play, by the bank and address of the instruction they
--- went to (a lag's NMI breaking in among them), to profile.txt: probes/
--- profile.py puts them by routine.
+-- went to (a lag's NMI breaking in among them; the PRG RAM's code counted
+-- as bank 7's), to profile.txt: probes/profile.py puts them by routine.
 local PROFILE = os.getenv("PROBE_PROFILE") == "1"
 local cost, pbank, inwork, last_pc, last_cyc = {}, 0, false, nil, 0
 if PROFILE then
@@ -180,8 +180,8 @@ if PROFILE then
     if not inwork then return end
     local now = emu.getCpuCycleCount()
     if last_pc then cost[last_pc] = (cost[last_pc] or 0) + now - last_cyc end
-    last_pc, last_cyc = (a >= 0xC000 and 7 or pbank) * 0x10000 + a, now
-  end, emu.callbackType.exec, 0x8000, 0xFFFF)
+    last_pc, last_cyc = ((a >= 0xC000 or a < 0x8000) and 7 or pbank) * 0x10000 + a, now
+  end, emu.callbackType.exec, 0x6000, 0xFFFF)
 end
 
 -- The RAM the sound engine writes (bank 3's $8001, from the NMI's two calls).

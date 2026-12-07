@@ -1,59 +1,68 @@
 --- a/src/lifeforce.asm
 +++ b/src/lifeforce.asm
-@@ -4,0 +5,3 @@
+@@ -4,0 +5,6 @@
 +.ifdef NETPLAY
++.ifndef NET_SLOW
++NET_FAST = 1 ; the sprite pass is net/sprites.inc's
++.endif
 +.include "cart.inc" ; the MMC3, and FREE_7_3F3B's code (net/cart.inc)
 +.endif
-@@ -18831,0 +18835,4 @@
+@@ -18831,0 +18838,4 @@
 +.ifdef NETPLAY
 +    jmp net_set_bank    ; on the netplay ROM's MMC3 (net/cart.inc); the same length, so nothing moves
 +    .byte $FF,$FF,$FF,$FF
 +.else
-@@ -18834,0 +18842 @@
+@@ -18834,0 +18845 @@
 +.endif
-@@ -19019,0 +19028,4 @@
+@@ -18883,0 +18895,3 @@
++.ifdef NET_FAST
++    jmp net_sprites     ; the same, faster, from the PRG RAM (net/sprites.inc)
++.else
+@@ -18884,0 +18899 @@
++.endif
+@@ -19019,0 +19035,4 @@
 +.ifdef NETPLAY
 +    jsr net_reset       ; APU_INIT's, then OUT0 to mark and into a session if one was asked for (net/net.inc)
 +    jsr L7_E65A
 +.else
-@@ -19021,0 +19034 @@
+@@ -19021,0 +19041 @@
 +.endif
-@@ -19026,0 +19040,4 @@
+@@ -19026,0 +19047,4 @@
 +.ifdef NETPLAY
 +    jmp MAIN_LOOP       ; RANDOM is stirred once a tick instead (net_read_input, net/net.inc)
 +    .byte $FF,$FF,$FF,$FF,$FF,$FF,$FF
 +.else
-@@ -19031,0 +19049 @@
+@@ -19031,0 +19056 @@
 +.endif
-@@ -19048,0 +19067,4 @@
+@@ -19048,0 +19074,4 @@
 +.ifdef NETPLAY
 +    jmp net_nmi_gate    ; the menu's, a lag, a stalled tick's or a tick (net/net.inc)
 +    .byte $FF
 +.else
-@@ -19050,0 +19073 @@
+@@ -19050,0 +19080 @@
 +.endif
-@@ -19075,0 +19099,3 @@
+@@ -19075,0 +19106,3 @@
 +.ifdef NETPLAY
 +    jsr net_nmi_read    ; the same, or both consoles' buttons in a session; with none, no work (net/net.inc)
 +.else
-@@ -19076,0 +19103 @@
+@@ -19076,0 +19110 @@
 +.endif
-@@ -19127,0 +19155,3 @@
+@@ -19127,0 +19162,3 @@
 +.ifdef NETPLAY
 +    jsr net_lag_leave   ; the same, and a switch broken into begun again (net/cart.inc)
 +.else
-@@ -19128,0 +19159 @@
+@@ -19128,0 +19166 @@
 +.endif
-@@ -19682,0 +19714,4 @@
+@@ -19682,0 +19721,4 @@
 +.ifdef NETPLAY
 +    jmp net_title_start ; 2 PLAYERS goes to the netplay menu first (net/net.inc)
 +    .byte $FF,$FF
 +.else
-@@ -19684,0 +19720 @@
+@@ -19684,0 +19727 @@
 +.endif
-@@ -21746,0 +21783,3 @@
+@@ -21746,0 +21790,3 @@
 +.ifdef NETPLAY
 +    .addr NMI, net_cart_start, L7_E7D1 ; the MMC3 set up first (net/cart.inc)
 +.else
-@@ -21747,0 +21787 @@
+@@ -21747,0 +21794 @@
 +.endif

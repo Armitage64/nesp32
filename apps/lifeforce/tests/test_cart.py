@@ -48,10 +48,11 @@ def test_the_same_game_as_the_original(console, net_console):
 def test_the_image_is_copied(net_console):
     """The reset puts net/cart.inc's and net/net.inc's code in the PRG RAM
     ($6000) as it is at $8100 in bank 8, the file's eighth, and the game's
-    reset comes after, with bank 0 in."""
+    reset comes after, with bank 0 in. (Up to the sprite pass,
+    net/sprites.inc, which writes into its own instructions as it goes.)"""
     nes = net_console()
     nes.run(20)
-    end = nes.labels["net_unsent"] - 0x6000
+    end = nes.labels["net_sprites"] - 0x6000
     image = 7 * 0x4000 + 0x100
     assert bytes(nes.bus.prg_ram[:end]) == nes.bus.prg[image:image + end]
     assert nes.prg[7 * 0x4000] == 8     # bank 8's number, where the game looks for it

@@ -53,12 +53,18 @@ for line in open(prof):
     total += cycles
     if address >= 0xC000:
         b = 7
+    if address < 0x8000:
+        key = ("RAM", address & 0xFF00)     # the netplay's code in the PRG RAM, by page
+        cost[key] += cycles
+        continue
     before = [s for s in starts.get(b, []) if s <= address]
     key = (b, before[-1]) if before else (b, None)
     cost[key] += cycles
 print("all the work: %d cycles%s" % (total, " (%d a tick)" % (total // ticks) if ticks > 1 else ""))
 for (b, start), cycles in cost.most_common(25):
     name = names.get((b, start), "?") if start is not None else "?"
-    print("%5.1f%%  %8d%s  %d:%s  %s" % (100 * cycles / total, cycles,
+    if b == "RAM":
+        name = "the PRG RAM's page %04X" % start
+    print("%5.1f%%  %8d%s  %s:%s  %s" % (100 * cycles / total, cycles,
           "  (%5d a tick)" % (cycles // ticks) if ticks > 1 else "",
           b, "%04X" % start if start is not None else "????", name))

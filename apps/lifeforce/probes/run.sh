@@ -3,6 +3,7 @@
 #
 #   probes/run.sh one ROM OUT [STAGE] [FRAMES]   frame.lua on one ROM
 #   probes/run.sh stages                         each stage on three builds
+#   probes/run.sh passes                         the two sprite passes, each stage
 #
 # from apps/lifeforce, with baserom.nes there. `stages` builds the original
 # and two with the controller read made 2500 and 3100 cycles longer (a
@@ -35,5 +36,16 @@ stages)
     wait
   done
   python3 probes/lags.py $d orig d2500 d3100 ;;
-*) echo "usage: probes/run.sh one ROM OUT [STAGE] [FRAMES] | stages"; exit 1 ;;
+passes)
+  # The game's sprite pass and net/sprites.inc's, each in the netplay ROM
+  # with an exchange's cycles burned and no menu (make probe-roms): the
+  # same game tick by tick, and the frames that stand still with each.
+  d=build/probe
+  make -s probe-roms
+  for b in net_slow net_fast; do
+    for st in 0 1 2 3 4 5; do one $d/$b.nes $d/$b-st$st $st 6000 & done
+    wait
+  done
+  python3 probes/lags.py $d net_slow net_fast ;;
+*) echo "usage: probes/run.sh one ROM OUT [STAGE] [FRAMES] | stages | passes"; exit 1 ;;
 esac

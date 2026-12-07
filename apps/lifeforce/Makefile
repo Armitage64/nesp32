@@ -3,7 +3,10 @@
 #   make            build/lifeforce.nes, the original, made from the
 #                   converted source, and build/lifeforce_net.nes, the
 #                   netplay ROM: so far the game on an MMC3 with PRG RAM
-#                   (net/cart.inc), with no session yet
+#                   (net/cart.inc), for two consoles and two nesp32s; and
+#                   build/lifeforce_net_slow.nes, the same with the game's
+#                   own sprite pass where the netplay has a faster one
+#                   (net/sprites.inc), for the tests to hold the two alike
 #   make verify     check it against the ROM's SHA-512
 #   make test       the simulation's tests (pytest, py65)
 #   make trace      tools/entries.txt again, from the game run in Mesen
@@ -33,6 +36,7 @@ NESP := $(NESP_BUILD)/nesp.stamp
 NESP_LIB := $(NESP32)/nes/lib/nesp.inc $(NESP32)/nes/lib/gen_link.py
 ROM := $(BUILD)/lifeforce.nes
 NET_ROM := $(BUILD)/lifeforce_net.nes
+SLOW_ROM := $(BUILD)/lifeforce_net_slow.nes
 # Life Force (USA), with its iNES header.
 SHA512_ORIGINAL := 0bdfc5c0a0d4a117e82086f249d63b2520f9fc5258072ce35d87d90933630574a21801807c4970c51228cb1b82c487f5fa11a63075879090b69666f04ce9f98b
 BASEROM ?= baserom.nes
@@ -45,16 +49,17 @@ NAMES := header lifeforce
 SOURCES := $(NAMES:%=$(SRC)/%.asm)
 OBJECTS := $(NAMES:%=$(BUILD)/orig/%.o)
 NET_OBJECTS := $(NAMES:%=$(BUILD)/net/%.o)
+SLOW_OBJECTS := $(NAMES:%=$(BUILD)/slow/%.o)
 NET_SOURCES := $(wildcard net/*.inc) $(BUILD)/link.inc $(BUILD)/font.chr $(NESP_LIB) $(NESP)
 NET_INCLUDES := -I net -I $(BUILD) -I $(NESP_BUILD) -I $(NESP32)/nes/lib
 
-.PHONY: all verify test trace patches clean FORCE
+.PHONY: all verify test trace patches probe-roms clean FORCE
 
-all: $(ROM) $(NET_ROM)
+all: $(ROM) $(NET_ROM) $(SLOW_ROM)
 
 .SECONDARY:
 
-$(BUILD) $(BUILD)/orig $(BUILD)/net:
+$(BUILD) $(BUILD)/orig $(BUILD)/net $(BUILD)/slow:
 	mkdir -p $@
 
 $(CONVERTED): tools/convert.py tools/game.map tools/entries.txt $(BASEROM) | $(BUILD)
@@ -104,12 +109,44 @@ $(BUILD)/orig/%.o: $(SRC)/%.asm | $(BUILD)/orig
 $(BUILD)/net/%.o: $(SRC)/%.asm $(NET_SOURCES) | $(BUILD)/net
 	ca65 -D NETPLAY --debug-info $(NET_INCLUDES) --bin-include-dir $(BUILD) -o $@ $<
 
+$(BUILD)/slow/%.o: $(SRC)/%.asm $(NET_SOURCES) | $(BUILD)/slow
+	ca65 -D NETPLAY -D NET_SLOW --debug-info $(NET_INCLUDES) --bin-include-dir $(BUILD) -o $@ $<
+
 $(ROM): $(OBJECTS) lifeforce.cfg
 	ld65 -C lifeforce.cfg --dbgfile $(BUILD)/lifeforce.dbg -o $@ $(OBJECTS)
 
 $(NET_ROM): $(NET_OBJECTS) net/lifeforce_net.cfg
 	ld65 -C net/lifeforce_net.cfg --dbgfile $(BUILD)/lifeforce_net.dbg \
 		-m $(BUILD)/lifeforce_net.map -o $@ $(NET_OBJECTS)
+
+$(SLOW_ROM): $(SLOW_OBJECTS) net/lifeforce_net.cfg
+	ld65 -C net/lifeforce_net.cfg --dbgfile $(BUILD)/lifeforce_net_slow.dbg \
+		-o $@ $(SLOW_OBJECTS)
+
+# For the probes alone (probes/fast.sh): the netplay ROM and the _slow one
+# with a session's exchange's cycles burned at each controller read, and no
+# menu, for the frames that stand still with each pass to be counted on the
+# same game, tick by tick, in Mesen.
+PROBE_CYCLES ?= 2549
+PROBE_ROMS := $(BUILD)/probe/net_fast.nes $(BUILD)/probe/net_slow.nes
+
+probe-roms: $(PROBE_ROMS)
+
+$(BUILD)/probe/fast/%.o: $(SRC)/%.asm $(NET_SOURCES)
+	mkdir -p $(dir $@)
+	ca65 -D NETPLAY -D NET_PROBE_CYCLES=$(PROBE_CYCLES) --debug-info $(NET_INCLUDES) \
+		--bin-include-dir $(BUILD) -o $@ $<
+
+$(BUILD)/probe/slow/%.o: $(SRC)/%.asm $(NET_SOURCES)
+	mkdir -p $(dir $@)
+	ca65 -D NETPLAY -D NET_SLOW -D NET_PROBE_CYCLES=$(PROBE_CYCLES) --debug-info \
+		$(NET_INCLUDES) --bin-include-dir $(BUILD) -o $@ $<
+
+$(BUILD)/probe/net_fast.nes: $(NAMES:%=$(BUILD)/probe/fast/%.o) net/lifeforce_net.cfg
+	ld65 -C net/lifeforce_net.cfg -o $@ $(NAMES:%=$(BUILD)/probe/fast/%.o)
+
+$(BUILD)/probe/net_slow.nes: $(NAMES:%=$(BUILD)/probe/slow/%.o) net/lifeforce_net.cfg
+	ld65 -C net/lifeforce_net.cfg -o $@ $(NAMES:%=$(BUILD)/probe/slow/%.o)
 
 verify: $(ROM)
 	@test "$$(shasum -a 512 $(ROM) | cut -d' ' -f1)" = "$(SHA512_ORIGINAL)" \

@@ -197,6 +197,9 @@ net_differ:
 ; Start at the title (TITLE_GAME): a game, as the original. With 2
 ; PLAYERS and no session, the menu's (net/menu.inc) from the next NMI on.
 net_title_start:
+.ifdef NET_PROBE_CYCLES
+    jmp @game                   ; the probes' build: 2 PLAYERS is a game, with no menu
+.endif
     lda net_mode
     bne @game
     lda TITLE_CURSOR
@@ -279,6 +282,16 @@ net_read_input:
     jsr CTRL_READ
     lda #OUT0_MARK
     sta JOY1
+.ifdef NET_PROBE_CYCLES
+    ; A build for the probes only (make probe-roms): a session's exchange's
+    ; cycles, burned here with no session, 106 a pass.
+    ldx #NET_PROBE_CYCLES / 106
+:   ldy #20
+:   dey
+    bne :-
+    dex
+    bne :--
+.endif
     jmp net_stir
 
 @session:
@@ -721,6 +734,10 @@ net_menu_nmi:
     jsr net_set_bank
     jsr menu_frame
     jmp NMI_LEAVE
+
+.ifndef NET_SLOW
+.include "sprites.inc"
+.endif
 
 ; A = how many ticks of this console's buttons the nesp32 does not hold.
 net_unsent:

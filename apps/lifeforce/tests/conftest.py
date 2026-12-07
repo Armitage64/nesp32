@@ -54,6 +54,18 @@ def console(build):
 
 
 @pytest.fixture
+def slow_console(build):
+    """Make a Console on the netplay ROM with the game's own sprite pass."""
+    from console import Console
+
+    def make(**kwargs):
+        return Console(str(build / "lifeforce_net_slow.nes"),
+                       [str(build / "lifeforce_net_slow.dbg"), str(build / "lifeforce.dbg")],
+                       **kwargs)
+    return make
+
+
+@pytest.fixture
 def net_console(build):
     """Make a Console on the netplay ROM."""
     from console import Console

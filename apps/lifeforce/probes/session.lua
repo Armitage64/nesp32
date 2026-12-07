@@ -29,6 +29,11 @@
 -- loads: the same on both sides by then, though not at the same tick, so
 -- ticks.csv may differ for those few ticks.
 local STAGE = tonumber(os.getenv("SESSION_STAGE") or "-1")
+-- SESSION_POWER=1: both ships powered up as probes/frame.lua's
+-- PROBE_POWER does it, by the tick's number in the session, at its work's
+-- start: the same on both sides.
+local POWER = os.getenv("SESSION_POWER") == "1"
+local SCHEDULE = {2, 4, 5, 5, 5, 5, 1, 1}
 local MODE = 0x18
 local NMI_WORK, NMI_LAG, SPLIT = 0xE7B7, 0xE7D2, 0xE853
 local SELF = {}
@@ -63,6 +68,13 @@ local n = 0
 emu.addMemoryCallback(function()
   if stage ~= "session" then return end
   kind = "tick"
+  if POWER and peek(MODE) == 5 then
+    local k = (n % 150) // 4
+    if k < #SCHEDULE then
+      emu.write(0x78, SCHEDULE[k + 1], emu.memType.nesInternalRam)
+      emu.write(0x79, SCHEDULE[k + 1], emu.memType.nesInternalRam)
+    end
+  end
   local h = 0
   for a = 0, 0x7FF do
     if not SELF[a] then h = (h * 31 + emu.read(a, emu.memType.nesInternalRam)) % 1000000007 end
