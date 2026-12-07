@@ -1,5 +1,6 @@
 """The netplay ROM's cartridge, an MMC3 (net/cart.inc): with no session,
-it is the original game, tick for tick, on another board."""
+it is the original game, tick for tick, on another board, but for RANDOM's
+stir, which is once a tick (net_stir) in place of the main loop's."""
 
 from itertools import islice
 
@@ -8,13 +9,34 @@ from drive import moves, play, title_script
 GAME_TICKS = 1500
 
 
+def stir_once_a_tick(console):
+    """The original, with RANDOM stirred as the netplay ROM stirs it: once
+    a tick, after the controllers are read (net/net.inc, net_stir). The
+    console skips the main loop, so there is no other stir."""
+    labels = console.labels
+    work, ram = labels["NMI_WORK"], console.ram
+    random, ticks, pads = labels["RANDOM"], labels["TICK_COUNT"], labels["PAD_1"]
+    step = console.mpu.step
+
+    def stepped():
+        if console.mpu.pc == work:
+            value = ram[random]
+            value = (5 * value + 1 + ram[ticks]) & 0xFF
+            value = ((value ^ ram[pads]) + ram[pads + 1]) & 0xFF
+            ram[random] = value
+        step()
+    console.mpu.step = stepped
+    return console
+
+
 def test_the_same_game_as_the_original(console, net_console):
     """The same buttons, tick by tick from power-on through stage 1 for
-    two, make the same game on both ROMs. (The MMC3's switches take longer
-    than the UxROM's, and the reset copies the PRG RAM's code first, so the
-    ticks may fall in other frames: they are compared tick by tick.)"""
+    two, make the same game on both ROMs, given the same stir of RANDOM.
+    (The MMC3's switches take longer than the UxROM's, the reset copies the
+    PRG RAM's code first, and the read keeps OUT0 at mark, so the ticks may
+    fall in other frames: they are compared tick by tick.)"""
     game = title_script() + list(islice(moves(3), GAME_TICKS))
-    original, net = console(), net_console()
+    original, net = stir_once_a_tick(console()), net_console()
     assert play(original, game) == play(net, game)
     assert net.byte("TWO_PLAYERS") == 1
     assert net.irq_enables == 0
@@ -22,16 +44,17 @@ def test_the_same_game_as_the_original(console, net_console):
 
 
 def test_the_image_is_copied(net_console):
-    """The reset puts net/cart.inc's code in the PRG RAM ($6000) as it is
-    at $8100 in bank 8, the file's eighth, and the game's reset comes
-    after, with bank 0 in."""
+    """The reset puts net/cart.inc's and net/net.inc's code in the PRG RAM
+    ($6000) as it is at $8100 in bank 8, the file's eighth, and the game's
+    reset comes after, with bank 0 in."""
     nes = net_console()
     nes.run(20)
-    end = nes.labels["net_lag_leave"] - 0x6000 + 20
+    end = nes.labels["net_unsent"] - 0x6000
     image = 7 * 0x4000 + 0x100
     assert bytes(nes.bus.prg_ram[:end]) == nes.bus.prg[image:image + end]
     assert nes.prg[7 * 0x4000] == 8     # bank 8's number, where the game looks for it
     assert nes.byte("MODE") == 1        # the title
+    assert nes.byte("net_mode") == 0
 
 
 DONE = 0x0FF0                           # a return address no code is at

@@ -17,7 +17,9 @@
 ; reset: the bank switch, which the game calls whatever bank it has in, and
 ; what the lag's NMI does after it.
 
-MMC3_SELECT     = $8000         ; the register the next write to $8001 sets, and the modes
+.include "ram.inc"
+
+MMC3_SELECT     = $8000        ; the register the next write to $8001 sets, and the modes
 MMC3_DATA       = $8001
 MMC3_MIRRORING  = $A000         ; 0 vertical
 MMC3_PRG_RAM    = $A001         ; $80 on and writable
@@ -73,20 +75,28 @@ net_chr_banks:
     .byte NET_BANK
 .assert * = $8001, error
 
-; The PRG RAM's image into the PRG RAM, and bank 0 in. Each page of it as
-; many times whatever is in it, so that every build takes as long.
-NET_IMAGE_PAGES = 4
-.import __NETRAM_LOAD__, __NETRAM_RUN__, __NETRAM_SIZE__
-.assert __NETRAM_SIZE__ <= NET_IMAGE_PAGES * $100, error, "net_copy copies too little"
+; The PRG RAM's image into the PRG RAM (the library's serial routines and
+; its CRC table, this file's and net.inc's code, then the library's), its
+; memory cleared, and bank 0 in. Each page of it as many times whatever is
+; in it, so that every build takes as long: some 2 frames.
+NET_IMAGE       = $8100         ; where it is in bank 8
+NET_IMAGE_RUN   = $6000         ; and where it runs
+NET_IMAGE_PAGES = >(NET_IMAGE_END - NET_IMAGE_RUN)
+.import __CODE_RUN__, __CODE_SIZE__
+.assert __CODE_RUN__ + __CODE_SIZE__ <= NET_IMAGE_END, error, "the PRG RAM's image runs into netplay's memory (net/ram.inc)"
 net_copy:
     ldx #$00
-:
+@copy:
 .repeat NET_IMAGE_PAGES, page
-    lda __NETRAM_LOAD__ + page * $100,x
-    sta __NETRAM_RUN__ + page * $100,x
+    lda NET_IMAGE + page * $100,x
+    sta NET_IMAGE_RUN + page * $100,x
 .endrep
+    lda #$00
+    sta NET_RAM,x
     inx
-    bne :-
+    beq :+
+    jmp @copy
+:
     ldy #$00
     jmp net_set_bank
 
@@ -142,5 +152,7 @@ net_lag_leave:
     sta NET_LAG_RETURN,x
 @done:
     rts
+
+.include "net.inc"
 
 .popseg

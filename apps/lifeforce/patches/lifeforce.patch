@@ -11,15 +11,49 @@
 +.else
 @@ -18834,0 +18842 @@
 +.endif
-@@ -19117,0 +19126,3 @@
+@@ -19019,0 +19028,4 @@
++.ifdef NETPLAY
++    jsr net_reset       ; APU_INIT's, then OUT0 to mark and into a session if one was asked for (net/net.inc)
++    jsr L7_E65A
++.else
+@@ -19021,0 +19034 @@
++.endif
+@@ -19026,0 +19040,4 @@
++.ifdef NETPLAY
++    jmp MAIN_LOOP       ; RANDOM is stirred once a tick instead (net_read_input, net/net.inc)
++    .byte $FF,$FF,$FF,$FF,$FF,$FF,$FF
++.else
+@@ -19031,0 +19049 @@
++.endif
+@@ -19048,0 +19067,4 @@
++.ifdef NETPLAY
++    jmp net_nmi_gate    ; the menu's, a lag, a stalled tick's or a tick (net/net.inc)
++    .byte $FF
++.else
+@@ -19050,0 +19073 @@
++.endif
+@@ -19075,0 +19099,3 @@
++.ifdef NETPLAY
++    jsr net_nmi_read    ; the same, or both consoles' buttons in a session; with none, no work (net/net.inc)
++.else
+@@ -19076,0 +19103 @@
++.endif
+@@ -19127,0 +19155,3 @@
 +.ifdef NETPLAY
 +    jsr net_lag_leave   ; the same, and a switch broken into begun again (net/cart.inc)
 +.else
-@@ -19118,0 +19130 @@
+@@ -19128,0 +19159 @@
 +.endif
-@@ -21728,0 +21741,3 @@
+@@ -19682,0 +19714,4 @@
++.ifdef NETPLAY
++    jmp net_title_start ; 2 PLAYERS goes to the netplay menu first (net/net.inc)
++    .byte $FF,$FF
++.else
+@@ -19684,0 +19720 @@
++.endif
+@@ -21746,0 +21783,3 @@
 +.ifdef NETPLAY
 +    .addr NMI, net_cart_start, L7_E7D1 ; the MMC3 set up first (net/cart.inc)
 +.else
-@@ -21729,0 +21745 @@
+@@ -21747,0 +21787 @@
 +.endif

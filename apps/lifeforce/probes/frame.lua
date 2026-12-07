@@ -176,7 +176,11 @@ end
 -- (tools/trace.py). The bank is the last written to $8000-$FFFF.
 local TRACE = os.getenv("PROBE_TRACE") == "1"
 local seen, bank = {}, 0
+local used = {}             -- RAM read or written from frame 10 on (past the reset's clear)
 if TRACE then
+  local function use(a) if frame >= 10 then used[a] = true end end
+  emu.addMemoryCallback(use, emu.callbackType.read, 0x0000, 0x07FF)
+  emu.addMemoryCallback(use, emu.callbackType.write, 0x0000, 0x07FF)
   emu.addMemoryCallback(function(a, v) bank = v & 7 end, emu.callbackType.write, 0x8000, 0xFFFF)
   emu.addMemoryCallback(function(a)
     seen[(a >= 0xC000 and 7 or bank) * 0x10000 + a] = true
@@ -215,6 +219,7 @@ emu.addEventCallback(function()
       for k, _ in pairs(seen) do t[#t + 1] = string.format("%d %d", k >> 16, k & 0xFFFF) end
       table.sort(t)
       save("seen.txt", table.concat(t, "\n") .. "\n")
+      save("ramuse.txt", ranges(used) .. "\n")
     end
     emu.stop(0)
   end
