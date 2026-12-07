@@ -274,10 +274,21 @@ the MMC3's; the vertical mirroring is set at the reset.
    MMC3's switches cost too.) Four sessions between two Mesens with
    power-ups, stages 1 and 3, each build: alike at all 23,333 ticks.
    What is left of the pass is mostly the tiles of objects that are lists
-   (some 92 cycles a tile). Next in the work: `$E3B8` (some 70 cycles a
-   call, 16 calls a tick: a point of the screen to a bit of the
-   background's map of what a ship hits, at `$0500`), `$CBDB`, `$D49B`,
-   `$CD7A`.
+   (some 92 cycles a tile).
+
+   **And the background's map** (`net/playfield.inc`, 2026-12-07):
+   `$E3B8` takes a point of the screen to its bit in the map of the
+   background at `$0500`; the objects that keep to the ground ask it some
+   12 times a tick (`$CC9C` 61% of the calls, `$CD8D` 32%, `$C3DF` the
+   rest: `PROBE_CALLERS=E3B8`). Its column's bit and byte from tables
+   save some 10 cycles a call of its 100; it leaves A, X, Y, the flags,
+   `$00`, `$07` and the pads' bytes as the game's
+   (`tests/test_playfield.py`, 3,000 random memories). With both, stage 1
+   powered up stands still in 2.75% of frames (2.94% with the sprite pass
+   alone), stage 3 in 2.26% (2.28%), stage 6 in 9.05% (9.10%): what was
+   reckoned. More would mean the callers' own loops (`$CC66`, `$CD87`),
+   which keep what the map's look leaves; next in the work after them,
+   `$CBDB` and `$D49B`.
 6. **The frame time** with power-ups (above), and if stage 3 or the
    options need it, the game's own routines made faster from the PRG RAM,
    as Contra's sprite pass and bullet test were.

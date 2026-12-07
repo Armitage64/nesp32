@@ -184,6 +184,22 @@ if PROFILE then
   end, emu.callbackType.exec, 0x6000, 0xFFFF)
 end
 
+-- PROBE_CALLERS=ADDR (hex): each call of the routine at ADDR in the fixed
+-- bank, by where it returns to, to callers.txt.
+local CALLED = tonumber(os.getenv("PROBE_CALLERS") or "", 16)
+local callers = {}
+if CALLED then
+  emu.addMemoryCallback(function()
+    local sp = emu.getState()["cpu.sp"]
+    local ret = emu.read(0x101 + sp, emu.memType.nesMemory) + 256 * emu.read(0x102 + sp, emu.memType.nesMemory) + 1
+    local key = string.format("%d:%04X", ret >= 0xC000 and 7 or pbank, ret)
+    callers[key] = (callers[key] or 0) + 1
+  end, emu.callbackType.exec, CALLED)
+  if not PROFILE then
+    emu.addMemoryCallback(function(a, v) pbank = v & 7 end, emu.callbackType.write, 0x8000, 0xFFFF)
+  end
+end
+
 -- The RAM the sound engine writes (bank 3's $8001, from the NMI's two calls).
 local insound, soundw = false, {}
 for _, a in ipairs({0xE7B1, 0xE7F5}) do
@@ -250,6 +266,11 @@ emu.addEventCallback(function()
     save("apu.txt", table.concat(apu, "\n") .. "\n")
     save("dumps.txt", table.concat(dumps, "\n") .. "\n")
     save("sound.txt", ranges(soundw) .. "\n")
+    if CALLED then
+      local t = {}
+      for k, c in pairs(callers) do t[#t + 1] = string.format("%s %d", k, c) end
+      save("callers.txt", table.concat(t, "\n") .. "\n")
+    end
     if PROFILE then
       local t = {}
       for k, c in pairs(cost) do t[#t + 1] = string.format("%d %d %d", k >> 16, k & 0xFFFF, c) end

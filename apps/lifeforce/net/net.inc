@@ -737,6 +737,7 @@ net_menu_nmi:
 
 .ifndef NET_SLOW
 .include "sprites.inc"
+.include "playfield.inc"
 .endif
 
 ; A = how many ticks of this console's buttons the nesp32 does not hold.
