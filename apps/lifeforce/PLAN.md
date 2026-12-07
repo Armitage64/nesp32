@@ -208,6 +208,18 @@ the MMC3's; the vertical mirroring is set at the reset.
    digests that differ and their dumps, the line's rate, and the menu by
    code and by address. In Mesen, against the bridge's idle peer: the
    menu, HOST GAME, the line at 14 and a game for two; and LOCAL GAME.
+   Two Mesens in a session (`tools/mesen_pair.py` with
+   `probes/session.lua`, paced to the NES's frame rate, by address on one
+   computer; `probes/pair.py` reads what each side wrote), 2026-12-07:
+   each side's menu, HOST GAME and JOIN GAME, then play. Stage 1, 4,000
+   frames: the same game on both at all 3,477 ticks both took, the delay
+   1 throughout, the line at 14, no stalls, 0.47% of the frames of play
+   standing still (the game's own lags, and frames with no NMI), until a
+   game over and the CONTINUE screen, the same on both. Stage 3 with 30
+   lives each (`SESSION_STAGE=2`), 6,500 frames: alike at all 5,894
+   ticks, delay 1, no stalls, 1.68% standing still, all lags: what the
+   probe's stand-in for the exchange said (1.72%, "The frame time"). The
+   split at lines 198 to 201, as the original's.
 5. **The frame time** with power-ups (above), and if stage 3 or the
    options need it, the game's own routines made faster from the PRG RAM,
    as Contra's sprite pass and bullet test were.
