@@ -103,11 +103,13 @@ net_copy:
 .segment "NETRAM"
 
 ; Every bank's 8 KB halves, by the game's number for it. Bank 7, the fixed
-; one, is the last in the file; bank 8 is after bank 6.
+; one, is the last in the file; bank 8 is after bank 6, and bank 9, the
+; menu's, after it.
 net_bank_low:
-    .byte 0, 2, 4, 6, 8, 10, 12, 30, NET_BANK_LOW
+    .byte 0, 2, 4, 6, 8, 10, 12, 30, NET_BANK_LOW, 16
 net_bank_high:
-    .byte 1, 3, 5, 7, 9, 11, 13, 31, NET_BANK_HIGH
+    .byte 1, 3, 5, 7, 9, 11, 13, 31, NET_BANK_HIGH, 17
+.assert NET_MENU_BANK = 9, error, "bank 9 is the file's ninth: the MMC3's 16 and 17"
 
 ; SET_BANK_Y jumps here: the game's bank Y is R6 and R7, each a register
 ; picked by a write to $8000 and then its bank written to $8001. A is Y,
@@ -154,5 +156,6 @@ net_lag_leave:
     rts
 
 .include "net.inc"
+.include "menu.inc"
 
 .popseg

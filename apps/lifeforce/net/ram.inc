@@ -113,8 +113,15 @@ NET_RATE_WAIT   = 46            ; and asked for again after 3/4 of a second, onc
 nesp_tx         = $7D00
 .assert >nesp_tx = >(nesp_tx + NESP_TX_MAX + 7 - 1), error, "nesp_tx crosses a page"
 
-; The menu's memory, while it has the console (net/menu.inc).
-MENU_RAM        = $7E00
+; The menu's memory, while it has the console (net/menu.inc), and the page
+; of its sprites for the OAM's DMA.
+MENU_RAM        = $7D80
+MENU_RAM_END    = $7E00
+MENU_OAM        = $7E00
+.assert nesp_tx + NESP_TX_MAX + 7 <= MENU_RAM, error, "the request runs into the menu's memory"
+NET_MENU_ON     = $80           ; in net_menu: the NMI is the menu's
+NET_MENU_FIRST  = $C0           ; and this is its first
+NET_MENU_BANK   = 9             ; the game's number for the menu's bank
 
 ; Outside what the reset clears: the order to start a session, which is
 ; carried through one (net_start_session, net_reset).

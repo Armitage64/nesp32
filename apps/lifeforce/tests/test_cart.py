@@ -30,15 +30,17 @@ def stir_once_a_tick(console):
 
 
 def test_the_same_game_as_the_original(console, net_console):
-    """The same buttons, tick by tick from power-on through stage 1 for
-    two, make the same game on both ROMs, given the same stir of RANDOM.
-    (The MMC3's switches take longer than the UxROM's, the reset copies the
-    PRG RAM's code first, and the read keeps OUT0 at mark, so the ticks may
-    fall in other frames: they are compared tick by tick.)"""
-    game = title_script() + list(islice(moves(3), GAME_TICKS))
+    """The same buttons, tick by tick from power-on through stage 1, make
+    the same game on both ROMs, given the same stir of RANDOM. (The MMC3's
+    switches take longer than the UxROM's, the reset copies the PRG RAM's
+    code first, and the read keeps OUT0 at mark, so the ticks may fall in
+    other frames: they are compared tick by tick.) For one player, with
+    port 2's buttons in it as the original takes them: the title's 2
+    PLAYERS is the netplay menu on this ROM (test_menu.py)."""
+    game = title_script(two_players=False) + list(islice(moves(3), GAME_TICKS))
     original, net = stir_once_a_tick(console()), net_console()
     assert play(original, game) == play(net, game)
-    assert net.byte("TWO_PLAYERS") == 1
+    assert net.byte("TWO_PLAYERS") == 0
     assert net.irq_enables == 0
     assert net.mirroring == 0           # vertical, as the game's board
 

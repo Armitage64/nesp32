@@ -187,12 +187,27 @@ the MMC3's; the vertical mirroring is set at the reset.
    stage 1 for two, and a lag that breaks into a switch before any of its
    instructions leaves it right (a test that fails without the repair).
    In Mesen, stage 3 for two plays with its picture and split.
-4. **The session and the menu**: the exchange at `$E7B4`; a stall that
-   runs the sound and still makes the split, as the lag's path does; the
-   main loop still and `$2D` stirred once a tick; the title's 2 PLAYERS
-   to the menu; all 2 KB cleared at a session's start; the digest of the
-   zero page less the bytes above, and the sprites; `net_differ`'s dump;
-   the line at 14 (`NET_RATE`) from the first build.
+4. **The session and the menu.** Done in the simulation, and the menu
+   and a session's start in Mesen (2026-12-07). `net/net.inc` is
+   Contra's session for this NMI: a gate after the NMI's OAM DMA (the
+   menu, a lag, a stalled tick, or a tick); the exchange in place of
+   `CTRL_READ`, which a stall leaves for the end of the NMI, splitting the
+   status bar as the work would have; a stalled NMI's picture, scroll and
+   sound; `RANDOM` stirred once a tick and the main loop still; all 2 KB
+   cleared at a session's start, which begins at the title with player
+   1's Start pressed for 2 PLAYERS; the digest of the zero page from
+   `$10` less `SPLIT_BUDGET`, `BANK_LAST` and the sound's, the pads, the
+   scroll and the sprites; `net_differ`'s dump; the line at 14. Its
+   memory is in the PRG RAM; the library has the five bytes of zero page
+   the game never touches (`$F0`, `$F3`-`$F4`, `$F7`-`$F8`) and the
+   game's scratch `$07`. The menu (`net/menu.inc`, bank 9) is R.C. Pro-Am
+   II's, with its own font in the CHR RAM at `$0000` (empty at the
+   title), on the second nametable, in the title's palette: LOCAL GAME
+   goes back to the title as it was. `make test`: 29 tests, among them
+   sessions on networks slow, jittery and lossy, a stall's split, the
+   digests that differ and their dumps, the line's rate, and the menu by
+   code and by address. In Mesen, against the bridge's idle peer: the
+   menu, HOST GAME, the line at 14 and a game for two; and LOCAL GAME.
 5. **The frame time** with power-ups (above), and if stage 3 or the
    options need it, the game's own routines made faster from the PRG RAM,
    as Contra's sprite pass and bullet test were.

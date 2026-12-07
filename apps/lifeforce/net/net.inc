@@ -52,8 +52,7 @@ NESP_APP_VERSION = 1
 .assert NET_DELAY_MAX = NESP_PEER_DELAY_MAX, error
 .assert NESP_PEER_DUMP_BYTES = $800 && DUMP_PIECE = $40, error, "net_differ's pieces"
 
-MODE_TITLE      = 1
-BTN_START       = $10
+MODE_TITLE      = 1             ; and the buttons' bits are net/menu.inc's
 
 ; From the reset, in place of its APU_INIT, once it has cleared the
 ; memory: OUT0 to mark, and into a session if net_start_session asked for
@@ -707,15 +706,20 @@ net_rate_missed:
 @exit:
     rts
 
-; The menu, which is to come: until then 2 PLAYERS is a game on this
-; console, as the original's.
+; 2 PLAYERS at the title, with no session: the menu has the NMI from the
+; next on (net/menu.inc). This tick of the title goes on to its end.
 net_menu_open:
-    lda #$03
-    jmp L7_EE17
-
-net_menu_nmi:
-    lda #$00
+    lda #NET_MENU_FIRST
     sta net_menu
+    rts
+
+; An NMI while the menu has the console, after the game's OAM DMA: the
+; menu's bank in, and a frame of it. The main loop it breaks into wants no
+; bank of its own.
+net_menu_nmi:
+    ldy #NET_MENU_BANK
+    jsr net_set_bank
+    jsr menu_frame
     jmp NMI_LEAVE
 
 ; A = how many ticks of this console's buttons the nesp32 does not hold.

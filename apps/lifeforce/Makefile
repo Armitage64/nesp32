@@ -45,7 +45,7 @@ NAMES := header lifeforce
 SOURCES := $(NAMES:%=$(SRC)/%.asm)
 OBJECTS := $(NAMES:%=$(BUILD)/orig/%.o)
 NET_OBJECTS := $(NAMES:%=$(BUILD)/net/%.o)
-NET_SOURCES := $(wildcard net/*.inc) $(BUILD)/link.inc $(NESP_LIB) $(NESP)
+NET_SOURCES := $(wildcard net/*.inc) $(BUILD)/link.inc $(BUILD)/font.chr $(NESP_LIB) $(NESP)
 NET_INCLUDES := -I net -I $(BUILD) -I $(NESP_BUILD) -I $(NESP32)/nes/lib
 
 .PHONY: all verify test trace patches clean FORCE
@@ -77,6 +77,10 @@ $(SOURCES): $(UPSTREAM) ;
 $(BASEROM):
 	@echo "no $(BASEROM): the game is built from the ROM"; exit 1
 
+# The menu's letters (net/menu.inc): the title has only those of its own lines.
+$(BUILD)/font.chr: tools/font.py | $(BUILD)
+	$(PYTHON) tools/font.py $@
+
 # nesp32's own Makefile knows what of it is out of date.
 $(NESP): FORCE | $(BUILD)
 	$(MAKE) -s -C $(NESP32) BUILD=$(NESP_BUILD) proto host
@@ -98,7 +102,7 @@ $(BUILD)/orig/%.o: $(SRC)/%.asm | $(BUILD)/orig
 	ca65 --debug-info -o $@ $<
 
 $(BUILD)/net/%.o: $(SRC)/%.asm $(NET_SOURCES) | $(BUILD)/net
-	ca65 -D NETPLAY --debug-info $(NET_INCLUDES) -o $@ $<
+	ca65 -D NETPLAY --debug-info $(NET_INCLUDES) --bin-include-dir $(BUILD) -o $@ $<
 
 $(ROM): $(OBJECTS) lifeforce.cfg
 	ld65 -C lifeforce.cfg --dbgfile $(BUILD)/lifeforce.dbg -o $@ $(OBJECTS)

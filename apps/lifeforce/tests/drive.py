@@ -63,3 +63,31 @@ def play(console, script):
         console.run(1)
     console.on_vblank = None
     return states[1:]
+
+
+# The netplay menu's font (tools/font.py): tile = ASCII less $20, on the
+# second nametable (net/menu.inc).
+MENU_NT = 0x2400
+MENU_CURSOR_TILE = ord(">") - 0x20
+
+
+def screen_row(console, row):
+    """A row of the menu's screen as text, with ? for any other tile."""
+    return "".join(chr(tile + 0x20) if tile < 0x40 else "?"
+                   for tile in console.tiles(MENU_NT + 32 * row, 32))
+
+
+def screen_text(console):
+    return "\n".join(screen_row(console, row) for row in range(30))
+
+
+def marker_row(console):
+    """The row of the menu's screen the cursor is beside; None with it
+    hidden. From the menu's page of sprites: the game's NMI sends its own
+    to the OAM before it gives the menu the NMI, which sends the menu's,
+    so the OAM itself has the game's for a moment each frame."""
+    page = console.labels["menu_oam"]
+    y, tile = console.bus[page], console.bus[page + 1]
+    if y >= 0xEF or tile != MENU_CURSOR_TILE:
+        return None
+    return (y + 1) // 8
