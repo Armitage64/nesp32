@@ -89,9 +89,22 @@ local function answer(p)
 end
 emu.addMemoryCallback(answer(1), emu.callbackType.read, 0x4016)
 emu.addMemoryCallback(answer(2), emu.callbackType.read, 0x4017)
+-- PROBE_POWER=1: both ships powered up, as fully as they can be: before
+-- each A press of play (every 4 ticks) the power meter ($78, $79) is put
+-- at missile, laser, option four times and speed twice, so the press takes
+-- each in turn; and again every 150 ticks, as deaths take them away.
+local POWER = os.getenv("PROBE_POWER") == "1"
+local SCHEDULE = {2, 4, 5, 5, 5, 5, 1, 1}
 local ticks = 0
 emu.addMemoryCallback(function()
   ticks = ticks + 1
+  if POWER and ticks >= PLAY then
+    local k = ((ticks - PLAY) % 150) // 4
+    if k < #SCHEDULE then
+      emu.write(0x78, SCHEDULE[k + 1], emu.memType.nesInternalRam)
+      emu.write(0x79, SCHEDULE[k + 1], emu.memType.nesInternalRam)
+    end
+  end
   for p = 1, 2 do
     local b = 0
     for k, _ in pairs(held(ticks, p - 1)) do b = b | BITS[k] end
@@ -147,6 +160,29 @@ emu.addMemoryCallback(function()
     table.insert(dumps, string.format("%d %d %s", tick, frame, table.concat(t)))
   end
 end, emu.callbackType.exec, 0xE7B4)
+
+-- PROBE_PROFILE=1: the cycles of each tick's work (NMI_WORK to the work's
+-- end, $E7BD) in play, by the bank and address of the instruction they
+-- went to (a lag's NMI breaking in among them), to profile.txt: probes/
+-- profile.py puts them by routine.
+local PROFILE = os.getenv("PROBE_PROFILE") == "1"
+local cost, pbank, inwork, last_pc, last_cyc = {}, 0, false, nil, 0
+if PROFILE then
+  emu.addMemoryCallback(function(a, v) pbank = v & 7 end, emu.callbackType.write, 0x8000, 0xFFFF)
+  emu.addMemoryCallback(function()
+    if ram(0x18) == 5 then inwork, last_pc = true, nil end
+  end, emu.callbackType.exec, 0xE7B7)
+  emu.addMemoryCallback(function()
+    if inwork and last_pc then cost[last_pc] = (cost[last_pc] or 0) + emu.getCpuCycleCount() - last_cyc end
+    inwork = false
+  end, emu.callbackType.exec, 0xE7BD)
+  emu.addMemoryCallback(function(a)
+    if not inwork then return end
+    local now = emu.getCpuCycleCount()
+    if last_pc then cost[last_pc] = (cost[last_pc] or 0) + now - last_cyc end
+    last_pc, last_cyc = (a >= 0xC000 and 7 or pbank) * 0x10000 + a, now
+  end, emu.callbackType.exec, 0x8000, 0xFFFF)
+end
 
 -- The RAM the sound engine writes (bank 3's $8001, from the NMI's two calls).
 local insound, soundw = false, {}
@@ -214,6 +250,11 @@ emu.addEventCallback(function()
     save("apu.txt", table.concat(apu, "\n") .. "\n")
     save("dumps.txt", table.concat(dumps, "\n") .. "\n")
     save("sound.txt", ranges(soundw) .. "\n")
+    if PROFILE then
+      local t = {}
+      for k, c in pairs(cost) do t[#t + 1] = string.format("%d %d %d", k >> 16, k & 0xFFFF, c) end
+      save("profile.txt", table.concat(t, "\n") .. "\n")
+    end
     if TRACE then
       local t = {}
       for k, _ in pairs(seen) do t[#t + 1] = string.format("%d %d", k >> 16, k & 0xFFFF) end

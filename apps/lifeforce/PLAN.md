@@ -134,11 +134,37 @@ Stages 2, 4 and 6 lag about as much in the original, and the exchange
 hardly changes that; why their lags do not grow with it is not known
 yet (frames that overrun by far more than an exchange, perhaps).
 
-**What this play leaves out.** The scripted players fire, weave and die
-often, and never keep a power-up: no options, no laser. Two ships with
-four options each, firing, are the heaviest the game gets, and have not
-been measured. That is the first measurement of the work below, once the
-power-ups' memory is found (or by a player in Mesen, with the probe).
+**With power-ups.** The scripted players above die often and keep no
+power-up. With `PROBE_POWER=1` both ships are powered up as fully as the
+probe can: the power meter (`$78`, `$79`: 1 speed to 6 the shield, which
+A takes, `$C604`) is put at missile, laser, option four times and speed
+twice before each A press, and again every 150 ticks, as the deaths take
+them away. `PROBE_POWER=1 probes/run.sh stages`:
+
+| Stage | Ticks | Original | +2,549 cycles (14 cycles a bit) | +3,079 (21) |
+|---|---|---|---|---|
+| 1 | 5,390 | 48 (0.88%) | 182 (3.27%) | 245 (4.35%) |
+| 2 | 5,180 | 437 (7.78%) | 449 (7.98%) | 454 (8.06%) |
+| 3 | 5,415 | 59 (1.08%) | 173 (3.10%) | 220 (3.90%) |
+| 4 | 5,545 | 84 (1.49%) | 88 (1.56%) | 90 (1.60%) |
+| 5 | 5,570 | 3 (0.05%) | 37 (0.66%) | 65 (1.15%) |
+| 6 | 5,104 | 495 (8.84%) | 512 (9.12%) | 531 (9.42%) |
+
+So with power-ups stages 1 and 3 stand still in some 3% of frames at
+14, 2.4 and 2.0 points more than the original; the rest change little.
+
+**Where a tick's work goes** (`PROBE_PROFILE=1`, `probes/profile.py`;
+the original with power-ups, stage 1, 2,630 ticks): 15,790 cycles a tick
+on average, the waits for sprite 0 among them. The sprite pass is the
+most of it: `$F676` (its loop over the objects, 2,290 cycles a tick)
+and `$F6F0` (each object's 8x16 sprites into the OAM's page, a step of
+`$C4` places for the flicker, 2,560), together some 30%. It is Contra's
+engine's pass (the same step of `$4C` from frame to frame, the places
+left in `$07`), which Contra's netplay ROM builds with less work
+(`apps/contra/net/sprites.inc`, some 900 cycles a frame there); the
+same could be done here. Next, at 400 to 1,100 cycles a tick each:
+`$E3B8`, `$CBDB`, `$D49B` (the objects, with the split's budget),
+`$CD7A`, `$D219`.
 
 ## The cartridge
 
