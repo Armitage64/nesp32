@@ -1,0 +1,194 @@
+# Life Force for two consoles: the plan
+
+What was found out about Life Force (Konami, 1988, the US release) before
+any work on its netplay ROM, and the plan for that work. Life Force is a
+shooter for two played at once, on one screen: each player has a ship,
+and the two scroll through the stage together. Everything here was
+measured in Mesen 2 on the original ROM, or on the original with a few
+bytes changed to stand in for a session (`probes/`), with scripted play
+and no session (2026-12-07). Nothing has been tried on hardware.
+
+The short of it: a good candidate. Its NMI is built as Contra's is, and
+Contra's port is the model for nearly all of it: the exchange at the
+controller read, the music in every NMI, the random number from the main
+loop, an MMC3 with PRG RAM for the room. Given the same buttons each tick,
+the game plays the same whatever its timing, once the main loop's random
+number is dealt with as Contra's was. The exchange's cycles cost little in
+five stages of six; stage 3 stands still in 1.7% of frames at 14 cycles a
+bit, against 0.1% alone. What is new next to Contra: there is no
+disassembly, so the build makes one as Rescue Rangers' does; and the
+screen is split at sprite 0 every frame, for the status bar, which a
+stall has to keep doing.
+
+## The ROM
+
+| | |
+|---|---|
+| File | 131,088 bytes, iNES header `4E 45 53 1A 08 00 21 00 …` |
+| Board | UxROM (mapper 2): 128 KB of PRG ROM in eight banks of 16 KB, bank 7 fixed at $C000; 8 KB of CHR RAM; vertical mirroring; no PRG RAM |
+| PRG CRC32 | `C4BC85A2` (the whole file: `F7B55696`) |
+| File SHA-1 | `56167c8fb79645b830934aba5f916d44bb36cad6` |
+| File SHA-512 | `0bdfc5c0a0d4a117e82086f249d63b2520f9fc5258072ce35d87d90933630574a21801807c4970c51228cb1b82c487f5fa11a63075879090b69666f04ce9f98b` |
+
+The game is not in the repository; `baserom.nes` is the player's own copy,
+as for every port.
+
+## The game, as far as it has been read
+
+There is no disassembly, here or that a search of GitHub found. What is
+below was read off the ROM with py65's disassembler and watched in Mesen.
+
+- **The NMI** (`$E76B`) turns the picture off, makes the OAM DMA and
+  looks at `$1B`, set while the last frame's work is under way.
+  - *A tick* (`$1B` clear): the PPU's writes (`$C009`), the scroll, the
+    sound engine (bank 3, `$8001`), **the controllers (`JSR $EE2F` at
+    `$E7B4`)**, `$E663`, then the game's work (`$ED1D`, by the mode in
+    `$18`; play is mode 5), the split at sprite 0 (`$E826`, `$E813`), and
+    the end of the PPU's buffer (`$F54A`).
+  - *A lag* (`$1B` set, `$E7D2`): the sound engine, and the split, which
+    it waits for. It sets the split's budget, `$50`, to `$FF`.
+  - So the music already runs in every NMI, and all of the game runs in
+    the NMI, as in Contra, Jackal and TMNT II: a tick is the NMI that runs
+    the game, and a lag is the game's own lag frame.
+- **The main loop** (`$E761`) only adds the NMI's count of ticks (`$1A`)
+  to `$2D` for as long as the CPU is idle, as Contra's does to its random
+  number. The game reads `$2D` (in banks 4, 5 and 6), so two consoles
+  given the same buttons would play different games. Contra's answer
+  fits: a main loop that does nothing, and `$2D` stirred once a tick.
+- **The controllers** are read once, in `$EE2F`, each port's D0 and D1
+  ORed (a Famicom's pads), into `$04` and `$05`; held in `$F1`/`$F2`,
+  newly pressed in `$F5`/`$F6`. With `$1D` clear (1 PLAYER) port 2 is
+  ORed into player 1. The pause (`$EE78`) looks at player 1's presses
+  alone, so only player 1 can pause, as in Contra.
+- **No samples.** No write to `$4010`-`$4013`, nor one to `$4015` with
+  the sample channel's bit, in all the play below (some 100,000 frames of
+  play for two over the six stages). A play for one wrote `$4011` (the
+  channel's level) a few times, which fetches nothing. So the session's
+  read can read once: no "phantom Right" (`docs/PHANTOM-RIGHT.md`).
+- **The split.** The status bar at the foot is the other nametable, from
+  sprite 0's hit at line 198. The game keeps a budget in `$50`, set each
+  tick (`$FC16`, from a table by `$40`) and spent by its objects
+  (`$C394`, `$CC69`, `$D4B6`); when it runs out the work stops to make the
+  split (`JSR $E826`, or `$E817` if the hit has come), and goes on after.
+  So the work may run past line 198 and the split still comes on time.
+  At the start of play's work (`$FC41`) it waits for the hit's flag to
+  clear, which is at the end of the vblank. None of these waits changes
+  the game: see "Timing", below.
+- **The sound engine** writes `$E0`-`$EF` and `$0600`-`$06FF`
+  (`probes/frame.lua`'s `sound.txt`).
+- **The stage** is `$30`, 0 to 5, which also picks the stage's bank
+  (`$E66B`, a table at `$E681`). Poked between Start on the title and the
+  stage's load, the game starts there.
+- **Banks.** Each bank has its own number at `$8000`; `$E619` switches by
+  writing the number to a table of them at `$FFD0` (`STA $FFD0,Y`, for
+  the bus conflict), keeping the last in `$27`. The NMI puts the game's
+  bank back as it leaves.
+- **The reset** (`$E70A`) clears `$xx01`-`$xxDF` of each page, not
+  `$xx00` nor `$xxE0`-`$xxFF`, and keeps the top score at `$07E0` and up
+  while a signature at `$07F0` holds. A session clears all 2 KB, as every
+  port now does.
+- **The Konami code** on the title gives 30 lives, to each player in a
+  game for two.
+
+## Timing: the same game whatever its cycles
+
+The netplay ROM's NMI will make an exchange at the controller read, so
+every tick's work will start some 2,500 cycles later than the original's
+(the line at 14 cycles a bit; some 3,100 at the link's 21). The split's
+budget, the waits for sprite 0 and the lags will fall elsewhere than on
+the other console. That must change nothing of the game.
+
+`probes/delayrom.py` makes the controller read 2,549 or 3,079 cycles
+longer, and with `--noidle` stills the main loop; `probes/frame.lua`
+plays each stage for two with the same buttons by the tick on each build,
+and sums the game's RAM at each tick's start, less the stack, the sound
+engine's (`$E0`-`$FF`, `$0600`-`$06FF`), `$2D` and `$50`. With the main
+loop still, the three builds played the same game tick for tick in all six
+stages: 6,000 frames each, some 33,000 ticks a build. (The bytes the
+sum leaves out did differ, as they should: `$50` from the first tick,
+the sound engine's once the lags fell differently.)
+
+So the digest leaves out the sound engine's memory, `$2D`'s stir (or
+`$2D` is stirred once a tick, and then it is in), `$50`, and the split's
+flags `$F9`-`$FB`; and the netplay ROM's main loop does nothing.
+
+## The frame time
+
+The same buttons by the tick, a game for two, each stage from its start
+(`probes/run.sh stages`, 6,000 frames a stage). "Lost" is the frames of
+play that ran no tick up to the tick the slowest build reached:
+
+| Stage | Ticks | Original | +2,549 cycles (14 cycles a bit) | +3,079 (21) |
+|---|---|---|---|---|
+| 1 | 5,607 | 2 (0.04%) | 12 (0.21%) | 28 (0.50%) |
+| 2 | 5,242 | 390 (6.92%) | 391 (6.94%) | 393 (6.97%) |
+| 3 | 5,486 | 6 (0.11%) | 96 (1.72%) | 149 (2.64%) |
+| 4 | 5,552 | 81 (1.44%) | 81 (1.44%) | 83 (1.47%) |
+| 5 | 5,600 | 8 (0.14%) | 25 (0.44%) | 35 (0.62%) |
+| 6 | 5,421 | 210 (3.73%) | 211 (3.75%) | 213 (3.78%) |
+
+Contra's stages 1, 4 and 6 stood still in 0.74% of frames of play at 21
+before its port made the game faster, and Rescue Rangers' in 1.41%. At 14
+Life Force is near those in five stages; stage 3 is the one to work on.
+Stages 2, 4 and 6 lag about as much in the original, and the exchange
+hardly changes that; why their lags do not grow with it is not known
+yet (frames that overrun by far more than an exchange, perhaps).
+
+**What this play leaves out.** The scripted players fire, weave and die
+often, and never keep a power-up: no options, no laser. Two ships with
+four options each, firing, are the heaviest the game gets, and have not
+been measured. That is the first measurement of the work below, once the
+power-ups' memory is found (or by a player in Mesen, with the probe).
+
+## The cartridge
+
+The fixed bank has 149 bytes in runs of 64 or more of `$00`/`$FF`, and the
+whole ROM some 1.7 KB, spread over the banks; bank 3, the sound's, has
+none. Rescue Rangers' netplay is some 4.6 KB and Bubble Bobble's 5.2 KB.
+So the netplay ROM moves to an MMC3
+(mapper 4) with 8 KB of PRG RAM and the same 8 KB of CHR RAM, as Contra's
+did from the same board (`apps/contra/net/cart.inc`, its
+`docs/Netplay.md`, "The cartridge"): twice the PRG ROM, the game's banks
+kept, the session's code in a bank of its own, and what has to run
+whatever bank is in from the PRG RAM. `$E619`'s write to `$FFD0,Y` becomes
+the MMC3's; the vertical mirroring is set at the reset.
+
+## The work
+
+1. **The build.** `tools/trace.py`, `tools/convert.py` and `tools/game.map`
+   from Rescue Rangers': a trace of the game's code from play of all six
+   stages for one and for two, the title and a game over; ca65 source of
+   the whole ROM in `build/gen`; `make verify` against the SHA-512 above.
+2. **The simulated console** (`tests/console.py`), from Contra's (UxROM,
+   then the MMC3) with R.C. Pro-Am II's sprite-0 hit: the game waits for
+   it in its work and in its split, and would hang without it.
+3. **The MMC3 cartridge**, as Contra's: no session yet, and the netplay
+   ROM the original's game tick for tick (the probe's sums, and a test).
+4. **The session and the menu**: the exchange at `$E7B4`; a stall that
+   runs the sound and still makes the split, as the lag's path does; the
+   main loop still and `$2D` stirred once a tick; the title's 2 PLAYERS
+   to the menu; all 2 KB cleared at a session's start; the digest of the
+   zero page less the bytes above, and the sprites; `net_differ`'s dump;
+   the line at 14 (`NET_RATE`) from the first build.
+5. **The frame time** with power-ups (above), and if stage 3 or the
+   options need it, the game's own routines made faster from the PRG RAM,
+   as Contra's sprite pass and bullet test were.
+6. **The rest of a game for two**: what happens when one player runs out
+   of lives (a life taken from the other, as in Contra, or a wait), the
+   continue, a game over and the title in a session. Not read yet.
+7. Hardware, then the docs and the release (the skill's "Shipping a
+   change").
+
+## The probe
+
+```sh
+probes/run.sh stages                          # the table above (some 80 s)
+probes/run.sh one baserom.nes build/p 2 6000  # stage 3, one ROM
+```
+
+`nmi.csv` has an NMI a line: cycles from the NMI to the controller read
+(`pad`), to the end of the work (`work`) and to the split (`split`), each
+with its line, `lag` on a lag, and `sum`, the game's RAM at the tick's
+start. `PROBE_DUMP_FROM`/`PROBE_DUMP_TO` (ticks) write the whole RAM at
+each tick between to `dumps.txt`, and `probes/dumpdiff.py` shows where two
+builds' first part.
