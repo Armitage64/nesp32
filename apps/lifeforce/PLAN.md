@@ -315,6 +315,14 @@ the MMC3's; the vertical mirroring is set at the reset.
    profile against the source line by line: no line past the sprite
    pass is hot, the work is spread over the objects' routines.
 
+   **After the hardware trial** (2026-12-08): the status bar's jump
+   fixed (README.md, "The frame rate"); the music's step after the work
+   tried and dropped; the $1000 table's pairs moved into the $0000
+   table's looked into and stopped; the exchange after the work reckoned
+   again, at a few tenths of a point a stage (README.md, "Not done", and
+   "What has been learned"). Stopped there, the frame time as the table
+   in README.md has it.
+
    **The split from the MMC3's IRQ** (`net/split.inc`, 2026-12-07). A
    probe of the waits (`wait` and `polls` in `nmi.csv`) found that the
    lags of stages 2 and 6 were mostly the work waiting for sprite 0 once

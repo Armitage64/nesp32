@@ -487,6 +487,19 @@ netplay ROM's game: with no deaths the stage has more on it.
 - **The NMI writes tiles.** Stage 3's NMIs write to the pattern table
   ($1700, $1900, animated tiles): the halves have to be in order for
   them, and swapped after, some 115 cycles a tick.
+- **Moving work within the tick saves nothing.** The music's step made
+  after the work in place of before it (2026-12-08, tried and dropped)
+  stood still more, not less: stage 2 in 10.94% of frames, stage 3 3.52%
+  (8.49%, 3.27% before). A tick still has the NMI's work, the exchange,
+  the work and the music before the next vblank, in whatever order; the
+  reckoning (some 1,200 cycles a tick, stage 1 and 6 to some 1.3%) had
+  given the step to the frame's spare time, which only a step made in the
+  main loop gets, with the next NMI let in during it: a bank switch it
+  breaks into to begin again, the sound bank back after it, and the
+  sounds the work starts meanwhile held until the step ends. Not built.
+- **Reckon with the deadline.** A saving pays only where it comes out of
+  the cycles before the work's end of a tick that runs late; check the
+  model against a build before trusting its figures.
 - **The counter on hardware, and in Mesen.** The scripted players die
   often and keep to a stage's start, where few objects from $1000 come;
   the late IRQs showed only on hardware, deep in stages 2 and 6, and in
@@ -539,9 +552,27 @@ netplay ROM's game: with no deaths the stage has more on it.
     `net/collide.inc`: some 200 a tick; the ships' loop (`$D2C9`), 70;
   - the budget's sums around each object, now spent for nothing, 150 to
     250;
-  - `$E3F2`'s shifts from tables, as `net/playfield.inc`'s: some 45;
-  - and stage 3's frames with an IRQ early, which cost more than the
-    game's looks alone did.
+  - `$E3F2`'s shifts from tables, as `net/playfield.inc`'s: some 45.
+
+  At most a few tenths of a point a stage, all together (the frames that
+  stand still overrun by much more than that: reckoned by taking the
+  cycles off every tick's work).
+- **The $1000 table's pairs moved into the $0000 table's**, for an exact
+  IRQ in every frame with no check of the tiles (2026-12-08, looked into,
+  not built). Each stage's load writes the whole sprites' table ($0000-
+  $0FFF), and play writes few tiles (stage 3's background, 16 bytes of
+  stage 6's at $0C60), none of the pairs to move. By the sprite numbers
+  the debug build's players met, 23 to 59 of the $0000 table's pairs are
+  free in a stage, for the 6 to 29 to move; but the ROM's tables of
+  sprites (`tools/chr_layout.py`), read for every number up to the
+  highest met, can draw all but 1 to 9 of them: the numbers no run met
+  may be unused or may be a rare object's, which would then draw from a
+  pair moved over. Safe only with a second sprites' table: 16 KB of CHR
+  RAM, the table built at each stage's load with the pairs moved, and
+  the game's own switched back in by the MMC3 for a frame with a sprite
+  number not met (not known to work on the MiSTer's or a flash
+  cartridge's MMC3). Reckoned: stage 2 from 8.5% to some 6%, stage 3 3.3%
+  to 2.5%. Stopped there.
 - **The exchange after the work** (a possible item, after the hardware
   trial of the split's IRQ): each tick's exchange made once the last
   tick's work is done, and left out of a tick that runs late, as
@@ -555,6 +586,18 @@ netplay ROM's game: with no deaths the stage has more on it.
   catch-up exchange at the read, PEER's WIDE (and play as now with a
   nesp32 that answers NO_OP), the IRQs let in during the exchange, and a
   new hello version.
+
+  Reckoned again on 2026-12-08 (`build/xafter.py`, not kept: the build
+  of 1ea8976, powered up), with the model put right: a tick gets the
+  exchange's cycles back only if the tick before it ended early enough
+  to make the exchange in its frame's spare time (2,849 cycles before the
+  vblank); else it makes its own first, as now. The frames that stand
+  still come in runs of heavy ticks, whose ticks before them are late
+  too: stage 1 from 2.43% to some 1.86%, stage 2 8.38% to 8.15%, stage 3
+  3.27% to 3.04%, stage 4 no change, stage 5 0.67% to 0.44%, stage 6
+  3.09% to 2.59%, before halving. The first reckoning gave each frame
+  that stood still its cycles back whatever came before it. Not worth the
+  work for that.
 - **The release**, held for now: `dist/lifeforce_net.bps`, the web site's
   patch page, the CHANGELOG, and the lists of games in nesp32's docs. And
   an iNES header for a cartridge or an emulator that takes no NES 2.0

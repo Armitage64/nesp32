@@ -19,7 +19,13 @@
 --                      dot (split.txt); PROBE_EXEC=ADDR there too
 --   PROBE_IRQ=IN,OUT   the cycles a tick from IN to OUT ("irq", "irq_sl")
 --   PROBE_COUNTER=IRQ  the MMC3's counter at the NMI, the work, the IRQ and
---                      each write to PPUADDR or PPUDATA (counter.txt)
+--                      each write to PPUADDR or PPUDATA (counter.txt);
+--                      PROBE_COUNTER_PPU=1 the writes to PPUCTRL, PPUADDR
+--                      and PPUDATA alone, for whole runs
+--   PROBE_LIVES=FRAME  both players' lives to 0 at that frame
+--   PROBE_CONTINUE=1   Start now and then with both players' lives gone
+--   PROBE_SKIP=N       Start, then Select, every N ticks of play (the
+--                      debug build's skip to the next stage)
 --   PROBE_PEEK=ADDR    a byte at each tick's read ("peek")
 --   PROBE_PROFILE_FROM, PROBE_PROFILE_TO: the ticks PROBE_PROFILE counts
 
@@ -192,14 +198,15 @@ end, emu.callbackType.exec, 0xE817)
 
 -- The game's RAM at each tick's start, less the stack, the sound engine's
 -- ($E0-$FF, $0600-$06FF), the main loop's stir ($2D) and the split's
--- budget ($50), and bit 0 of each sprite's tile (net/split.inc turns it
+-- budget ($50), BANK_LAST ($27, which nothing reads; net/music.inc moves
+-- a switch), and bit 0 of each sprite's tile (net/split.inc turns it
 -- over): the same game on two builds has the same sums.
 local tick = 0
 emu.addMemoryCallback(function()
   if not rec then return end
   local h = 0
   for a = 0x0000, 0x05FF do
-    if (a < 0xE0 and a ~= 0x50 and a ~= 0x2D) or a >= 0x200 then
+    if (a < 0xE0 and a ~= 0x50 and a ~= 0x2D and a ~= 0x27) or a >= 0x200 then
       local v = ram(a)
       if a < 0x300 and a % 4 == 1 then v = v & 0xFE end  -- a tile's bit 0, turned over for the IRQ's split
       h = (h * 31 + v) % 1000000007
@@ -235,24 +242,30 @@ end
 -- counter.txt.
 local counter_at = tonumber(os.getenv("PROBE_COUNTER") or "", 16)
 local counterlog = {}
+-- PROBE_COUNTER_PPU=1: the writes to PPUCTRL, PPUADDR and PPUDATA alone.
+local PPU_ONLY = os.getenv("PROBE_COUNTER_PPU") == "1"
+local COUNTER_MAX = PPU_ONLY and 4000000 or 300000
 if counter_at then
   local function note(tag)
     return function(a, v)
       local st = emu.getState()
-      if #counterlog < 300000 then
+      if #counterlog < COUNTER_MAX then
         counterlog[#counterlog + 1] = string.format("%d %s %d %d %d %s %s %s %04X %d", frame, tag,
           st["ppu.scanline"], st["ppu.cycle"], st["mapper.irqCounter"], tostring(st["mapper.irqReload"]),
           tostring(st["mapper.irqEnabled"]), v and string.format("%02X", v) or "", st["cpu.pc"], st["mapper.chrMode"])
       end
     end
   end
-  emu.addMemoryCallback(note("nmi"), emu.callbackType.exec, 0xE76B)
-  emu.addMemoryCallback(note("work"), emu.callbackType.exec, 0xE7B7)
-  emu.addMemoryCallback(note("irq"), emu.callbackType.exec, counter_at)
+  if not PPU_ONLY then
+    emu.addMemoryCallback(note("nmi"), emu.callbackType.exec, 0xE76B)
+    emu.addMemoryCallback(note("work"), emu.callbackType.exec, 0xE7B7)
+    emu.addMemoryCallback(note("irq"), emu.callbackType.exec, counter_at)
+    emu.addMemoryCallback(note("wC001"), emu.callbackType.write, 0xC001)
+    emu.addMemoryCallback(note("w8000"), emu.callbackType.write, 0x8000)
+  end
+  emu.addMemoryCallback(note("w2000"), emu.callbackType.write, 0x2000)
   emu.addMemoryCallback(note("w2006"), emu.callbackType.write, 0x2006)
   emu.addMemoryCallback(note("w2007"), emu.callbackType.write, 0x2007)
-  emu.addMemoryCallback(note("wC001"), emu.callbackType.write, 0xC001)
-  emu.addMemoryCallback(note("w8000"), emu.callbackType.write, 0x8000)
 end
 
 -- PROBE_SPLIT=1: each write to the PPU's registers in lines 150-239 (the
