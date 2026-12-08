@@ -26,7 +26,8 @@ py65 is a plain 6502. This adds:
   $C000, and 8 KB of PRG RAM at $6000, there while $A001 has it on. It
   powers on with the mode bit set and R6 and R7 at banks of no use, which
   a reset has to put right. Its CHR banks and mirroring are kept for the
-  tests to look at, but nothing is drawn. Its counter of lines raises its
+  tests to look at, but nothing is drawn; PPUDATA goes to the CHR RAM by
+  its CHR mode bit, which swaps the halves (the banks are in order). Its counter of lines raises its
   IRQ at the end of the line the latch says, counted from the line before
   the picture's first, while the picture is on (net/split.inc); the counter
   counts every line, as it does with the netplay ROM's sprites from $1000
@@ -304,7 +305,7 @@ class Console:
                 self.w = 0
                 return value
             if address == PPUDATA:
-                value = self.vram[self._mirror(self.v)]
+                value = self.vram[self._chr(self._mirror(self.v))]
                 self._step_v()
                 return value
             return 0
@@ -337,7 +338,7 @@ class Console:
                     self.v = self.t
                 self.w ^= 1
             elif address == PPUDATA:
-                self.vram[self._mirror(self.v)] = value
+                self.vram[self._chr(self._mirror(self.v))] = value
                 self._step_v()
         elif address == OAMDMA:
             page = value << 8
@@ -413,6 +414,14 @@ class Console:
 
     def _step_v(self):
         self.v = (self.v + (32 if self.ctrl & PPUCTRL_DOWN else 1)) & 0x7FFF
+
+    def _chr(self, address):
+        """The CHR RAM's byte for a pattern table's address: the MMC3's
+        CHR banks are laid out in order, but for its mode bit, which swaps
+        the halves (net/split.inc)."""
+        if address < 0x2000 and self.bus.mmc3 and self.bank_select & 0x80:
+            return address ^ 0x1000
+        return address
 
     @staticmethod
     def _mirror(address):

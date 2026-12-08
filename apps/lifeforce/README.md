@@ -114,7 +114,9 @@ Contra's is (`net/cart.inc`, `net/lifeforce_net.cfg`).
 - **The scanline counter's IRQ** splits the status bar in play, and needs
   the CHR RAM's halves swapped by the MMC3 while the picture is drawn
   ("The frame rate"). The NMI puts them back in order for its own writes
-  to the PPU (stage 3 writes tiles in its NMIs), and swaps them after.
+  to the PPU (stage 3 writes tiles in its NMIs), and swaps them after; and
+  so does `L7_E8C3`, which turns the picture and the NMI off for a screen's
+  load of tiles from the work (`net_picture_off`).
   The IRQ vector is `net_irq`'s, in the PRG RAM.
 
 With no session the netplay ROM plays the same game as the original, tick
@@ -430,6 +432,16 @@ two alike):
 - **The NMI writes tiles.** Stage 3's NMIs write to the pattern table
   ($1700, $1900, animated tiles): the halves have to be in order for
   them, and swapped after, some 115 cycles a tick.
+- **And so does the work, between screens.** The game over's CONTINUE
+  screen was garbled in the first build of the split's IRQ: its font is
+  loaded by the work (`L7_F094`) once play ends, and the halves, swapped
+  for the last frame of play, put it in the other half. `L7_E8C3`, which
+  turns the picture and the NMI off before every such load, now puts them
+  in order (`tests/test_split.py`, which the first build fails: the
+  simulated console's PPUDATA goes by the MMC3's CHR mode bit). The
+  stages' and the title's loads go the same way. After CONTINUE, play's
+  picture is the `_slow` build's but for a few pixels at the left of line
+  199, where the IRQ's write to PPUMASK comes a few dots sooner.
 - **Compare builds by the tick, and over the whole run.** The sound
   engine runs by the frame, so two builds whose lags differ have the
   music in other places and their ticks cost differently by a thousand
@@ -470,6 +482,19 @@ two alike):
   - `$E3F2`'s shifts from tables, as `net/playfield.inc`'s: some 45;
   - and stage 3's frames with an IRQ early, which cost more than the
     game's looks alone did.
+- **The exchange after the work** (a possible item, after the hardware
+  trial of the split's IRQ): each tick's exchange made once the last
+  tick's work is done, and left out of a tick that runs late, as
+  R.C. Pro-Am II's race (its README, "The race's exchange comes after its
+  work"; `docs/MULTIPLAYER.md`, "What it costs a frame"). Reckoned from
+  the probes' runs (each frame that stood still given its 2,549 cycles
+  back, but after another late tick, which makes its exchange first):
+  stage 1 from 2.2% to some 1.1%, stage 3 2.3% to 1.7%, stage 6 2.3% to
+  1.4%, stage 2 6.0% to 5.2% (its frames that stand still come in runs).
+  It needs a mark for a late tick (the split's IRQ could set it), a
+  catch-up exchange at the read, PEER's WIDE (and play as now with a
+  nesp32 that answers NO_OP), the IRQs let in during the exchange, and a
+  new hello version.
 - **The release**, held for now: `dist/lifeforce_net.bps`, the web site's
   patch page, the CHANGELOG, and the lists of games in nesp32's docs. And
   an iNES header for a cartridge or an emulator that takes no NES 2.0

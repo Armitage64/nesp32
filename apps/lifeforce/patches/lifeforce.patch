@@ -43,11 +43,12 @@
 +.else
 @@ -16826,0 +16856 @@
 +.endif
-@@ -16831,0 +16862,4 @@
+@@ -16831,0 +16862 @@
 +.ifdef NET_FAST
-+    bcs L7_D4C3
+@@ -16832,0 +16864,3 @@
 +    jsr net_wait        ; the game's wait, or none with the IRQ's split (net/split.inc)
 +.else
++    bcs L7_D4C3
 @@ -16833,0 +16868 @@
 +.endif
 @@ -16836,0 +16872,3 @@
@@ -167,14 +168,22 @@
 +    beq L7_E810
 @@ -19139,0 +19253 @@
 +.endif
-@@ -19682,0 +19797,4 @@
+@@ -19266,0 +19381,5 @@
++.ifdef NET_FAST
++    jmp net_picture_off ; the same, and the CHR RAM's halves in order (net/split.inc)
++    .byte $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF
++    .byte $00,$0C,$19,$25,$31,$3E,$4A,$56,$61,$6D,$78,$83,$8E,$98,$A2,$AB
++.else
+@@ -19276,0 +19396 @@
++.endif
+@@ -19682,0 +19803,4 @@
 +.ifdef NETPLAY
 +    jmp net_title_start ; 2 PLAYERS goes to the netplay menu first (net/net.inc)
 +    .byte $FF,$FF
 +.else
-@@ -19684,0 +19803 @@
+@@ -19684,0 +19809 @@
 +.endif
-@@ -21746,0 +21866,7 @@
+@@ -21746,0 +21872,7 @@
 +.ifdef NETPLAY
 +    .if .defined(NET_FAST)
 +    .addr NMI, net_cart_start, net_irq ; the MMC3 set up first (net/cart.inc), and the split's IRQ (net/split.inc)
@@ -182,5 +191,5 @@
 +    .addr NMI, net_cart_start, L7_E7D1 ; the MMC3 set up first (net/cart.inc)
 +    .endif
 +.else
-@@ -21747,0 +21874 @@
+@@ -21747,0 +21880 @@
 +.endif

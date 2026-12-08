@@ -259,6 +259,31 @@ net_split_ctrl = * - 1
     inc SPLIT_DONE
     rts
 
+; In place of L7_E8C3, which turns the picture and the NMI off for a
+; screen's load of tiles into the CHR RAM (L7_F094, from the work): the
+; same, then the split's IRQ off and the CHR RAM's halves in order, which
+; the frame's split may have left swapped, or the tiles would go into the
+; other half. After the NMI is off, so that no NMI swaps them again. A 0
+; and the flags as the game's leaves them.
+net_picture_off:
+    lda PPUCTRL_COPY
+    and #$7F
+    sta PPUCTRL
+    lda PPUSTATUS
+    lda #$00
+    sta PPUADDR
+    sta PPUADDR
+    sta PPUMASK
+    sta MMC3_IRQ_OFF
+    lda #$06
+    sta MMC3_SELECT
+    sta net_select_low
+    lda #$07
+    sta net_select_high
+    lda #$00
+    sta net_chr_mode
+    rts
+
 ; In place of the lag's L7_E8B0: the scroll as it sets it, then the split.
 net_picture_lag:
     jsr L7_E8B0

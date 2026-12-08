@@ -45,6 +45,7 @@ local PLAYERS = tonumber(os.getenv("PROBE_PLAYERS") or "2")
 local KONAMI = os.getenv("PROBE_KONAMI") ~= "0"
 local PAUSE = os.getenv("PROBE_PAUSE") == "1"
 local IDLE = os.getenv("PROBE_IDLE") == "1"
+local CONTINUE = os.getenv("PROBE_CONTINUE") == "1"
 local T0 = 140
 local title = {}
 if KONAMI then
@@ -76,6 +77,12 @@ function held(t, port)
     return b
   end
   if port == 0 and t % 400 < 3 and ram(0x18) ~= 5 then b.start = true; return b end
+  -- PROBE_CONTINUE=1: Start now and then once both players' lives are gone
+  -- (the CONTINUE screen's, or the pause in a last life's play).
+  if CONTINUE and port == 0 and t % 200 < 3 and ram(0x34) == 0 and ram(0x35) == 0 then
+    b.start = true
+    return b
+  end
   if t % 4 < 2 then b.b = true else b.a = true end
   local k = (t // 60) % 4
   if k == 0 then b.up = true elseif k == 2 then b.down = true end
@@ -225,9 +232,9 @@ if counter_at then
     return function(a, v)
       local st = emu.getState()
       if #counterlog < 300000 then
-        counterlog[#counterlog + 1] = string.format("%d %s %d %d %d %s %s %s", frame, tag,
+        counterlog[#counterlog + 1] = string.format("%d %s %d %d %d %s %s %s %04X %d", frame, tag,
           st["ppu.scanline"], st["ppu.cycle"], st["mapper.irqCounter"], tostring(st["mapper.irqReload"]),
-          tostring(st["mapper.irqEnabled"]), v and string.format("%02X", v) or "")
+          tostring(st["mapper.irqEnabled"]), v and string.format("%02X", v) or "", st["cpu.pc"], st["mapper.chrMode"])
       end
     end
   end
@@ -352,6 +359,16 @@ end, emu.callbackType.write, 0x4010, 0x4013)
 emu.addMemoryCallback(function(a, v)
   if (v & 0x10) ~= 0 then table.insert(apu, string.format("%d 4015 %02X", frame, v)) end
 end, emu.callbackType.write, 0x4015)
+
+-- PROBE_LIVES=FRAME: both players' lives ($34, $35) to 0 at that frame,
+-- for the game over and the CONTINUE screen soon after.
+local LIVES_AT = tonumber(os.getenv("PROBE_LIVES") or "")
+emu.addEventCallback(function()
+  if LIVES_AT and frame == LIVES_AT then
+    emu.write(0x34, 0, emu.memType.nesInternalRam)
+    emu.write(0x35, 0, emu.memType.nesInternalRam)
+  end
+end, emu.eventType.endFrame)
 
 emu.addEventCallback(function()
   if STAGE >= 0 and ram(0x18) ~= 5 and frame > T0 + 131 and frame < PLAY then

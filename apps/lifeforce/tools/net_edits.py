@@ -159,6 +159,23 @@ fast('''    sta PPUMASK
 ''', '''    sta PPUMASK
     jsr net_picture_lag ; the same, then the IRQ's split set up (net/split.inc)
 ''')
+# The picture and the NMI off, for the screens' loads of tiles into the CHR
+# RAM (L7_F094's, from the work): the CHR RAM's halves put in order too,
+# which the split's IRQ may have left swapped (net/split.inc).
+fast('''    lda PPUCTRL_COPY
+    and #$7F
+    sta PPUCTRL
+    lda PPUSTATUS
+    lda #$00
+    sta PPUADDR
+    sta PPUADDR
+    sta PPUMASK
+    rts
+    .byte $00,$0C,$19,$25,$31,$3E,$4A,$56,$61,$6D,$78,$83,$8E,$98,$A2,$AB
+''', '''    jmp net_picture_off ; the same, and the CHR RAM's halves in order (net/split.inc)
+    .byte $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF
+    .byte $00,$0C,$19,$25,$31,$3E,$4A,$56,$61,$6D,$78,$83,$8E,$98,$A2,$AB
+''')
 open(p, "w").write(s)
 
 h = root + "/src/header.asm"
