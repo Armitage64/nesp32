@@ -129,7 +129,7 @@ net('''    lda #$03
 # game's, or an RTS while the IRQ splits (net/split.inc).
 fast('''    jsr SPLIT_IF_HIT_2
 ''', '''    jsr net_poll        ; the game's look, or none with the IRQ's split (net/split.inc)
-''', 11)
+''', 12)
 fast('''    bcs L7_D4C3
     jsr SPLIT_WAIT
 ''', '''    bcs L7_D4C3

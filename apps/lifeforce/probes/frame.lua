@@ -32,6 +32,8 @@
 OUT = os.getenv("PROBE_OUT") or "."
 LAST = tonumber(os.getenv("PROBE_LAST") or "6000")
 SHOT = tonumber(os.getenv("PROBE_SHOT") or "1000")
+SHOTS = {}                              -- PROBE_SHOTS=F1,F2,...: those frames' too
+for f in string.gmatch(os.getenv("PROBE_SHOTS") or "", "%d+") do SHOTS[tonumber(f)] = true end
 STAGE = tonumber(os.getenv("PROBE_STAGE") or "-1")
 DUMP_FROM = tonumber(os.getenv("PROBE_DUMP_FROM") or "")
 DUMP_TO = tonumber(os.getenv("PROBE_DUMP_TO") or "")
@@ -268,6 +270,28 @@ if counter_at then
   emu.addMemoryCallback(note("w2007"), emu.callbackType.write, 0x2007)
 end
 
+-- PROBE_CHR=1: each write to PPUCTRL in lines 150-239 (the split's), and
+-- each write to the MMC3's $8000 in lines 150-260, with the CHR mode as it
+-- stands (1 the halves swapped), to chr.txt: the status bar's table is
+-- $0000 with the halves swapped and $1000 without, or it shows the
+-- sprites' tiles.
+local CHRLOG = os.getenv("PROBE_CHR") == "1"
+local chrlog = {}
+if CHRLOG then
+  local function note(tag, lo, hi)
+    return function(a, v)
+      local st = emu.getState()
+      local sl = st["ppu.scanline"]
+      if sl >= lo and sl <= hi and #chrlog < 400000 then
+        chrlog[#chrlog + 1] = string.format("%d %s %d %d %02X %d %04X %d", frame, tag, sl, st["ppu.cycle"],
+          v, st["mapper.chrMode"], st["cpu.pc"], ram(0x18))
+      end
+    end
+  end
+  emu.addMemoryCallback(note("ctrl", 150, 239), emu.callbackType.write, 0x2000)
+  emu.addMemoryCallback(note("mmc3", 150, 260), emu.callbackType.write, 0x8000)
+end
+
 -- PROBE_SPLIT=1: each write to the PPU's registers in lines 150-239 (the
 -- split's), by frame, line and dot, to split.txt.
 local SPLITLOG = os.getenv("PROBE_SPLIT") == "1"
@@ -286,7 +310,10 @@ if SPLITLOG then
     emu.addMemoryCallback(function()
       local st = emu.getState()
       if #splitlog < 200000 then
-        splitlog[#splitlog + 1] = string.format("%d %d %d EXEC %04X %d", frame, st["ppu.scanline"], st["ppu.cycle"], at, ram(0x40))
+        local sp = st["cpu.sp"]
+        local t = {}
+        for k = 1, 10 do t[#t + 1] = string.format("%02X", emu.read(0x100 + ((sp + k) & 0xFF), emu.memType.nesMemory)) end
+        splitlog[#splitlog + 1] = string.format("%d %d %d EXEC %04X %d %s", frame, st["ppu.scanline"], st["ppu.cycle"], at, ram(0x40), table.concat(t, ""))
       end
     end, emu.callbackType.exec, at)
   end
@@ -395,7 +422,7 @@ emu.addEventCallback(function()
   if STAGE >= 0 and ram(0x18) ~= 5 and frame > T0 + 131 and frame < PLAY then
     emu.write(0x30, STAGE, emu.memType.nesInternalRam)
   end
-  if frame % SHOT == 0 then save("shot-" .. frame .. ".png", emu.takeScreenshot()) end
+  if frame % SHOT == 0 or SHOTS[frame] then save("shot-" .. frame .. ".png", emu.takeScreenshot()) end
   if frame >= LAST then
     local keys = {"frame","stage","mode","twop","pad","pad_sl","work","work_sl",
                   "split","split_sl","done","done_sl","lag","sum","wait","wait_sl","polls","irq","irq_sl","peek"}
@@ -410,6 +437,7 @@ emu.addEventCallback(function()
     save("dumps.txt", table.concat(dumps, "\n") .. "\n")
     save("sound.txt", ranges(soundw) .. "\n")
     if counter_at then save("counter.txt", table.concat(counterlog, "\n") .. "\n") end
+    if CHRLOG then save("chr.txt", table.concat(chrlog, "\n") .. "\n") end
     if SPLITLOG then save("split.txt", table.concat(splitlog, "\n") .. "\n") end
     if CALLED then
       local t = {}

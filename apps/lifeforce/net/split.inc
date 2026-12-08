@@ -38,12 +38,15 @@
 ; (stage 3's big ones, stage 2's asteroids, stage 6's moai heads), which
 ; turned over are fetched from $0000: a line with one of those after
 ; another sprite is counted twice, and the IRQ comes early; a line of eight
-; of them is not counted, and the IRQ comes late, after the hit, with the
-; status bar lines below its place. So the sprite pass checks its tiles
-; (net_flip_set): a frame with one from $1000 has no IRQ and the game's
-; own split, and the frames after it no swap either, until a pass has
-; none. An IRQ that comes early anyway gives the split to the game's own
-; for that frame, or, if the work is done, waits for the hit itself.
+; of them is not counted, and the IRQ comes late. So the sprite pass checks
+; its tiles (net_flip_set), and a frame with one from $1000 has the game's
+; own looks and waits make the split, with the IRQ as well: in a stage
+; that scrolls up, where the game's own split is late since the exchange
+; came before the work (README.md, "The frame rate"), an IRQ that comes
+; early waits for the hit; in one that scrolls across it gives the split to
+; the looks, and the frames after one with a tile from $1000 have no swap,
+; until a pass has none. Whichever comes first makes the split, once
+; (net_split_flagged).
 
 ; The line the IRQ comes at the end of: the counter is loaded on the line
 ; before the picture's first and counts each line from there.
@@ -57,9 +60,9 @@ FLIP_TILES      = $80
 FLIP_EXACT      = $40
 ; The pause when the hit has come before the IRQ, as it does: for the
 ; writes to come at the dots of line 198 that the game's own come at.
-SPLIT_PAUSE     = 7
+SPLIT_PAUSE     = 5
 ; The game's pause, when the hit comes while it waits.
-GAME_PAUSE      = $0A
+GAME_PAUSE      = $08                ; the game's $0A, less net_split_flagged's look again
 
 ; The game's looks at the hit and its waits for it, from the work
 ; (net_poll, and net_wait as its budget runs out) and the NMI (net_poll_nmi,
@@ -120,12 +123,10 @@ net_picture_split:
     lda #$A1                    ; SPLIT's $B1, the picture's tiles from $0000
     sta net_split_ctrl
     bit net_flip
-    bvc @game_ways              ; a sprite from the $1000 table: the game's split
-    lda #SPLIT_LINE + 1
-    sta MMC3_IRQ_LATCH
-    sta MMC3_IRQ_RELOAD
-    sta MMC3_IRQ_ON
-    cli                         ; the game's work runs in the NMI
+    bvc @swapped_inexact        ; a sprite from the $1000 table: the game's split too
+    jsr net_irq_arm
+    lda #$01
+    sta net_frame_exact
     lda #WAYS_IRQ
     cmp net_ways
     beq @done
@@ -140,6 +141,18 @@ net_picture_split:
 @game:
     lda #$B1
     sta net_split_ctrl
+    lda PICTURE_DELAY
+    bne @game_ways
+    jsr net_irq_arm
+    jmp @inexact
+@swapped_inexact:
+    jsr net_irq_arm
+@inexact:
+    lda #$00                    ; scrolls up: an IRQ early waits for the hit
+    ldx $40
+    bne :+
+    lda #$01                    ; scrolls across: it gives the split to the game's looks
+:   sta net_frame_exact
 @game_ways:
     lda #WAYS_GAME
     cmp net_ways
@@ -152,7 +165,26 @@ net_picture_split:
     sta net_wait_end
     rts
 
-; The IRQ: once a frame, at the end of line 197. A and Y kept.
+; The IRQ at the end of line 197, for a frame with the split on; and the
+; game's work, which runs in the NMI, let in to it. X kept.
+net_irq_arm:
+    lda #SPLIT_LINE + 1
+    ldy SPLIT_ON
+    beq :+
+    sta MMC3_IRQ_LATCH
+    sta MMC3_IRQ_RELOAD
+    sta MMC3_IRQ_ON
+    cli
+:   rts
+
+; The IRQ: once a frame, at the end of line 197. A and Y kept. In a frame
+; whose lines it counts right (net_frame_exact) it makes the split; in one
+; with sprites from $1000, or with the halves in order, whose lines it may
+; count wrong, it comes as well, while the game's own looks and waits make
+; the split: one that comes before the hit, as it most often does there,
+; waits for it and makes the split on time, which the game's looks, late
+; since the exchange (README.md, "The frame rate"), would not; one after it
+; finds the split made, or makes it.
 net_irq:
     sta MMC3_IRQ_OFF            ; answered, and off until the next NMI
     pha
@@ -168,8 +200,11 @@ net_irq:
     lda PPUSTATUS
     asl a
     bmi net_irq_pause           ; the hit has come, as it should have
+    lda net_frame_exact
+    beq :+                      ; early, in a frame with the game's split: wait for the hit
     lda WORK_DONE
     beq net_irq_early
+:
     ldy #GAME_PAUSE             ; the work done: wait for the hit, as the game would
 net_irq_wait:
     lda SPLIT_DONE
@@ -223,6 +258,8 @@ net_flip_set:
     beq @set
     iny
     ldx #NET_CHECK_TURNED
+    lda $40
+    bne @set                    ; scrolls up: always, for the IRQ's wait (net_irq)
     bit net_flip
     bvs @set                    ; the last pass had no tile from $1000
     dey
@@ -313,11 +350,23 @@ net_wait_game:
     ldy #GAME_PAUSE
 :   dey
     bne :-
+; The split, once: an IRQ that comes between a look that saw the hit and
+; its split would make it first, and the look then made a second, two lines
+; on, which tore the status bar (a session in Mesen, and on hardware). So
+; with the IRQ held off, SPLIT_DONE is looked at again here, and the IRQ
+; let in as it was after. 10 cycles before the writes that the pauses
+; before it are short by (SPLIT_PAUSE, GAME_PAUSE).
 net_split_flagged:
+    php
+    sei
+    lda SPLIT_DONE
+    bne @made
     lda #$01
     sta SPLIT_FLAG
     jsr net_split
     lsr SPLIT_FLAG
+@made:
+    plp
     rts
 
 ; SPLIT, as it is, but for its PPUCTRL (net_split_ctrl, net_picture_split).

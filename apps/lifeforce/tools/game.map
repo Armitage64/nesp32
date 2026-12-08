@@ -62,3 +62,5 @@ ram 00FC SCROLL_Y        The playfield's vertical scroll
 ram 00FD SCROLL_X        The playfield's horizontal scroll
 ram 00FE PPUMASK_COPY
 ram 00FF PPUCTRL_COPY
+
+entry 5:9753                    ; a look at sprite 0's hit (JSR SPLIT_IF_HIT_2), in code the trace never ran: seen run in Mesen (2026-12-08), stage 4

@@ -58,12 +58,13 @@ local function driving(f, port)
 end
 
 local csv = assert(io.open(OUT .. "/frames.csv", "w"))
-csv:write("s,mode,tick,kind,delay,want,fast,rate_tries,rate_misses,split_line\n")
+csv:write("s,mode,tick,kind,delay,want,fast,rate_tries,rate_misses,split_line,splits,irq_line\n")
 local ticks = assert(io.open(OUT .. "/ticks.csv", "w"))
 ticks:write("n,sum\n")
 at_stop(function() csv:close(); ticks:close() end)
 
 local kind, split_line = "", ""
+local splits, irq_line = 0, ""
 local n = 0
 emu.addMemoryCallback(function()
   if stage ~= "session" then return end
@@ -87,8 +88,27 @@ emu.addMemoryCallback(function() if kind == "" then kind = "lag" end end,
 emu.addMemoryCallback(function()
   if kind == "" then kind = "stall" end
 end, emu.callbackType.exec, L.net_stall_end)
+local callers = {}
 local function split_at()
-  split_line = tostring(emu.getState()["ppu.scanline"])
+  local st = emu.getState()
+  split_line = tostring(st["ppu.scanline"])
+  splits = splits + 1
+  if splits == 2 then
+    local sp = st["cpu.sp"]
+    local t = {}
+    for k = 1, 12 do t[#t + 1] = string.format("%02X", emu.read(0x100 + ((sp + k) & 0xFF), emu.memType.nesMemory)) end
+    callers[#callers + 1] = table.concat(t, " ")
+  end
+end
+at_stop(function()
+  local f = io.open(OUT .. "/callers.txt", "w")
+  f:write(table.concat(callers, "\n") .. "\n")
+  f:close()
+end)
+if L.net_irq then                       -- the split's IRQ: the line it comes on
+  emu.addMemoryCallback(function()
+    irq_line = tostring(emu.getState()["ppu.scanline"])
+  end, emu.callbackType.exec, L.net_irq)
 end
 emu.addMemoryCallback(split_at, emu.callbackType.exec, SPLIT)
 if L.net_split then                     -- the IRQ's split (net/split.inc)
@@ -130,10 +150,11 @@ emu.addEventCallback(function()
     emu.write(0x7EF, 1, emu.memType.nesInternalRam)
   end
 
-  csv:write(string.format("%d,%d,%d,%s,%d,%d,%d,%d,%d,%s\n", s, peek(MODE), peek(L.net_tick),
+  csv:write(string.format("%d,%d,%d,%s,%d,%d,%d,%d,%d,%s,%d,%s\n", s, peek(MODE), peek(L.net_tick),
     kind, peek(L.net_delay), peek(L.net_want), peek(L.nesp_fast), peek(L.net_rate_tries),
-    peek(L.net_rate_misses), split_line))
+    peek(L.net_rate_misses), split_line, splits, irq_line))
   kind, split_line = "", ""
+  splits, irq_line = 0, ""
   if s % 300 == 0 then shot(string.format("shot-%d.png", s)) end
   s = s + 1
 end, emu.eventType.endFrame)
