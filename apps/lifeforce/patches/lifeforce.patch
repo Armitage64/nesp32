@@ -43,12 +43,11 @@
 +.else
 @@ -16826,0 +16856 @@
 +.endif
-@@ -16831,0 +16862 @@
+@@ -16831,0 +16862,4 @@
 +.ifdef NET_FAST
-@@ -16832,0 +16864,3 @@
++    bcs L7_D4C3
 +    jsr net_wait        ; the game's wait, or none with the IRQ's split (net/split.inc)
 +.else
-+    bcs L7_D4C3
 @@ -16833,0 +16868 @@
 +.endif
 @@ -16836,0 +16872,3 @@
@@ -146,12 +145,11 @@
 +    inc WORK_DONE
 @@ -19085,0 +19185 @@
 +.endif
-@@ -19114,0 +19215 @@
+@@ -19114,0 +19215,4 @@
 +.ifdef NET_FAST
-@@ -19115,0 +19217,3 @@
++    sta PPUMASK
 +    jsr net_picture_lag ; the same, then the IRQ's split set up (net/split.inc)
 +.else
-+    sta PPUMASK
 @@ -19116,0 +19221 @@
 +.endif
 @@ -19127,0 +19233,3 @@
@@ -160,12 +158,11 @@
 +.else
 @@ -19128,0 +19237 @@
 +.endif
-@@ -19137,0 +19247 @@
+@@ -19137,0 +19247,4 @@
 +.ifdef NET_FAST
-@@ -19138,0 +19249,3 @@
++    beq L7_E810
 +    jsr net_wait_end    ; the game's wait, or none with the IRQ's split (net/split.inc)
 +.else
-+    beq L7_E810
 @@ -19139,0 +19253 @@
 +.endif
 @@ -19266,0 +19381,5 @@
@@ -183,7 +180,13 @@
 +.else
 @@ -19684,0 +19809 @@
 +.endif
-@@ -21746,0 +21872,7 @@
+@@ -21479,0 +21605,3 @@
++.ifdef NET_DEBUG
++    jsr net_debug_pause ; the same, and Select ends the stage (net/net.inc)
++.else
+@@ -21480,0 +21609 @@
++.endif
+@@ -21746,0 +21876,7 @@
 +.ifdef NETPLAY
 +    .if .defined(NET_FAST)
 +    .addr NMI, net_cart_start, net_irq ; the MMC3 set up first (net/cart.inc), and the split's IRQ (net/split.inc)
@@ -191,5 +194,5 @@
 +    .addr NMI, net_cart_start, L7_E7D1 ; the MMC3 set up first (net/cart.inc)
 +    .endif
 +.else
-@@ -21747,0 +21880 @@
+@@ -21747,0 +21884 @@
 +.endif

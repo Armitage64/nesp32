@@ -6,7 +6,11 @@
 #                   (net/cart.inc), for two consoles and two nesp32s; and
 #                   build/lifeforce_net_slow.nes, the same with the game's
 #                   own sprite pass where the netplay has a faster one
-#                   (net/sprites.inc), for the tests to hold the two alike
+#                   (net/sprites.inc), for the tests to hold the two alike;
+#                   and build/lifeforce_net_debug.nes, the netplay ROM with
+#                   NET_DEBUG, for trying the stages on hardware: Select in
+#                   the pause ends the stage (net/net.inc, net_debug_pause)
+#   make debug      that one alone
 #   make verify     check it against the ROM's SHA-512
 #   make test       the simulation's tests (pytest, py65)
 #   make trace      tools/entries.txt again, from the game run in Mesen
@@ -37,6 +41,7 @@ NESP_LIB := $(NESP32)/nes/lib/nesp.inc $(NESP32)/nes/lib/gen_link.py
 ROM := $(BUILD)/lifeforce.nes
 NET_ROM := $(BUILD)/lifeforce_net.nes
 SLOW_ROM := $(BUILD)/lifeforce_net_slow.nes
+DEBUG_ROM := $(BUILD)/lifeforce_net_debug.nes
 # Life Force (USA), with its iNES header.
 SHA512_ORIGINAL := 0bdfc5c0a0d4a117e82086f249d63b2520f9fc5258072ce35d87d90933630574a21801807c4970c51228cb1b82c487f5fa11a63075879090b69666f04ce9f98b
 BASEROM ?= baserom.nes
@@ -50,16 +55,19 @@ SOURCES := $(NAMES:%=$(SRC)/%.asm)
 OBJECTS := $(NAMES:%=$(BUILD)/orig/%.o)
 NET_OBJECTS := $(NAMES:%=$(BUILD)/net/%.o)
 SLOW_OBJECTS := $(NAMES:%=$(BUILD)/slow/%.o)
+DEBUG_OBJECTS := $(NAMES:%=$(BUILD)/debug/%.o)
 NET_SOURCES := $(wildcard net/*.inc) $(BUILD)/link.inc $(BUILD)/font.chr $(NESP_LIB) $(NESP)
 NET_INCLUDES := -I net -I $(BUILD) -I $(NESP_BUILD) -I $(NESP32)/nes/lib
 
-.PHONY: all verify test trace patches probe-roms clean FORCE
+.PHONY: all verify test trace patches probe-roms debug clean FORCE
 
-all: $(ROM) $(NET_ROM) $(SLOW_ROM)
+all: $(ROM) $(NET_ROM) $(SLOW_ROM) $(DEBUG_ROM)
+
+debug: $(DEBUG_ROM)
 
 .SECONDARY:
 
-$(BUILD) $(BUILD)/orig $(BUILD)/net $(BUILD)/slow:
+$(BUILD) $(BUILD)/orig $(BUILD)/net $(BUILD)/slow $(BUILD)/debug:
 	mkdir -p $@
 
 $(CONVERTED): tools/convert.py tools/game.map tools/entries.txt $(BASEROM) | $(BUILD)
@@ -112,12 +120,19 @@ $(BUILD)/net/%.o: $(SRC)/%.asm $(NET_SOURCES) | $(BUILD)/net
 $(BUILD)/slow/%.o: $(SRC)/%.asm $(NET_SOURCES) | $(BUILD)/slow
 	ca65 -D NETPLAY -D NET_SLOW --debug-info $(NET_INCLUDES) --bin-include-dir $(BUILD) -o $@ $<
 
+$(BUILD)/debug/%.o: $(SRC)/%.asm $(NET_SOURCES) | $(BUILD)/debug
+	ca65 -D NETPLAY -D NET_DEBUG --debug-info $(NET_INCLUDES) --bin-include-dir $(BUILD) -o $@ $<
+
 $(ROM): $(OBJECTS) lifeforce.cfg
 	ld65 -C lifeforce.cfg --dbgfile $(BUILD)/lifeforce.dbg -o $@ $(OBJECTS)
 
 $(NET_ROM): $(NET_OBJECTS) net/lifeforce_net.cfg
 	ld65 -C net/lifeforce_net.cfg --dbgfile $(BUILD)/lifeforce_net.dbg \
 		-m $(BUILD)/lifeforce_net.map -o $@ $(NET_OBJECTS)
+
+$(DEBUG_ROM): $(DEBUG_OBJECTS) net/lifeforce_net.cfg
+	ld65 -C net/lifeforce_net.cfg --dbgfile $(BUILD)/lifeforce_net_debug.dbg \
+		-o $@ $(DEBUG_OBJECTS)
 
 $(SLOW_ROM): $(SLOW_OBJECTS) net/lifeforce_net.cfg
 	ld65 -C net/lifeforce_net.cfg --dbgfile $(BUILD)/lifeforce_net_slow.dbg \

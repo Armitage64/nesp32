@@ -38,6 +38,8 @@ make && make verify     # build/lifeforce.nes, and its SHA-512 checked;
                         # build/lifeforce_net.nes, the netplay ROM;
                         # build/lifeforce_net_slow.nes, the same with the
                         # game's own routines where the netplay has faster ones
+make debug              # build/lifeforce_net_debug.nes: Select in the
+                        # pause ends the stage ("Trying every stage")
 make test               # the simulation's tests
 make trace              # tools/entries.txt again, from the game in Mesen
 make probe-roms         # the probes' builds ("Measuring")
@@ -363,6 +365,23 @@ two alike):
 
   The sprites' bit 0 is left out of the tests' and the probes' sums of
   the game, which are the same at every tick as the `_slow` build's.
+
+## Trying every stage
+
+`build/lifeforce_net_debug.nes` (`make debug`, or any `make`) is the
+netplay ROM with one thing more: while the game is paused, player 1's
+Select ends the stage, as its end does after the boss: the pause ends,
+each player still in the game gets a life, and the next stage loads
+(`net_debug_pause`, `NET_DEBUG`). In a session both consoles do it at the
+same tick, from the tick's buttons; only player 1 (the host's console)
+can pause. It says hello as version $81, so it joins only another debug
+ROM, never the netplay ROM (nor `host/peer_player.py`).
+
+From stage 6 it goes back to stage 4, as the game itself does unless the
+last boss has been beaten: the ending is not reached by skipping. In Mesen
+(2026-12-07, `PROBE_SKIP=500` in `probes/frame.lua`, on a build of it
+for the probes): stages 1 to 6 in turn, then 4, each with its picture
+right.
 
 ## Measuring
 

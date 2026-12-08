@@ -176,6 +176,18 @@ fast('''    lda PPUCTRL_COPY
     .byte $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF
     .byte $00,$0C,$19,$25,$31,$3E,$4A,$56,$61,$6D,$78,$83,$8E,$98,$A2,$AB
 ''')
+# The debug build's skip to the next stage: Select in the pause (net/net.inc).
+rep('''L7_FD9C:
+    .assert * = $FD9C, error
+    jsr L7_CE1C
+''', '''L7_FD9C:
+    .assert * = $FD9C, error
+.ifdef NET_DEBUG
+    jsr net_debug_pause ; the same, and Select ends the stage (net/net.inc)
+.else
+    jsr L7_CE1C
+.endif
+''')
 open(p, "w").write(s)
 
 h = root + "/src/header.asm"

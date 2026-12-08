@@ -42,7 +42,11 @@
 .include "ram.inc"
 
 .define NESP_APP "LIFE"
+.ifndef NET_DEBUG
 NESP_APP_VERSION = 1
+.else
+    NESP_APP_VERSION = $81      ; the debug build's: it joins only another (net_debug_pause)
+.endif
 
 .pushseg
 .include "nesp.inc"
@@ -761,6 +765,28 @@ net_menu_nmi:
 .include "sprites.inc"
 .include "playfield.inc"
 .include "split.inc"
+.endif
+
+.ifdef NET_DEBUG
+; The debug build (make debug), for trying every stage on hardware: Select
+; while the game is paused (player 1's, as the pause is) ends the stage, as
+; the end of a stage does: the pause ends, and play goes on to the stage's
+; clear ($2C = 4, L7_FC9A), which gives each player still in the game a
+; life, takes the next stage and loads it. From the buttons of the tick, so
+; both consoles of a session do it at the same tick. In place of the
+; pause's call of L7_CE1C, each tick that the game is paused.
+net_debug_pause:
+    jsr L7_CE1C
+    lda PRESSED_1
+    and #BTN_SELECT
+    beq @exit
+    lda #$00
+    sta PAUSED
+    lda #$04                    ; the stage's clear
+    sta $2C
+@exit:
+    rts
+
 .endif
 
 ; A = how many ticks of this console's buttons the nesp32 does not hold.

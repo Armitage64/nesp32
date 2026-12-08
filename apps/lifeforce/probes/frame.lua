@@ -46,6 +46,7 @@ local KONAMI = os.getenv("PROBE_KONAMI") ~= "0"
 local PAUSE = os.getenv("PROBE_PAUSE") == "1"
 local IDLE = os.getenv("PROBE_IDLE") == "1"
 local CONTINUE = os.getenv("PROBE_CONTINUE") == "1"
+local SKIP = tonumber(os.getenv("PROBE_SKIP") or "")
 local T0 = 140
 local title = {}
 if KONAMI then
@@ -77,6 +78,13 @@ function held(t, port)
     return b
   end
   if port == 0 and t % 400 < 3 and ram(0x18) ~= 5 then b.start = true; return b end
+  -- PROBE_SKIP=N: every N ticks of play, Start, then Select in the pause:
+  -- the debug build's skip to the next stage (make debug).
+  if SKIP and port == 0 and ram(0x18) == 5 then
+    local k = t % SKIP
+    if k < 3 then b.start = true; return b end
+    if k >= 20 and k < 23 then b.select = true; return b end
+  end
   -- PROBE_CONTINUE=1: Start now and then once both players' lives are gone
   -- (the CONTINUE screen's, or the pause in a last life's play).
   if CONTINUE and port == 0 and t % 200 < 3 and ram(0x34) == 0 and ram(0x35) == 0 then
