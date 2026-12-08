@@ -116,10 +116,12 @@ net_bank_high:
 ; as the original leaves it, with its flags.
 net_set_bank:
     lda #$06
+net_select_low = * - 1          ; R6, with the CHR banks' mode bit (net_chr, net/split.inc)
     sta MMC3_SELECT
     lda net_bank_low,y
     sta MMC3_DATA
     lda #$07
+net_select_high = * - 1         ; R7, likewise
     sta MMC3_SELECT
     lda net_bank_high,y
     sta MMC3_DATA

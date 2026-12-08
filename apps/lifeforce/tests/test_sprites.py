@@ -41,7 +41,9 @@ def test_the_same_on_any_memory(net_console):
     """Random objects in every slot, or few, at random places, with any
     attributes; the stage, the flicker's offset ($2E, a place: the game
     only ever adds $4C to it, from 0), the tick and the status bar's split
-    at random: the two passes leave the same RAM and X and Y."""
+    at random: the two passes leave the same RAM and X and Y, but for bit 0
+    of each tile written with the split on, which the netplay's turns over
+    for the split's IRQ (net/split.inc)."""
     nes = at_play(net_console)
     labels = nes.labels
     mpu = nes.mpu
@@ -65,7 +67,18 @@ def test_the_same_on_any_memory(net_console):
             nes.ram[:] = ram
             mpu.sp, mpu.x, mpu.y = sp0, 0, 0
             run_from(nes, labels[entry])
-            results.append((bytes(nes.ram[:0x100]), bytes(nes.ram[0x200:0x800]), mpu.x, mpu.y))
+            results.append([bytes(nes.ram[:0x100]), bytearray(nes.ram[0x200:0x800]), mpu.x, mpu.y])
+        # The tiles the game's pass wrote, with the split on, have bit 0
+        # turned over in the netplay's (net/split.inc): the places it wrote
+        # are those whose tile is the same from another page before.
+        if ram[labels["SPLIT_ON"]]:
+            nes.ram[:] = ram
+            nes.ram[0x0200:0x0300] = bytes(b ^ 0xFF for b in ram[0x0200:0x0300])
+            mpu.sp, mpu.x, mpu.y = sp0, 0, 0
+            run_from(nes, labels["L7_F676"])
+            for place in range(1, 256, 4):
+                if nes.ram[0x200 + place] == results[0][1][place]:
+                    results[0][1][place] ^= 0x01
         assert results[0] == results[1], "trial %d" % trial
 
 

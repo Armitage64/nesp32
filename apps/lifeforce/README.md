@@ -109,6 +109,11 @@ Contra's is (`net/cart.inc`, `net/lifeforce_net.cfg`).
   `net_set_bank` it returns to its start, so the switch is made again
   whole (`tests/test_cart.py` breaks in before each of its
   instructions).
+- **The scanline counter's IRQ** splits the status bar in play, and needs
+  the CHR RAM's halves swapped by the MMC3 while the picture is drawn
+  ("The frame rate"). The NMI puts them back in order for its own writes
+  to the PPU (stage 3 writes tiles in its NMIs), and swaps them after.
+  The IRQ vector is `net_irq`'s, in the PRG RAM.
 
 With no session the netplay ROM plays the same game as the original, tick
 for tick, given RANDOM's stir once a tick ("What had to change in the
@@ -215,6 +220,9 @@ would have (`net_stall_end`): a stall's picture keeps its status bar.
 - **The bank switch and the lag's switch back** (the cartridge).
 - **The sprite pass and the look into the background's map**, faster,
   from the PRG RAM ("The frame rate").
+- **The status bar's split**, from the MMC3's IRQ in place of the work's
+  looks at sprite 0 and its waits for it; and the main loop lets the IRQ
+  in ("The frame rate").
 
 ### The digest, and what differs by design
 
@@ -272,18 +280,19 @@ and 3 are the heavy ones. The netplay ROM with an exchange's cycles
 burned and no menu (`make probe-roms`, `probes/run.sh passes`), the two
 builds the same game at every tick:
 
-| Stage | The original | Netplay, the game's routines | Netplay, the faster ones |
-|---|---|---|---|
-| 1 | 0.88% | 3.83% | 2.75% |
-| 2 | 7.78% | 9.71% | 9.63% |
-| 3 | 1.08% | 3.23% | 2.26% |
-| 4 | 1.49% | 1.58% | 1.53% |
-| 5 | 0.05% | 0.89% | 0.53% |
-| 6 | 8.84% | 9.36% | 9.05% |
+| Stage | The original | Netplay, the game's routines | The faster pass and map | And the split's IRQ |
+|---|---|---|---|---|
+| 1 | 0.88% | 3.83% | 2.75% | 2.26% |
+| 2 | 7.78% | 9.71% | 9.63% | 6.06% |
+| 3 | 1.08% | 3.23% | 2.26% | 2.49% |
+| 4 | 1.49% | 1.58% | 1.53% | 1.19% |
+| 5 | 0.05% | 0.89% | 0.53% | 0.52% |
+| 6 | 8.84% | 9.36% | 9.05% | 2.69% |
 
 (The original's column is the original with no exchange. The netplay
 ROM stands still more than the original with the exchange's cycles
-alone: its stir, its read and the MMC3's switches cost too.)
+alone: its stir, its read and the MMC3's switches cost too. With the
+split's IRQ, stages 2, 4 and 6 stand still less than the original's.)
 
 **The faster routines**, each from the PRG RAM, each leaving what the
 game's leaves (the `_slow` build has the game's, and the tests hold the
@@ -300,13 +309,53 @@ two alike):
   of `$E3B8`'s work), which the objects that keep to the ground ask some
   12 times a tick: its column's bit and byte from tables, some 10 cycles
   a call of its 100. A little: stage 1 from 2.94% to 2.75%.
+- **The status bar's split, from the MMC3's IRQ** (`net/split.inc`). The
+  game splits at sprite 0's hit, early on line 197, from its work: it
+  looks at the hit's flag between objects (20 to 30 looks a tick), and
+  keeps a budget of cycles that its objects spend ($FF a tick in a stage
+  that scrolls across, $2C in one that scrolls up), and when the budget
+  runs out it waits for the hit, so that the split comes on time. The
+  budget runs out early, and the CPU waits in the frames with the most
+  work: in stages 2 and 6, the ones that scroll up, that wait (some 2,500
+  cycles in a frame that stood still) was in most of the frames that
+  stood still, in the original as here. The netplay ROM's NMI loads the
+  counter of lines for an IRQ at the end of line 197; the IRQ writes the
+  split's registers at the dots of line 198 that the game's wait writes
+  them at, in its hblank (Mesen: line 198, dots 260 to 340, as the
+  original's), and the work's looks and waits return at once.
+
+  The MMC3 counts a line when the PPU's A12 rises after a while low,
+  which it does once a line only with the picture's tiles from $0000 and
+  the sprites' from $1000. The game has them the other way round, with
+  8x16 sprites, whose empty slots are fetched from $1FF0: its lines would
+  be counted or not by the sprites on them. So while the split is on the
+  MMC3 swaps the CHR RAM's halves (its CHR mode bit, in every write to
+  $8000), the picture's tiles are taken from $0000 (PPUCTRL's bit 4
+  clear), and the sprite pass turns over bit 0 of each sprite's tile
+  number, which picks an 8x16 sprite's table: the same tiles from the same
+  CHR RAM. A few objects' sprites are from $1000 (stage 3's big ones, some
+  of stage 2's); turned over, they are fetched from $0000, and a line
+  with one of those after another sprite is counted twice, so the IRQ
+  comes early, before the hit (9% of stage 3's frames, 27% of stage 2's).
+  Then the IRQ gives the split back to the work's looks for that frame,
+  as the game's own but with no wait as the budget runs out; or, if the
+  work is done, waits for the hit itself. The split comes as late as
+  the game's looks make it in those frames: in stage 2, 9% of the splits
+  were off line 198's hblank, against 4% in the `_slow` build. Stage 3
+  stands still a little more than with the faster pass and map alone,
+  from its frames with an IRQ early; the NMI's swap costs some 115
+  cycles a tick, the looks saved some 200.
+
+  The sprites' bit 0 is left out of the tests' and the probes' sums of
+  the game, which are the same at every tick as the `_slow` build's.
 
 ## Measuring
 
 `probes/` has the tools, each run from here in Mesen with no window:
 
 - `probes/run.sh one ROM OUT [STAGE] [FRAMES]`: `probes/frame.lua` on one
-  ROM. Each NMI's cycles to the controller read, to the work's end and to
+  ROM (its header lists the options: the split's writes by line and dot,
+  the IRQ's time, the MMC3's counter, a byte of the PRG RAM by tick). Each NMI's cycles to the controller read, to the work's end and to
   the split, and a sum of the game's RAM at each tick (`nmi.csv`); with
   `PROBE_DUMP_FROM`/`PROBE_DUMP_TO` the RAM at each tick between
   (`probes/dumpdiff.py` finds where two builds' first part);
@@ -361,7 +410,9 @@ two alike):
 ## Not done
 
 - **Hardware**: two consoles, each with a nesp32; a real NES and the
-  MiSTer, each its own trial.
+  MiSTer, each its own trial. The split's IRQ above all: the MMC3's
+  counter with the CHR RAM's halves swapped, on a cartridge's MMC3 (or a
+  flash cartridge's) and the MiSTer's, has run only in Mesen.
 - **A game for two past stage 1 and stage 3 in a session**, a game over,
   the CONTINUE screen (it waited for a press in a session between two
   Mesens: whose has not been read), and A taking a life from the other

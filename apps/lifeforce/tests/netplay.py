@@ -273,6 +273,7 @@ class Table:
             mpu.x = self.input_delay or advice
             mpu.pc = console.labels["net_start_session"]
             console.nmi_depth = 0
+            console.interrupts = []
         self.begun()
 
     def begun(self):

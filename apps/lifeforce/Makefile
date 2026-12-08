@@ -143,10 +143,10 @@ $(BUILD)/probe/slow/%.o: $(SRC)/%.asm $(NET_SOURCES)
 		$(NET_INCLUDES) --bin-include-dir $(BUILD) -o $@ $<
 
 $(BUILD)/probe/net_fast.nes: $(NAMES:%=$(BUILD)/probe/fast/%.o) net/lifeforce_net.cfg
-	ld65 -C net/lifeforce_net.cfg -o $@ $(NAMES:%=$(BUILD)/probe/fast/%.o)
+	ld65 -C net/lifeforce_net.cfg --dbgfile $(@:.nes=.dbg) -o $@ $(NAMES:%=$(BUILD)/probe/fast/%.o)
 
 $(BUILD)/probe/net_slow.nes: $(NAMES:%=$(BUILD)/probe/slow/%.o) net/lifeforce_net.cfg
-	ld65 -C net/lifeforce_net.cfg -o $@ $(NAMES:%=$(BUILD)/probe/slow/%.o)
+	ld65 -C net/lifeforce_net.cfg --dbgfile $(@:.nes=.dbg) -o $@ $(NAMES:%=$(BUILD)/probe/slow/%.o)
 
 verify: $(ROM)
 	@test "$$(shasum -a 512 $(ROM) | cut -d' ' -f1)" = "$(SHA512_ORIGINAL)" \

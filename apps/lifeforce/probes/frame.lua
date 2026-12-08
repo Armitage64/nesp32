@@ -12,7 +12,16 @@
 -- of the game's RAM at the tick's start), apu.txt (the sample channel's
 -- writes, if any), sound.txt (the RAM the sound engine writes), dumps.txt
 -- (the RAM at each tick from PROBE_DUMP_FROM to PROBE_DUMP_TO) and
--- screenshots every PROBE_SHOT frames.
+-- screenshots every PROBE_SHOT frames. nmi.csv also has each tick's wait
+-- for sprite 0 as the budget runs out ("wait") and looks at it ("polls").
+-- And with:
+--   PROBE_SPLIT=1      the writes to the PPU in lines 150-239, by line and
+--                      dot (split.txt); PROBE_EXEC=ADDR there too
+--   PROBE_IRQ=IN,OUT   the cycles a tick from IN to OUT ("irq", "irq_sl")
+--   PROBE_COUNTER=IRQ  the MMC3's counter at the NMI, the work, the IRQ and
+--                      each write to PPUADDR or PPUDATA (counter.txt)
+--   PROBE_PEEK=ADDR    a byte at each tick's read ("peek")
+--   PROBE_PROFILE_FROM, PROBE_PROFILE_TO: the ticks PROBE_PROFILE counts
 
 OUT = os.getenv("PROBE_OUT") or "."
 LAST = tonumber(os.getenv("PROBE_LAST") or "6000")
@@ -134,22 +143,51 @@ emu.addMemoryCallback(function()
   nmi_cyc = emu.getCpuCycleCount()
   rec = {frame = frame, stage = ram(0x30), mode = ram(0x18), twop = ram(0x1D)}
 end, emu.callbackType.exec, 0xE76B)
+-- PROBE_PEEK=ADDR (hex): the byte at ADDR (PRG RAM too) at each tick's
+-- controller read, in "peek".
+local peek_at = tonumber(os.getenv("PROBE_PEEK") or "", 16)
+if peek_at then
+  emu.addMemoryCallback(function()
+    if rec then rec.peek = emu.read(peek_at, emu.memType.nesMemory) end
+  end, emu.callbackType.exec, 0xE7B4)
+end
 mark(0xE7B4, "pad")      -- the controller read: where the exchange would go
 mark(0xE7BD, "work")     -- the game's work done
 mark(0xE849, "split")    -- the split at sprite 0 begins
 mark(0xE7CC, "done")     -- the handler's end
 mark(0xE7D2, "lag")      -- the lag frame's path
 
+-- The work's wait for sprite 0, when its budget runs out before the hit
+-- (SPLIT_WAIT from the work, to the split): cycles a tick, in "wait"; and
+-- SPLIT_IF_HIT_2's calls from the work, in "polls".
+local wait_from
+emu.addMemoryCallback(function()
+  if rec and not rec.work then wait_from = emu.getCpuCycleCount() end
+end, emu.callbackType.exec, 0xE826)
+emu.addMemoryCallback(function()
+  if rec and wait_from then
+    rec.wait = (rec.wait or 0) + emu.getCpuCycleCount() - wait_from
+    rec.wait_sl = emu.getState()["ppu.scanline"]
+  end
+  wait_from = nil
+end, emu.callbackType.exec, 0xE849)
+emu.addMemoryCallback(function()
+  if rec and not rec.work then rec.polls = (rec.polls or 0) + 1 end
+end, emu.callbackType.exec, 0xE817)
+
 -- The game's RAM at each tick's start, less the stack, the sound engine's
 -- ($E0-$FF, $0600-$06FF), the main loop's stir ($2D) and the split's
--- budget ($50): the same game on two builds has the same sums.
+-- budget ($50), and bit 0 of each sprite's tile (net/split.inc turns it
+-- over): the same game on two builds has the same sums.
 local tick = 0
 emu.addMemoryCallback(function()
   if not rec then return end
   local h = 0
   for a = 0x0000, 0x05FF do
     if (a < 0xE0 and a ~= 0x50 and a ~= 0x2D) or a >= 0x200 then
-      h = (h * 31 + ram(a)) % 1000000007
+      local v = ram(a)
+      if a < 0x300 and a % 4 == 1 then v = v & 0xFE end  -- a tile's bit 0, turned over for the IRQ's split
+      h = (h * 31 + v) % 1000000007
     end
   end
   rec.sum = h
@@ -161,6 +199,71 @@ emu.addMemoryCallback(function()
   end
 end, emu.callbackType.exec, 0xE7B4)
 
+-- PROBE_IRQ=IN,OUT (hex): cycles a tick from IN to OUT (the netplay's IRQ
+-- for the split, net/split.inc: net_irq to net_irq_leave), in "irq", and the
+-- line it ends on.
+local irq_in, irq_out = (os.getenv("PROBE_IRQ") or ""):match("(%x+),(%x+)")
+if irq_in then
+  local from
+  emu.addMemoryCallback(function() from = emu.getCpuCycleCount() end, emu.callbackType.exec, tonumber(irq_in, 16))
+  emu.addMemoryCallback(function()
+    if rec and from then
+      rec.irq = (rec.irq or 0) + emu.getCpuCycleCount() - from
+      rec.irq_sl = emu.getState()["ppu.scanline"]
+    end
+    from = nil
+  end, emu.callbackType.exec, tonumber(irq_out, 16))
+end
+
+-- PROBE_COUNTER=IRQ (hex, net_irq's address): the MMC3's counter of lines
+-- at each NMI, work's start, IRQ and access to PPUADDR/PPUDATA, to
+-- counter.txt.
+local counter_at = tonumber(os.getenv("PROBE_COUNTER") or "", 16)
+local counterlog = {}
+if counter_at then
+  local function note(tag)
+    return function(a, v)
+      local st = emu.getState()
+      if #counterlog < 300000 then
+        counterlog[#counterlog + 1] = string.format("%d %s %d %d %d %s %s %s", frame, tag,
+          st["ppu.scanline"], st["ppu.cycle"], st["mapper.irqCounter"], tostring(st["mapper.irqReload"]),
+          tostring(st["mapper.irqEnabled"]), v and string.format("%02X", v) or "")
+      end
+    end
+  end
+  emu.addMemoryCallback(note("nmi"), emu.callbackType.exec, 0xE76B)
+  emu.addMemoryCallback(note("work"), emu.callbackType.exec, 0xE7B7)
+  emu.addMemoryCallback(note("irq"), emu.callbackType.exec, counter_at)
+  emu.addMemoryCallback(note("w2006"), emu.callbackType.write, 0x2006)
+  emu.addMemoryCallback(note("w2007"), emu.callbackType.write, 0x2007)
+  emu.addMemoryCallback(note("wC001"), emu.callbackType.write, 0xC001)
+  emu.addMemoryCallback(note("w8000"), emu.callbackType.write, 0x8000)
+end
+
+-- PROBE_SPLIT=1: each write to the PPU's registers in lines 150-239 (the
+-- split's), by frame, line and dot, to split.txt.
+local SPLITLOG = os.getenv("PROBE_SPLIT") == "1"
+local splitlog = {}
+if SPLITLOG then
+  emu.addMemoryCallback(function(a, v)
+    local st = emu.getState()
+    local sl = st["ppu.scanline"]
+    if sl >= 150 and sl < 240 and #splitlog < 200000 then
+      splitlog[#splitlog + 1] = string.format("%d %d %d %04X %02X %d %04X %02X", frame, sl, st["ppu.cycle"], a, v, ram(0x40), st["cpu.pc"], 0)
+    end
+  end, emu.callbackType.write, 0x2000, 0x2007)
+  -- PROBE_EXEC=ADDR (hex): where in the frame the code at ADDR runs, too.
+  local at = tonumber(os.getenv("PROBE_EXEC") or "", 16)
+  if at then
+    emu.addMemoryCallback(function()
+      local st = emu.getState()
+      if #splitlog < 200000 then
+        splitlog[#splitlog + 1] = string.format("%d %d %d EXEC %04X %d", frame, st["ppu.scanline"], st["ppu.cycle"], at, ram(0x40))
+      end
+    end, emu.callbackType.exec, at)
+  end
+end
+
 -- PROBE_PROFILE=1: the cycles of each tick's work (NMI_WORK to the work's
 -- end, $E7BD) in play, by the bank and address of the instruction they
 -- went to (a lag's NMI breaking in among them; the PRG RAM's code counted
@@ -169,8 +272,10 @@ local PROFILE = os.getenv("PROBE_PROFILE") == "1"
 local cost, pbank, inwork, last_pc, last_cyc = {}, 0, false, nil, 0
 if PROFILE then
   emu.addMemoryCallback(function(a, v) pbank = v & 7 end, emu.callbackType.write, 0x8000, 0xFFFF)
+  local pfrom = tonumber(os.getenv("PROBE_PROFILE_FROM") or "0")
+  local pto = tonumber(os.getenv("PROBE_PROFILE_TO") or "1000000")
   emu.addMemoryCallback(function()
-    if ram(0x18) == 5 then inwork, last_pc = true, nil end
+    if ram(0x18) == 5 and tick >= pfrom and tick <= pto then inwork, last_pc = true, nil end
   end, emu.callbackType.exec, 0xE7B7)
   emu.addMemoryCallback(function()
     if inwork and last_pc then cost[last_pc] = (cost[last_pc] or 0) + emu.getCpuCycleCount() - last_cyc end
@@ -255,7 +360,7 @@ emu.addEventCallback(function()
   if frame % SHOT == 0 then save("shot-" .. frame .. ".png", emu.takeScreenshot()) end
   if frame >= LAST then
     local keys = {"frame","stage","mode","twop","pad","pad_sl","work","work_sl",
-                  "split","split_sl","done","done_sl","lag","sum"}
+                  "split","split_sl","done","done_sl","lag","sum","wait","wait_sl","polls","irq","irq_sl","peek"}
     local lines = {table.concat(keys, ",")}
     for _, r in ipairs(log) do
       local t = {}
@@ -266,6 +371,8 @@ emu.addEventCallback(function()
     save("apu.txt", table.concat(apu, "\n") .. "\n")
     save("dumps.txt", table.concat(dumps, "\n") .. "\n")
     save("sound.txt", ranges(soundw) .. "\n")
+    if counter_at then save("counter.txt", table.concat(counterlog, "\n") .. "\n") end
+    if SPLITLOG then save("split.txt", table.concat(splitlog, "\n") .. "\n") end
     if CALLED then
       local t = {}
       for k, c in pairs(callers) do t[#t + 1] = string.format("%s %d", k, c) end

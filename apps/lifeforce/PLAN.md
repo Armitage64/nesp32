@@ -299,6 +299,22 @@ the MMC3's; the vertical mirroring is set at the reset.
 6. **The frame time** with power-ups (above), and if stage 3 or the
    options need it, the game's own routines made faster from the PRG RAM,
    as Contra's sprite pass and bullet test were.
+
+   **The split from the MMC3's IRQ** (`net/split.inc`, 2026-12-07). A
+   probe of the waits (`wait` and `polls` in `nmi.csv`) found that the
+   lags of stages 2 and 6 were mostly the work waiting for sprite 0 once
+   its budget ran out ($2C a tick in the stages that scroll up): of 527
+   frames that stood still in stage 2, 285 would not have without the
+   wait; of 488 in stage 6, 343. The IRQ at the end of line 197 makes the
+   split, and the work's looks and waits return at once. The CHR RAM's
+   halves swapped and each sprite's tile bit 0 turned over, for the
+   counter to count once a line (README.md, "The frame rate"). In Mesen,
+   with power-ups, the same game as the `_slow` build at every tick of
+   every stage, standing still in 2.26%, 6.06%, 2.49%, 1.19%, 0.52% and
+   2.69% (with the faster pass and map alone: 2.75%, 9.63%, 2.26%,
+   1.53%, 0.53%, 9.05%). Two Mesens in a session, stages 2 and 3: alike
+   at every tick, the split on line 198. The simulated console has the
+   MMC3's IRQ now (`tests/console.py`). Not tried on hardware.
 7. **The rest of a game for two**: what happens when one player runs out
    of lives (a life taken from the other, as in Contra, or a wait), the
    continue, a game over and the title in a session. Not read yet.

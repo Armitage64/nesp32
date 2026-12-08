@@ -214,6 +214,19 @@ net_title_start:
 ; The NMI's gate, after its OAM DMA: the menu's, a lag (the game's own), a
 ; tick stalled before, or a tick.
 net_nmi_gate:
+.ifndef NET_SLOW
+    sta MMC3_IRQ_OFF            ; the IRQ off, and the NMI's writes to the PPU with the
+    lda net_chr_mode            ; CHR RAM's halves in order (net/split.inc, net_chr in line)
+    beq :+
+    lda #$06
+    sta MMC3_SELECT
+    sta net_select_low
+    lda #$07
+    sta net_select_high
+    lda #$00
+    sta net_chr_mode
+:
+.endif
     lda net_menu
     beq :+
     jmp net_menu_nmi
@@ -236,7 +249,11 @@ net_nmi_stalled:
     lda #$00
 :
     sta PPUMASK
+.ifdef NET_SLOW
     jsr L7_E8A3
+.else
+    jsr net_picture             ; and the IRQ's split (net/split.inc)
+.endif
     lda #$00
     sta SPLIT_DONE
     sta WORK_DONE
@@ -264,7 +281,12 @@ net_nmi_read:
 net_stall_end:
     lda #$00
     sta WORK_BUSY
+.ifdef NET_SLOW
     jsr SPLIT_WAIT
+.else
+    inc WORK_DONE               ; no work: an IRQ before the hit waits for it (net/split.inc)
+    jsr net_wait_end            ; the game's, or none with the IRQ's
+.endif
     jmp NMI_LEAVE
 
 ; The controllers. Carry set if there is to be no tick in this NMI.
@@ -738,6 +760,7 @@ net_menu_nmi:
 .ifndef NET_SLOW
 .include "sprites.inc"
 .include "playfield.inc"
+.include "split.inc"
 .endif
 
 ; A = how many ticks of this console's buttons the nesp32 does not hold.

@@ -37,8 +37,20 @@ net_sprites:
     lda #$F4
 :   sta $0200
     lda #$00
-    sta $0201
     sta $0203
+    tay
+    lda SPLIT_ON                ; the split on: the tiles turned over (net/split.inc)
+    beq :+
+    iny
+:   sty $0201
+    sty net_flip_1
+    sty net_flip_2
+    sty net_flip_3
+    sty net_flip_4
+    tya
+    beq :+
+    lda #$80
+:   sta net_flip
     lda #$20
     sta $0202
     lda $2E
@@ -138,26 +150,28 @@ net_hide:
 ; next place comes from.
 net_sprite:
     asl a
-    bcs @list
+    bcs ns_list
     asl a
     tay
-    bcs @staged
+    bcs ns_staged
     lda L7_C26F
     sta $08
     lda L7_C270
-    bne @pair
+    bne ns_pair
 
-@staged:
+ns_staged:
     ldx $0F
     lda L7_C263,x
     sta $08
     lda L7_C264,x
 
-@pair:
+ns_pair:
     sta $09
     ldx PAD_1
     lda ($08),y
-    beq @exit
+    beq ns_exit
+    eor #$00
+net_flip_1 = * - 1
     sta $0201,x
     iny
     lda ($08),y
@@ -167,7 +181,7 @@ net_sprite:
     lda $02
     sec
     sbc #$08
-    bcc @right                  ; the left tile off the screen: its place is the right one's
+    bcc ns_right                  ; the left tile off the screen: its place is the right one's
     sta $0203,x
     lda #$F7
     adc $01
@@ -176,9 +190,11 @@ net_sprite:
     tax
     dec $07
 
-@right:
+ns_right:
     lda ($08),y
-    beq @last
+    beq ns_last
+    eor #$00
+net_flip_2 = * - 1
     sta $0201,x
     iny
     lda ($08),y
@@ -195,12 +211,12 @@ net_sprite:
     sta PAD_1
     rts
 
-@last:
+ns_last:
     stx PAD_1
-@exit:
+ns_exit:
     rts
 
-@list:
+ns_list:
     tay
     lda ($8E),y
     sta $08
@@ -209,38 +225,40 @@ net_sprite:
     sta $09
     ldy #$00
     lda ($08),y
-    beq @exit
-    bmi @one
+    beq ns_exit
+    bmi ns_one
     iny
     ldx #$00
     sta $03                     ; tiles
     lda $00
-    beq @mask
+    beq ns_mask
     inx
     and #$08
     bne :+
     dex
     lda #$FC
-    bne @masked
+    bne ns_masked
 :   lda $00
     and #$FC
     sta $00
 
-@mask:
+ns_mask:
     lda #$FF
 
-@masked:
+ns_masked:
     sta $0D
     stx $0B
     ldx PAD_1
 
-@tile:
+ns_tile:
     lda ($08),y
     iny
     clc
     adc $01
     sta $0200,x
     lda ($08),y
+    eor #$00
+net_flip_3 = * - 1
     sta $0201,x
     iny
     lda ($08),y
@@ -251,33 +269,35 @@ net_sprite:
     iny
     lda ($08),y
     clc
-    bmi @back
+    bmi ns_back
     adc $02
-    bcs @off                    ; off the right of the screen: no place taken
-@on:
+    bcs ns_off                    ; off the right of the screen: no place taken
+ns_on:
     sta $0203,x
     lda net_next,x
     tax
     dec $07
-@off:
+ns_off:
     iny
     dec $03
-    bne @tile
+    bne ns_tile
     stx PAD_1
     rts
 
-@back:
+ns_back:
     adc $02
-    bcs @on
-    bcc @off
+    bcs ns_on
+    bcc ns_off
 
-@one:
+ns_one:
     iny
     ldx PAD_1
     lda $01
     sbc #$08                    ; the carry set, from the first ASL
     sta $0200,x
     lda ($08),y
+    eor #$00
+net_flip_4 = * - 1
     sta $0201,x
     iny
     lda ($08),y

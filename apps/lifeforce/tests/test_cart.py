@@ -41,7 +41,7 @@ def test_the_same_game_as_the_original(console, net_console):
     original, net = stir_once_a_tick(console()), net_console()
     assert play(original, game) == play(net, game)
     assert net.byte("TWO_PLAYERS") == 0
-    assert net.irq_enables == 0
+    assert net.irqs > len(net.frames) // 2     # the split's (net/split.inc)
     assert net.mirroring == 0           # vertical, as the game's board
 
 

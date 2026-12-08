@@ -30,6 +30,13 @@ def net(old, new, note=""):
     rep(old, ".ifdef NETPLAY\n" + new + ".else\n" + old + ".endif\n")
 
 
+def fast(old, new, count=1):
+    """old, in NET_FAST as new: each of count places."""
+    global s
+    assert s.count(old) == count, (old, s.count(old))
+    s = s.replace(old, ".ifdef NET_FAST\n" + new + ".else\n" + old + ".endif\n")
+
+
 rep('.include "ram.inc"\n',
     '.include "ram.inc"\n.ifdef NETPLAY\n'
     '.ifndef NET_SLOW\n'
@@ -53,7 +60,11 @@ L7_E7FD:''', '''.ifdef NETPLAY
 L7_E7FD:''')
 # The reset vector.
 net('''    .addr NMI, RESET, L7_E7D1
-''', '''    .addr NMI, net_cart_start, L7_E7D1 ; the MMC3 set up first (net/cart.inc)
+''', '''    .if .defined(NET_FAST)
+    .addr NMI, net_cart_start, net_irq ; the MMC3 set up first (net/cart.inc), and the split's IRQ (net/split.inc)
+    .else
+    .addr NMI, net_cart_start, L7_E7D1 ; the MMC3 set up first (net/cart.inc)
+    .endif
 ''')
 # The reset: the line to the nesp32 at mark, and into a session if one was asked for.
 net('''    jsr APU_INIT
@@ -67,8 +78,9 @@ net('''    lda TICK_COUNT
     adc RANDOM
     sta RANDOM
     jmp MAIN_LOOP
-''', '''    jmp MAIN_LOOP       ; RANDOM is stirred once a tick instead (net_read_input, net/net.inc)
-    .byte $FF,$FF,$FF,$FF,$FF,$FF,$FF
+''', '''    cli                 ; the IRQ's split may come while it waits (net/split.inc)
+    jmp MAIN_LOOP       ; RANDOM is stirred once a tick instead (net_read_input, net/net.inc)
+    .byte $FF,$FF,$FF,$FF,$FF,$FF
 ''')
 # The NMI's gate: the menu, a lag, or a tick stalled.
 net('''    ldy WORK_BUSY
@@ -111,6 +123,41 @@ net('''    lda #$03
     jmp L7_EE17
 ''', '''    jmp net_title_start ; 2 PLAYERS goes to the netplay menu first (net/net.inc)
     .byte $FF,$FF
+''')
+# The status bar's split from the MMC3's IRQ, but in the _slow build: the
+# work's looks at sprite 0's hit and its waits for it are each a JMP to the
+# game's, or an RTS while the IRQ splits (net/split.inc).
+fast('''    jsr SPLIT_IF_HIT_2
+''', '''    jsr net_poll        ; the game's look, or none with the IRQ's split (net/split.inc)
+''', 11)
+fast('''    bcs L7_D4C3
+    jsr SPLIT_WAIT
+''', '''    bcs L7_D4C3
+    jsr net_wait        ; the game's wait, or none with the IRQ's split (net/split.inc)
+''')
+fast('''    inc WORK_DONE
+    jsr SPLIT_WAIT
+    jsr SPLIT_IF_HIT
+''', '''    inc WORK_DONE
+    jsr net_wait_end    ; the game's wait and look, or none with the IRQ's split (net/split.inc)
+    jsr net_poll_nmi
+''')
+fast('''    beq L7_E810
+    jsr SPLIT_WAIT
+''', '''    beq L7_E810
+    jsr net_wait_end    ; the game's wait, or none with the IRQ's split (net/split.inc)
+''')
+fast('''    sta PPUMASK
+    jsr L7_E8A3
+    jsr L7_C0BA
+''', '''    sta PPUMASK
+    jsr net_picture     ; the same, then the IRQ's split set up (net/split.inc)
+    jsr L7_C0BA
+''')
+fast('''    sta PPUMASK
+    jsr L7_E8B0
+''', '''    sta PPUMASK
+    jsr net_picture_lag ; the same, then the IRQ's split set up (net/split.inc)
 ''')
 open(p, "w").write(s)
 

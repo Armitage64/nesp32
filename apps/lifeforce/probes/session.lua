@@ -87,9 +87,13 @@ emu.addMemoryCallback(function() if kind == "" then kind = "lag" end end,
 emu.addMemoryCallback(function()
   if kind == "" then kind = "stall" end
 end, emu.callbackType.exec, L.net_stall_end)
-emu.addMemoryCallback(function()
+local function split_at()
   split_line = tostring(emu.getState()["ppu.scanline"])
-end, emu.callbackType.exec, SPLIT)
+end
+emu.addMemoryCallback(split_at, emu.callbackType.exec, SPLIT)
+if L.net_split then                     -- the IRQ's split (net/split.inc)
+  emu.addMemoryCallback(split_at, emu.callbackType.exec, L.net_split)
+end
 
 emu.addEventCallback(function()
   if hold > 0 then

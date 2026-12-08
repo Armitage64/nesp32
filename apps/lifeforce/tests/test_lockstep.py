@@ -143,7 +143,8 @@ def test_the_nesp32_goes_quiet(net_console):
 
 def test_a_stall_still_splits_the_screen(net_console):
     """The status bar is split from sprite 0 in every NMI of play, the
-    stalled ones too, as the game's work would have split it."""
+    stalled ones too, as the game's work would have split it: by the IRQ
+    (net/split.inc) or by the game's own looks."""
     table = Table(net_console, delay=ms(200))
     table.start()
     to_game(table)
@@ -154,10 +155,12 @@ def test_a_stall_still_splits_the_screen(net_console):
         table.run(1)
     table.run(10)
     console.count_calls("SPLIT")
+    console.count_calls("net_split")            # the IRQ's (net/split.inc)
     frames = len(console.frames)
     table.play(200, moves(seed=3))
     assert table.stalls() > 50
-    assert console.calls_of("SPLIT") >= len(console.frames) - frames - 2
+    splits = console.calls_of("SPLIT") + console.calls_of("net_split")
+    assert splits >= len(console.frames) - frames - 2
 
 
 def test_two_games_that_differ_end_the_session(net_console):

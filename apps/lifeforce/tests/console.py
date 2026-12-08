@@ -26,8 +26,11 @@ py65 is a plain 6502. This adds:
   $C000, and 8 KB of PRG RAM at $6000, there while $A001 has it on. It
   powers on with the mode bit set and R6 and R7 at banks of no use, which
   a reset has to put right. Its CHR banks and mirroring are kept for the
-  tests to look at, but nothing is drawn; its scanline counter is not
-  there, and the game never asks for its IRQ.
+  tests to look at, but nothing is drawn. Its counter of lines raises its
+  IRQ at the end of the line the latch says, counted from the line before
+  the picture's first, while the picture is on (net/split.inc); the counter
+  counts every line, as it does with the netplay ROM's sprites from $1000
+  and its picture's tiles from $0000.
 - The sample channel as far as the CPU can tell: while a sample plays,
   each byte it fetches stops the CPU for a few cycles (`dmc_steal`). That
   is what a routine that counts cycles has to live with. Nothing is heard.
@@ -52,6 +55,7 @@ from py65.devices.mpu6502 import MPU
 
 FRAME_CYCLES = 29780.5
 LINE_CYCLES = 341 / 3           # 113.67: a line of the picture
+LINE_LATE = 260 / 3             # where in a line the MMC3's counter counts it
 VBLANK_CYCLES = 20 * LINE_CYCLES    # 2273: the vblank flag stands this long
 PRG_START = 0x8000
 BANK_SIZE = 0x4000
@@ -70,6 +74,7 @@ PPUMASK_SHOW = 0x18             # background or sprites
 VBLANK_FLAG, SPRITE0_FLAG = 0x80, 0x40
 DMA_CYCLES = 513
 RTI = 0x40
+CLI = 0x58
 
 PAD_A, PAD_B, PAD_SELECT, PAD_START = 0x80, 0x40, 0x20, 0x10
 PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT = 0x08, 0x04, 0x02, 0x01
@@ -207,6 +212,12 @@ class Console:
         self.mirroring = None       # 0 vertical, 1 horizontal: none written yet
         self.prg_ram_on = False
         self.irq_enables = 0
+        self.irq_latch = 0
+        self.irq_on = False
+        self.irq_at = None          # the cycle the counter raises the IRQ at
+        self.irq_raised = False     # and it is raised, until $E000 answers it
+        self.irqs = 0               # IRQs taken
+        self.interrupts = []        # 'nmi' or 'irq': those not yet returned from
         self.ram = self.bus.ram
         self.vram = bytearray(0x4000)
         self.oam = bytearray(256)
@@ -369,8 +380,33 @@ class Console:
                 self.mirroring = value & 1
             else:
                 self.prg_ram_on = value & 0xC0 == 0x80
-        elif address >= 0xE000 and not even:
+        elif address < 0xE000:
+            if even:
+                self.irq_latch = value
+            else:
+                self._irq_reload()
+        elif even:
+            self.irq_on = False             # off, and answered
+            self.irq_raised = False
+            self.irq_at = None
+        else:
             self.irq_enables += 1           # the scanline counter's IRQ turned on
+            self.irq_on = True
+            if self.irq_at is None:
+                self._irq_reload()
+
+    def _irq_reload(self):
+        """The counter loaded at its next count, at the end of a line: the
+        line before the picture's first, if the vblank is not over."""
+        if not self.irq_latch:
+            self.irq_at = None
+            return
+        first = self.frame.start + VBLANK_CYCLES + LINE_LATE
+        if self.now < first:
+            self.irq_at = first + self.irq_latch * LINE_CYCLES
+        else:
+            lines = math.ceil((self.now - first) / LINE_CYCLES)
+            self.irq_at = first + (lines + self.irq_latch) * LINE_CYCLES
 
     def _map_mmc3(self):
         self.bus.map_mmc3(self.banks[6], self.banks[7], bool(self.bank_select & 0x40))
@@ -412,12 +448,18 @@ class Console:
         """A digest of everything the game's logic keeps. Left out are what
         the sound engine keeps ($E0-$EF, $0600-$06FF), since it runs to the
         picture's clock and not the game's; what the split keeps of its
-        timing (SPLIT_BUDGET at $50, and $F9-$FB); and the stack, whose dead
-        bytes depend on where an NMI landed. PLAN.md, "Timing"."""
+        timing (SPLIT_BUDGET at $50, and $F9-$FB); the stack, whose dead
+        bytes depend on where an NMI landed (PLAN.md, "Timing"); and bit 0
+        of each sprite's tile, which the netplay ROM turns over for the
+        split's IRQ (net/split.inc)."""
         ram = self.ram
+        sprites = bytearray(ram[0x200:0x300])
+        for place in range(1, 256, 4):
+            sprites[place] &= 0xFE
         return hashlib.sha1(bytes(ram[:0x50]) + bytes(ram[0x51:0xE0])
                             + bytes(ram[0xF0:0xF9]) + bytes(ram[0xFC:0x100])
-                            + bytes(ram[0x200:0x600]) + bytes(ram[0x700:])).hexdigest()
+                            + bytes(sprites) + bytes(ram[0x300:0x600])
+                            + bytes(ram[0x700:])).hexdigest()
 
     # --- running -----------------------------------------------------------------
 
@@ -451,15 +493,30 @@ class Console:
                 self.frame.stolen += self.dmc_steal
                 self.dmc_left -= 1
                 self.dmc_at += 8 * self.dmc_period
+            if self.irq_at is not None and self.irq_on and mpu.processorCycles >= self.irq_at:
+                if self.mask & PPUMASK_SHOW:
+                    self.irq_raised = True
+                self.irq_at = None
+            if self.irq_raised and not mpu.p & mpu.INTERRUPT:
+                self.irqs += 1
+                self.interrupts.append("irq")
+                mpu.irq()
+                continue
             pc = mpu.pc
             if pc in self.calls:
                 self.calls[pc] += 1
             if pc >= PRG_RAM_START:        # the cartridge's, ROM or the netplay's code in its RAM
                 if pc == self.idle and not self.nmi_depth and not self.stir_idle:
+                    if bus[pc] == CLI:      # the netplay ROM's idle loop lets the IRQ in
+                        mpu.p &= ~mpu.INTERRUPT
                     self._wait(limit)
                     continue
                 opcode = bus[pc]
-                if opcode == RTI:
+                if opcode == RTI and self.interrupts and self.interrupts[-1] == "irq":
+                    self.interrupts.pop()
+                elif opcode == RTI:
+                    if self.interrupts:
+                        self.interrupts.pop()
                     if self.nmi_depth:
                         self.nmi_depth -= 1
                         if not self.nmi_depth:
@@ -482,6 +539,8 @@ class Console:
         """Pass the time to the next vblank, or to the host's next turn."""
         mpu = self.mpu
         until = min(int(self.next_vblank) + 1, limit)
+        if self.irq_at is not None and self.irq_on:
+            until = min(until, math.ceil(self.irq_at))
         if self.host is not None:
             until = min(until, self._host_at)
         if self.dmc_left:
@@ -530,6 +589,8 @@ class Console:
         else:
             change = self.next_vblank
         until = min(change, self.next_vblank, limit)
+        if self.irq_at is not None and self.irq_on:
+            until = min(until, self.irq_at)
         if self.host is not None:
             until = min(until, self._host_at)
         if self.dmc_left:
@@ -590,4 +651,5 @@ class Console:
             else:
                 self._nmi_at = mpu.processorCycles
             self.nmi_depth += 1
+            self.interrupts.append("nmi")
             mpu.nmi()
