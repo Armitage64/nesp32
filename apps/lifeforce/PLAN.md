@@ -300,6 +300,21 @@ the MMC3's; the vertical mirroring is set at the reset.
    options need it, the game's own routines made faster from the PRG RAM,
    as Contra's sprite pass and bullet test were.
 
+   **Where a tick's work goes, again** (2026-12-07, before the split's
+   IRQ; the netplay ROM with the faster pass and map, power-ups, 4,000
+   frames a stage, `PROBE_PROFILE=1`): 13,200 to 15,600 cycles a tick.
+   The sprite pass, still the most, some 3,300 (25%: most of it the
+   lists' tiles, some 97 cycles each); the map's look 820; the enemies'
+   loop `$D49B` 600 with what it calls, among them the bullets' test
+   `$D219` 450-550 (an unrolled loop's worth some 200); the shots'
+   `$CBDB`/`$CC66` 500-600 and `$CD7A` 400-500; the game's looks at sprite
+   0 (`SPLIT_IF_HIT_2`) 400-440, 20 to 27 a tick; `DISPATCH` 270-290;
+   the wait for sprite 0 as the budget runs out (`SPLIT_WAIT`) 0 in
+   stages 1 and 3 but 726 a tick in stage 2 and 1,224 in stage 6, which
+   is what the IRQ below was for. `build/annot.py` (not kept) put the
+   profile against the source line by line: no line past the sprite
+   pass is hot, the work is spread over the objects' routines.
+
    **The split from the MMC3's IRQ** (`net/split.inc`, 2026-12-07). A
    probe of the waits (`wait` and `polls` in `nmi.csv`) found that the
    lags of stages 2 and 6 were mostly the work waiting for sprite 0 once

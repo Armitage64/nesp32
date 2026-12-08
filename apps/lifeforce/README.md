@@ -12,13 +12,15 @@ where (December 2026):
   session through stage 1, which worked and felt responsive (2026-12-07).
 - **Two Mesens in a session** (`tools/mesen_pair.py`, paced to the NES's
   frame rate, on one computer by address): stage 1, and stage 3 with
-  power-ups, each console the same game as the other at every tick.
+  power-ups, each console the same game as the other at every tick; and
+  with the status bar split from the MMC3's IRQ, stages 2 and 3 with
+  power-ups, alike at every tick, the split on line 198.
 - **One Mesen with the bridge's idle peer:** the menu, HOST GAME, the
   line at 14 cycles a bit, a game for two; and LOCAL GAME.
 - **The simulation** (py65: two consoles, each with nesp32's firmware
   built for this computer, and a network between): sessions on networks
   slow, jittery and lossy, the menu by code and by address, the digests
-  and their dumps (`make test`).
+  and their dumps, the split's IRQ (`make test`).
 
 How far a session goes past stage 1 or stage 3, a game over in one, and
 the CONTINUE screen in one have not been tried anywhere yet ("Not done").
@@ -191,7 +193,8 @@ The hello is `LIFE`, version 1.
 
 The NMI's own first part (the picture off, the OAM DMA) is left as it
 is, and then a gate (`net_nmi_gate`, in place of the NMI's test of
-`WORK_BUSY`) picks one of four:
+`WORK_BUSY`) turns the split's IRQ off, puts the CHR RAM's halves back in
+order for the NMI's writes to the PPU, and picks one of four:
 
 - **the menu's**, while it has the console (`net_menu_nmi`);
 - **a lag**, the game's own (`NMI_LAG`);
@@ -204,8 +207,17 @@ is, and then a gate (`net_nmi_gate`, in place of the NMI's test of
 The exchange is in place of `CTRL_READ` (`net_nmi_read`), after the PPU's
 writes and the sound. With the buttons there, the game's read goes on
 from its two pads (`CTRL_EDGES`) and the work runs. With none, the NMI
-ends with no work, but splits the status bar at sprite 0 as the work
-would have (`net_stall_end`): a stall's picture keeps its status bar.
+ends with no work, but the status bar is split as the work would have
+split it (`net_stall_end`): a stall's picture keeps its status bar.
+
+Each NMI but the menu's, once its writes to the PPU are made, sets up the
+frame's split (`net_picture`, after the picture's address and scroll):
+with the split on and the sprites' tiles turned over by the sprite pass,
+the CHR RAM's halves swapped, the picture's tiles from $0000, the
+counter loaded for an IRQ at the end of line 197, and the work's looks
+at sprite 0 and its waits made an RTS ("The frame rate"). The IRQs are
+let in from there on: the game's work runs in the NMI, and the main loop,
+where the CPU is once the work is done, now begins with a CLI.
 
 ### What had to change in the game
 
@@ -245,7 +257,8 @@ The library needs six bytes of zero page: the five the game never touches
 leaves the last of port 2's bits in. The exchange is made in its place,
 and a session leaves $07 the same on both consoles after. Everything else
 of the netplay's is in the PRG RAM (`net/ram.inc`): its code up to
-$7C00, its memory on the page after, the request on the next, the menu's
+$7C00 (the IRQ's handler and the trampolines it rewrites among it), its
+memory on the page after, the request on the next, the menu's
 memory and its sprites, and `net_boot` at $7FF0, which a reset keeps.
 
 ### The menu
@@ -402,6 +415,27 @@ two alike):
   and $C4, past place 0, starting where the last frame's began and $4C:
   always a multiple of 4. A test that put any byte there found the faster
   pass differ; the game never does.
+- **Where the waits were.** A probe of the work's waits for sprite 0
+  (`wait`, `polls` in `nmi.csv`) found most of stages 2 and 6's frames
+  that stood still were the budget running out and the CPU waiting for
+  the hit, in the original as here: no faster routine would have helped
+  them, and moving the split to an IRQ did.
+- **The MMC3's counter and 8x16 sprites.** With the picture's tiles from
+  $1000 and 8x16 sprites from $0000, the counter counts a line only if it
+  has sprites on it: an 8x16 sprite's empty slots are fetched from $1FF0.
+  Swapping the CHR RAM's halves with the MMC3 and turning over each
+  tile's bit 0 gives the usual arrangement with the same picture. Sprites
+  that were from $1000 still count their lines twice, so the IRQ has to
+  allow for coming early.
+- **The NMI writes tiles.** Stage 3's NMIs write to the pattern table
+  ($1700, $1900, animated tiles): the halves have to be in order for
+  them, and swapped after, some 115 cycles a tick.
+- **Compare builds by the tick, and over the whole run.** The sound
+  engine runs by the frame, so two builds whose lags differ have the
+  music in other places and their ticks cost differently by a thousand
+  cycles or so; a tick's cost is the profile's over a range of ticks
+  (`PROBE_PROFILE_FROM`/`TO`, by tick), and a few tenths of a point in
+  the table of frames that stood still is within that.
 - **Reckon a routine's saving before writing it.** The map's look was
   reckoned at some 110 cycles a tick from its instructions and its calls
   (`PROBE_CALLERS`), and gave that: a fifth of a point. The sprite pass,
@@ -420,9 +454,22 @@ two alike):
 - **The Konami code in a session**: a session starts from a cleared RAM,
   so the code entered on the title before the menu is not in it.
 - **A dump on hardware**, read back from the web site's log page.
-- **More of the frame**: the tiles of the sprite pass's objects that are
-  lists (some 92 cycles a tile), the callers of the map's look (`$CC66`,
-  `$CD87`), and the routines next in the work (`$CBDB`, `$D49B`).
+- **More of the frame**, in stages 1 and 3 above all, where the frames
+  that stand still are the work's own length (some 1,300 cycles past the
+  frame, as a rule). The work is spread thin there: no routine past the
+  sprite pass is more than some 5% of it (PLAN.md, "Where a tick's work
+  goes, again"). Reckoned, before halving:
+  - the sprite pass's lists as code of their own in the empty banks, as
+    R.C. Pro-Am II's cars' pictures are (`apps/rcproam2/tools/fast_gen.py`):
+    some 60 cycles a tile in place of some 97, 450 a tick;
+  - the players' bullets against an enemy (`$D225`) written out, eight
+    copies with the stage's direction looked at once, as Contra's
+    `net/collide.inc`: some 200 a tick; the ships' loop (`$D2C9`), 70;
+  - the budget's sums around each object, now spent for nothing, 150 to
+    250;
+  - `$E3F2`'s shifts from tables, as `net/playfield.inc`'s: some 45;
+  - and stage 3's frames with an IRQ early, which cost more than the
+    game's looks alone did.
 - **The release**, held for now: `dist/lifeforce_net.bps`, the web site's
   patch page, the CHANGELOG, and the lists of games in nesp32's docs. And
   an iNES header for a cartridge or an emulator that takes no NES 2.0
