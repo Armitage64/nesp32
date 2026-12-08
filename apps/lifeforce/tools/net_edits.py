@@ -176,6 +176,21 @@ fast('''    lda PPUCTRL_COPY
     .byte $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF
     .byte $00,$0C,$19,$25,$31,$3E,$4A,$56,$61,$6D,$78,$83,$8E,$98,$A2,$AB
 ''')
+# The debug build's players can't die: the death (from the background, and
+# from an enemy or a bullet, L7_D19E) returns at once, as when a player is
+# blinking after a life lost.
+rep('''L7_C3E5:
+    .assert * = $C3E5, error
+    lda #$1A
+''', '''L7_C3E5:
+    .assert * = $C3E5, error
+.ifdef NET_DEBUG
+    rts                 ; no death in the debug build (README.md, "Trying every stage")
+    .byte $1A
+.else
+    lda #$1A
+.endif
+''')
 # The debug build's skip to the next stage: Select in the pause (net/net.inc).
 rep('''L7_FD9C:
     .assert * = $FD9C, error

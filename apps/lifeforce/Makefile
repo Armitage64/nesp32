@@ -9,7 +9,8 @@
 #                   (net/sprites.inc), for the tests to hold the two alike;
 #                   and build/lifeforce_net_debug.nes, the netplay ROM with
 #                   NET_DEBUG, for trying the stages on hardware: Select in
-#                   the pause ends the stage (net/net.inc, net_debug_pause)
+#                   the pause ends the stage (net/net.inc, net_debug_pause),
+#                   and the players can't die
 #   make debug      that one alone
 #   make verify     check it against the ROM's SHA-512
 #   make test       the simulation's tests (pytest, py65)
@@ -143,7 +144,7 @@ $(SLOW_ROM): $(SLOW_OBJECTS) net/lifeforce_net.cfg
 # menu, for the frames that stand still with each pass to be counted on the
 # same game, tick by tick, in Mesen.
 PROBE_CYCLES ?= 2549
-PROBE_ROMS := $(BUILD)/probe/net_fast.nes $(BUILD)/probe/net_slow.nes
+PROBE_ROMS := $(BUILD)/probe/net_fast.nes $(BUILD)/probe/net_slow.nes $(BUILD)/probe/net_debug.nes
 
 probe-roms: $(PROBE_ROMS)
 
@@ -156,6 +157,16 @@ $(BUILD)/probe/slow/%.o: $(SRC)/%.asm $(NET_SOURCES)
 	mkdir -p $(dir $@)
 	ca65 -D NETPLAY -D NET_SLOW -D NET_PROBE_CYCLES=$(PROBE_CYCLES) --debug-info \
 		$(NET_INCLUDES) --bin-include-dir $(BUILD) -o $@ $<
+
+$(BUILD)/probe/debug/%.o: $(SRC)/%.asm $(NET_SOURCES)
+	mkdir -p $(dir $@)
+	ca65 -D NETPLAY -D NET_DEBUG -D NET_PROBE_CYCLES=$(PROBE_CYCLES) --debug-info \
+		$(NET_INCLUDES) --bin-include-dir $(BUILD) -o $@ $<
+
+# The debug build for the probes: no player dies, and Select in the pause
+# ends the stage (PROBE_SKIP).
+$(BUILD)/probe/net_debug.nes: $(NAMES:%=$(BUILD)/probe/debug/%.o) net/lifeforce_net.cfg
+	ld65 -C net/lifeforce_net.cfg --dbgfile $(@:.nes=.dbg) -o $@ $(NAMES:%=$(BUILD)/probe/debug/%.o)
 
 $(BUILD)/probe/net_fast.nes: $(NAMES:%=$(BUILD)/probe/fast/%.o) net/lifeforce_net.cfg
 	ld65 -C net/lifeforce_net.cfg --dbgfile $(@:.nes=.dbg) -o $@ $(NAMES:%=$(BUILD)/probe/fast/%.o)

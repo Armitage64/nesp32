@@ -369,10 +369,16 @@ two alike):
 ## Trying every stage
 
 `build/lifeforce_net_debug.nes` (`make debug`, or any `make`) is the
-netplay ROM with one thing more: while the game is paused, player 1's
-Select ends the stage, as its end does after the boss: the pause ends,
-each player still in the game gets a life, and the next stage loads
-(`net_debug_pause`, `NET_DEBUG`). In a session both consoles do it at the
+netplay ROM with two things more (`NET_DEBUG`):
+
+- **Select in the pause ends the stage**, as its end does after the boss:
+  while the game is paused, player 1's Select ends the pause, each player
+  still in the game gets a life, and the next stage loads
+  (`net_debug_pause`).
+- **The players can't die**: the death (`L7_C3E5`, from the background
+  and from an enemy or a bullet) returns at once, as it does while a
+  player blinks after a life lost. The ships go through the background's
+  walls. In a session both consoles do it at the
 same tick, from the tick's buttons; only player 1 (the host's console)
 can pause. It says hello as version $81, so it joins only another debug
 ROM, never the netplay ROM (nor `host/peer_player.py`).
@@ -381,7 +387,13 @@ From stage 6 it goes back to stage 4, as the game itself does unless the
 last boss has been beaten: the ending is not reached by skipping. In Mesen
 (2026-12-07, `PROBE_SKIP=500` in `probes/frame.lua`, on a build of it
 for the probes): stages 1 to 6 in turn, then 4, each with its picture
-right.
+right; and powered up through stage 3, the scripted players kept their
+lives (29 each, 4,000 frames), where the netplay ROM's lost 11.
+
+`make probe-roms` builds it for the probes too (`build/probe/net_debug.nes`,
+no menu, an exchange's cycles burned): the scripted players then keep
+their power-ups and get further into a stage. Its frame time is not the
+netplay ROM's game: with no deaths the stage has more on it.
 
 ## Measuring
 
