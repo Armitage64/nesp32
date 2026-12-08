@@ -35,13 +35,15 @@
 ;
 ; Most of the game's sprites are from $0000, and turned over they are
 ; fetched from $1000, as the counter needs. A few objects' are from $1000
-; (stage 3's big ones, some in stage 2), which turned over are fetched from
-; $0000, and a line with one of those after another sprite is counted
-; twice: the IRQ comes early, before the hit. Then, if the work is under
-; way, the IRQ hands the split back to the work's looks for this frame, as
-; the game's own but for the split's PPUCTRL (WAYS_SWAPPED); if
-; the work is done, the CPU has nothing else to do, and the IRQ waits for
-; the hit itself.
+; (stage 3's big ones, stage 2's asteroids, stage 6's moai heads), which
+; turned over are fetched from $0000: a line with one of those after
+; another sprite is counted twice, and the IRQ comes early; a line of eight
+; of them is not counted, and the IRQ comes late, after the hit, with the
+; status bar lines below its place. So the sprite pass checks its tiles
+; (net_flip_set): a frame with one from $1000 has no IRQ and the game's
+; own split, and the frames after it no swap either, until a pass has
+; none. An IRQ that comes early anyway gives the split to the game's own
+; for that frame, or, if the work is done, waits for the hit itself.
 
 ; The line the IRQ comes at the end of: the counter is loaded on the line
 ; before the picture's first and counts each line from there.
@@ -49,6 +51,10 @@ SPLIT_LINE      = 197
 MMC3_IRQ_LATCH  = $C000
 MMC3_IRQ_RELOAD = $C001
 MMC3_IRQ_ON     = $E001
+; In net_flip, from the sprite pass: the tiles turned over, and none of
+; them was the $1000 table's (the counter's lines exact).
+FLIP_TILES      = $80
+FLIP_EXACT      = $40
 ; The pause when the hit has come before the IRQ, as it does: for the
 ; writes to come at the dots of line 198 that the game's own come at.
 SPLIT_PAUSE     = 7
@@ -113,6 +119,8 @@ net_picture_split:
     sta net_select_high
     lda #$A1                    ; SPLIT's $B1, the picture's tiles from $0000
     sta net_split_ctrl
+    bit net_flip
+    bvc @game_ways              ; a sprite from the $1000 table: the game's split
     lda #SPLIT_LINE + 1
     sta MMC3_IRQ_LATCH
     sta MMC3_IRQ_RELOAD
@@ -132,6 +140,7 @@ net_picture_split:
 @game:
     lda #$B1
     sta net_split_ctrl
+@game_ways:
     lda #WAYS_GAME
     cmp net_ways
     beq @done
@@ -153,6 +162,8 @@ net_irq:
     bne net_irq_leave
     lda SPLIT_ON
     beq net_irq_leave
+    lda SPLIT_DONE
+    bne net_irq_leave
     ldy #SPLIT_PAUSE
     lda PPUSTATUS
     asl a
@@ -176,16 +187,94 @@ net_irq_leave:
     pla
     rti
 
-; Early, with the work under way: its looks make the split, and its wait at
-; its end if the hit has not come by then.
+; Early, with the work under way: the game's looks and waits make the
+; split.
 net_irq_early:
-    lda #WAYS_SWAPPED
+    lda #WAYS_GAME
     sta net_ways
     lda #OPCODE_JMP
     sta net_poll
     sta net_poll_nmi
+    sta net_wait
     sta net_wait_end
     jmp net_irq_leave
+
+; From the sprite pass's start: whether it turns the tiles over, and how it
+; checks them for the $1000 table's. Sprite 0's tile, the four places the
+; pass writes a tile (net_flip_1 to 4) and net_flip. In a stage that scrolls
+; across the tiles are always turned over and not checked: there a sprite
+; from $1000 only has the IRQ come early, which it allows for. In one that
+; scrolls up a line full of them has the counter miss the line, and the
+; IRQ comes late, after the hit, and the status bar starts lines below
+; its place: so the pass checks each tile, and after a pass with a tile
+; from $1000 the next does not turn them over, and its frame is the
+; game's, with no swap and no IRQ, until a pass has none. X and Y
+; changed.
+NET_CHECK_TURNED = 0            ; net_check_form: turned over, a tile with bit 0 clear was $1000's
+NET_CHECK_AS_IS  = 1            ; not turned over: one with bit 0 set
+NET_CHECK_NONE   = 2            ; no check
+OPCODE_LSR_A     = $4A
+OPCODE_BCS       = $B0
+OPCODE_BCC       = $90
+net_flip_set:
+    ldy #$00                    ; 1 to turn the tiles over
+    ldx #NET_CHECK_NONE
+    lda SPLIT_ON
+    beq @set
+    iny
+    ldx #NET_CHECK_TURNED
+    bit net_flip
+    bvs @set                    ; the last pass had no tile from $1000
+    dey
+    ldx #NET_CHECK_AS_IS
+@set:
+    sty $0201
+    sty net_flip_1
+    sty net_flip_2
+    sty net_flip_3
+    sty net_flip_4
+    lda #FLIP_EXACT
+    cpy #$00
+    beq :+
+    lda #FLIP_TILES | FLIP_EXACT
+:   sta net_flip
+    cpx net_check_form
+    beq @done
+    stx net_check_form
+    cpx #NET_CHECK_NONE
+    beq @none
+    lda #OPCODE_BCS
+    cpx #NET_CHECK_TURNED
+    beq :+
+    lda #OPCODE_BCC
+:   ldx #OPCODE_LSR_A
+    ldy #$03
+.repeat 4, i
+    stx .ident(.sprintf("net_check_%d", i + 1))
+    sta .ident(.sprintf("net_check_%d", i + 1)) + 1
+    sty .ident(.sprintf("net_check_%d", i + 1)) + 2
+.endrep
+@done:
+    rts
+@none:                          ; a JMP past the check
+    lda #OPCODE_JMP
+.repeat 4, i
+    sta .ident(.sprintf("net_check_%d", i + 1))
+.endrep
+.repeat 4, i
+    lda #<(.ident(.sprintf("net_check_%d", i + 1)) + 6)
+    sta .ident(.sprintf("net_check_%d", i + 1)) + 1
+    lda #>(.ident(.sprintf("net_check_%d", i + 1)) + 6)
+    sta .ident(.sprintf("net_check_%d", i + 1)) + 2
+.endrep
+    rts
+
+; From the sprite pass: a tile that was the $1000 table's. A changed.
+net_flip_inexact:
+    lda net_flip
+    and #<~FLIP_EXACT
+    sta net_flip
+    rts
 
 ; The game's SPLIT_IF_HIT, SPLIT_IF_HIT_2 and SPLIT_WAIT, as they are, but
 ; for the split's PPUCTRL (net_split_ctrl).

@@ -38,19 +38,7 @@ net_sprites:
 :   sta $0200
     lda #$00
     sta $0203
-    tay
-    lda SPLIT_ON                ; the split on: the tiles turned over (net/split.inc)
-    beq :+
-    iny
-:   sty $0201
-    sty net_flip_1
-    sty net_flip_2
-    sty net_flip_3
-    sty net_flip_4
-    tya
-    beq :+
-    lda #$80
-:   sta net_flip
+    jsr net_flip_set            ; sprite 0's tile, the tiles turned over or not, and the check (net/split.inc)
     lda #$20
     sta $0202
     lda $2E
@@ -173,6 +161,11 @@ ns_pair:
     eor #$00
 net_flip_1 = * - 1
     sta $0201,x
+net_check_1:
+    lsr a
+    bcs :+
+    jsr net_flip_inexact        ; a tile from the $1000 table (net/split.inc)
+:
     iny
     lda ($08),y
     ora $00
@@ -196,6 +189,11 @@ ns_right:
     eor #$00
 net_flip_2 = * - 1
     sta $0201,x
+net_check_2:
+    lsr a
+    bcs :+
+    jsr net_flip_inexact        ; a tile from the $1000 table (net/split.inc)
+:
     iny
     lda ($08),y
     ora $00
@@ -260,6 +258,11 @@ ns_tile:
     eor #$00
 net_flip_3 = * - 1
     sta $0201,x
+net_check_3:
+    lsr a
+    bcs :+
+    jsr net_flip_inexact        ; a tile from the $1000 table (net/split.inc)
+:
     iny
     lda ($08),y
     and $0D
@@ -299,6 +302,11 @@ ns_one:
     eor #$00
 net_flip_4 = * - 1
     sta $0201,x
+net_check_4:
+    lsr a
+    bcs :+
+    jsr net_flip_inexact        ; a tile from the $1000 table (net/split.inc)
+:
     iny
     lda ($08),y
     ora $00

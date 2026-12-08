@@ -42,8 +42,9 @@ def test_the_same_on_any_memory(net_console):
     attributes; the stage, the flicker's offset ($2E, a place: the game
     only ever adds $4C to it, from 0), the tick and the status bar's split
     at random: the two passes leave the same RAM and X and Y, but for bit 0
-    of each tile written with the split on, which the netplay's turns over
-    for the split's IRQ (net/split.inc)."""
+    of each tile written, which the netplay's turns over for the split's
+    IRQ when the split is on and the last pass had no tile from $1000
+    (net/split.inc)."""
     nes = at_play(net_console)
     labels = nes.labels
     mpu = nes.mpu
@@ -68,10 +69,11 @@ def test_the_same_on_any_memory(net_console):
             mpu.sp, mpu.x, mpu.y = sp0, 0, 0
             run_from(nes, labels[entry])
             results.append([bytes(nes.ram[:0x100]), bytearray(nes.ram[0x200:0x800]), mpu.x, mpu.y])
-        # The tiles the game's pass wrote, with the split on, have bit 0
-        # turned over in the netplay's (net/split.inc): the places it wrote
-        # are those whose tile is the same from another page before.
-        if ram[labels["SPLIT_ON"]]:
+        # The tiles the game's pass wrote have bit 0 turned over in the
+        # netplay's when it turns them over for the split's IRQ, as sprite
+        # 0's tile says (net/split.inc, net_flip_set): the places the game's
+        # wrote are those whose tile is the same from another page before.
+        if results[1][1][1] & 0x01:
             nes.ram[:] = ram
             nes.ram[0x0200:0x0300] = bytes(b ^ 0xFF for b in ram[0x0200:0x0300])
             mpu.sp, mpu.x, mpu.y = sp0, 0, 0

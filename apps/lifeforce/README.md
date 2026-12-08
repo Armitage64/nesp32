@@ -5,8 +5,14 @@ played at once, on one screen. This is its netplay ROM for nesp32: each
 player on a console of their own, each console with a nesp32 on
 controller port 2.
 
-**It has not been played on hardware yet.** What has been tried, and
-where (December 2026):
+**Played through on hardware** (2026-12-07, the build of 39f0875, a
+session between two consoles): no bug that broke the game. It plays well
+but where many sprites are on the screen at once and in the bosses' fights,
+which slow down a lot, as the original's do. The one glitch: in stages 2
+and 6, among many asteroids or the moai heads, the status bar jumped up
+and down; fixed since (2026-12-08, "The frame rate", the split from the
+MMC3's IRQ), not yet tried again on hardware. What else has been tried,
+and where (December 2026):
 
 - **In Mesen, against `host/peer_player.py`** as the other console: a
   session through stage 1, which worked and felt responsive (2026-12-07).
@@ -21,9 +27,6 @@ where (December 2026):
   built for this computer, and a network between): sessions on networks
   slow, jittery and lossy, the menu by code and by address, the digests
   and their dumps, the split's IRQ (`make test`).
-
-How far a session goes past stage 1 or stage 3, a game over in one, and
-the CONTINUE screen in one have not been tried anywhere yet ("Not done").
 
 `PLAN.md` has what was found out before the work began, the measurements
 the work was guided by, and each step of it as it was done.
@@ -299,17 +302,20 @@ builds the same game at every tick:
 
 | Stage | The original | Netplay, the game's routines | The faster pass and map | And the split's IRQ |
 |---|---|---|---|---|
-| 1 | 0.88% | 3.83% | 2.75% | 2.26% |
-| 2 | 7.78% | 9.71% | 9.63% | 6.06% |
-| 3 | 1.08% | 3.23% | 2.26% | 2.49% |
-| 4 | 1.49% | 1.58% | 1.53% | 1.19% |
-| 5 | 0.05% | 0.89% | 0.53% | 0.52% |
-| 6 | 8.84% | 9.36% | 9.05% | 2.69% |
+| 1 | 0.88% | 3.83% | 2.75% | 2.47% |
+| 2 | 7.78% | 9.71% | 9.63% | 8.49% |
+| 3 | 1.08% | 3.23% | 2.26% | 3.27% |
+| 4 | 1.49% | 1.58% | 1.53% | 1.32% |
+| 5 | 0.05% | 0.89% | 0.53% | 0.68% |
+| 6 | 8.84% | 9.36% | 9.05% | 3.30% |
 
 (The original's column is the original with no exchange. The netplay
 ROM stands still more than the original with the exchange's cycles
 alone: its stir, its read and the MMC3's switches cost too. With the
-split's IRQ, stages 2, 4 and 6 stand still less than the original's.)
+split's IRQ, stages 4 and 6 stand still less than the original's. The
+last column is the build with the check of each sprite's table below,
+2026-12-08; without it, the first build of the split's IRQ stood still in
+2.26%, 6.06%, 2.49%, 1.19%, 0.52% and 2.69%, but its status bar jumped.)
 
 **The faster routines**, each from the PRG RAM, each leaving what the
 game's leaves (the `_slow` build has the game's, and the tests hold the
@@ -350,18 +356,36 @@ two alike):
   $8000), the picture's tiles are taken from $0000 (PPUCTRL's bit 4
   clear), and the sprite pass turns over bit 0 of each sprite's tile
   number, which picks an 8x16 sprite's table: the same tiles from the same
-  CHR RAM. A few objects' sprites are from $1000 (stage 3's big ones, some
-  of stage 2's); turned over, they are fetched from $0000, and a line
-  with one of those after another sprite is counted twice, so the IRQ
-  comes early, before the hit (9% of stage 3's frames, 27% of stage 2's).
-  Then the IRQ gives the split back to the work's looks for that frame,
-  as the game's own but with no wait as the budget runs out; or, if the
-  work is done, waits for the hit itself. The split comes as late as
-  the game's looks make it in those frames: in stage 2, 9% of the splits
-  were off line 198's hblank, against 4% in the `_slow` build. Stage 3
-  stands still a little more than with the faster pass and map alone,
-  from its frames with an IRQ early; the NMI's swap costs some 115
-  cycles a tick, the looks saved some 200.
+  CHR RAM.
+
+  A few objects' sprites are from $1000: stage 3's big ones, stage 2's
+  asteroids, stage 6's moai heads. Turned over, they are fetched from
+  $0000, and the counter goes wrong on their lines both ways: a line with
+  one after another sprite is counted twice, and the IRQ comes early; a
+  line whose eight sprites are all such is not counted at all, and the IRQ
+  comes late, after the hit, so that the status bar starts lines below its
+  place (as low as line 222). That was the glitch on hardware. An IRQ that
+  comes late cannot know it, so the sprite pass checks each tile it writes
+  (`net_flip_set`, `net_flip_inexact`, some 5 cycles a tile): a frame with
+  one from $1000 has no IRQ, and its split is the game's own (its looks
+  and its wait as the budget runs out, but for the split's PPUCTRL), as
+  exact as the original's; and the pass after it turns no tiles over, so
+  that the frames that follow are the game's whole, with no swap, until a
+  pass has none. An IRQ that comes early anyway gives the split to the
+  game's own for that frame, or waits for the hit itself if the work is
+  done.
+
+  With the debug build's players, who don't die and get further into a
+  stage (15,000 frames a stage, powered up): every IRQ on line 197 in
+  stages 2 and 6, but for one in 14,500 frames; the split in line 198's
+  hblank in 85.6% of stage 2's frames and 92.3% of stage 6's, where the
+  game's own split, in the `_slow` build with the same play, made it in
+  81.6% and 86.8% (a line or two late in the busiest frames, as the
+  original). In stage 3, 149 frames of some 11,700 with the status bar
+  from below line 200, against 339 for the game's own, and 18 IRQs late.
+  The cost: stage 2 gains little over the game's routines (its asteroids
+  are on the screen in many frames), and stage 3 stands still as much as
+  with them.
 
   The sprites' bit 0 is left out of the tests' and the probes' sums of
   the game, which are the same at every tick as the `_slow` build's.
@@ -463,6 +487,11 @@ netplay ROM's game: with no deaths the stage has more on it.
 - **The NMI writes tiles.** Stage 3's NMIs write to the pattern table
   ($1700, $1900, animated tiles): the halves have to be in order for
   them, and swapped after, some 115 cycles a tick.
+- **The counter on hardware, and in Mesen.** The scripted players die
+  often and keep to a stage's start, where few objects from $1000 come;
+  the late IRQs showed only on hardware, deep in stages 2 and 6, and in
+  Mesen once the debug build's players lived to get there. Measure the
+  split where the game is busiest.
 - **And so does the work, between screens.** The game over's CONTINUE
   screen was garbled in the first build of the split's IRQ: its font is
   loaded by the work (`L7_F094`) once play ends, and the halves, swapped
