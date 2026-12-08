@@ -13,9 +13,12 @@ and 6, among many asteroids or the moai heads, the status bar jumped up
 and down. Tried again with the build of 1ea8976 (2026-12-08): it still
 jumped, mostly by a little and now and then by a lot, and was now and
 then torn for a frame, on hardware and in Mesen. Both found and fixed
-since in Mesen ("The frame rate", the split from the MMC3's IRQ), not yet
-tried again on hardware. What else has been tried, and where (December
-2026):
+in Mesen ("The frame rate", the split from the MMC3's IRQ), and tried with
+the build of 8d29bfc: greatly better, but still a line's jump among
+dozens of small asteroids, and now and then the status bar at the top of
+the screen for a frame among the three big ones. The second found and
+fixed since (an NMI that breaks into a late split ends it), not yet tried
+again on hardware. What else has been tried, and where (December 2026):
 
 - **In Mesen, against `host/peer_player.py`** as the other console: a
   session through stage 1, which worked and felt responsive (2026-12-07).
@@ -306,11 +309,11 @@ builds the same game at every tick:
 | Stage | The original | Netplay, the game's routines | The faster pass and map | And the split's IRQ |
 |---|---|---|---|---|
 | 1 | 0.88% | 3.83% | 2.75% | 2.54% |
-| 2 | 7.78% | 9.71% | 9.63% | 9.87% |
+| 2 | 7.78% | 9.71% | 9.63% | 9.89% |
 | 3 | 1.08% | 3.23% | 2.26% | 3.37% |
 | 4 | 1.49% | 1.58% | 1.53% | 1.37% |
 | 5 | 0.05% | 0.89% | 0.53% | 0.69% |
-| 6 | 8.84% | 9.36% | 9.05% | 3.30% |
+| 6 | 8.84% | 9.36% | 9.05% | 3.57% |
 
 (The original's column is the original with no exchange. The netplay
 ROM stands still more than the original with the exchange's cycles
@@ -406,11 +409,27 @@ two alike):
   wrong table with the halves swapped): `tools/game.map` has an entry for
   it now, and the converted source its JSR, patched as the other eleven.
 
+  **A split the next NMI breaks into.** The three big asteroids fill
+  lines with eight $1000 sprites each, the counter misses most of the
+  frame, and the IRQ comes near line 240, after the hit; its split, or a
+  late one of the game's looks, was then broken into by the next frame's
+  NMI, and its writes went on after the NMI had set the next frame's
+  scroll: the whole of that frame from the status bar's nametable, the
+  status bar at the top (on hardware). The NMI's gate now looks at where
+  it broke in (`net_split_broken`): in the IRQ, it ends it; in a look or a
+  wait, it returns from it; before or in the split's writes, it leaves
+  the rest out. `tests/test_split.py` breaks in before each instruction
+  of a split from its IRQ, and fails without it.
+
   With the debug build's players, who don't die and get further into a
   stage (15,000 frames a stage, powered up): no frame split twice in any
-  stage; in stage 2, the split in line 198's hblank in 98.1% of frames,
-  14 frames at line 202 or later (worst 215); stage 4, all of them; stage
-  6, 97.4% and 31 (worst 226). The game's own split, in the `_slow`
+  stage, none at line 230 or later; in stage 2, the split in line 198's
+  hblank in 98.1% of frames, 20 frames at line 202 or later (worst 209);
+  stage 4, all of them; stage 6, 97.4% and 29 (worst 226). What is left
+  is the IRQ late by a line or more where lines full of $1000's sprites
+  are not counted (dozens of small asteroids): an IRQ 8 lines sooner in
+  those frames made it 98.4% in stage 2 at 0.8 points of frames standing
+  still, and was left out. The game's own split, in the `_slow`
   build with the same play: 81.6% and 117 in stage 2, 86.8% and 80 in
   stage 6. Three sessions between two Mesens (stages 2, 4 and 6, 6,000
   frames each): one split a frame, all on line 198. The cost is stage
@@ -536,6 +555,9 @@ netplay ROM's game: with no deaths the stage has more on it.
 - **The exchange moves the game's own timing.** What the game times from
   its work's start (the split's budget) comes 22 lines later with the
   exchange before the work.
+- **A split late enough meets the next NMI.** Whatever writes the PPU's
+  registers for this frame must not be left to finish after the NMI has
+  begun the next: break into it at each instruction in a test.
 - **Code the trace never ran can still run.** A search of the ROM's bytes
   for each call the patches replace (`JSR SPLIT_IF_HIT_2` and the rest)
   finds those the converted source has as bytes.

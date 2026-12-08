@@ -219,6 +219,14 @@ net_title_start:
 ; tick stalled before, or a tick.
 net_nmi_gate:
 .ifndef NET_SLOW
+    tsx                         ; broke into the split's code: it ends there (net/split.inc)
+    lda NMI_RETURN+1,x
+    cmp #>net_irq_pushed
+    bcc :+
+    cmp #>net_split_cancel + 1
+    bcs :+
+    jsr net_split_broken
+:
     sta MMC3_IRQ_OFF            ; the IRQ off, and the NMI's writes to the PPU with the
     lda net_chr_mode            ; CHR RAM's halves in order (net/split.inc, net_chr in line)
     beq :+

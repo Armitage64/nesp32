@@ -190,6 +190,7 @@ net_irq:
     pha
     tya
     pha
+net_irq_pushed:                 ; from here, an NMI that breaks in ends the IRQ (net_split_broken)
     lda PICTURE_DELAY
     bne net_irq_leave
     lda SPLIT_ON
@@ -233,6 +234,180 @@ net_irq_early:
     sta net_wait
     sta net_wait_end
     jmp net_irq_leave
+
+
+; The game's SPLIT_IF_HIT, SPLIT_IF_HIT_2 and SPLIT_WAIT, as they are, but
+; for the split's PPUCTRL (net_split_ctrl).
+net_poll_nmi_game:
+    lda PICTURE_DELAY
+    bne net_split_none
+net_poll_game:
+    lda SPLIT_DONE
+    bne net_split_none
+    lda PPUSTATUS
+    asl a
+    bpl net_split_none
+    lda SPLIT_ON
+    bne net_split_flagged
+net_split_none:
+    rts
+
+net_wait_game:
+    lda PICTURE_DELAY
+    bne net_split_none
+    lda SPLIT_ON
+    beq net_split_none
+    ldy #$00
+    lda PPUSTATUS
+    asl a
+    bpl @wait
+    iny
+@wait:
+    lda SPLIT_DONE
+    bne net_split_none
+    lda PPUSTATUS
+    asl a
+    bpl @wait
+    tya
+    bne net_split_flagged
+    ldy #GAME_PAUSE
+:   dey
+    bne :-
+; The split, once: an IRQ that comes between a look that saw the hit and
+; its split would make it first, and the look then made a second, two lines
+; on, which tore the status bar (a session in Mesen, and on hardware). So
+; with the IRQ held off, SPLIT_DONE is looked at again here, and the IRQ
+; let in as it was after. 10 cycles before the writes that the pauses
+; before it are short by (SPLIT_PAUSE, GAME_PAUSE).
+;
+;
+; And a split of a frame the next NMI has come in: a split that comes late
+; (an IRQ late, as on the lines a big object of $1000's sprites fills, or
+; the game's looks late) and that the NMI breaks into, would write the
+; status bar's nametable and scroll into the next frame's from the vblank:
+; the whole of that frame from the status bar's, the status bar at the
+; top. So an NMI that breaks into the IRQ, a look, a wait or the split
+; ends it there (net_split_broken, from net_nmi_gate), and the next frame
+; has its own split.
+net_split_flagged:
+    php
+net_split_guarded:              ; from here to net_split_back, the NMI ends it at net_split_made
+    sei
+    lda SPLIT_DONE
+    bne net_split_made
+    lda #$01
+    sta SPLIT_FLAG
+    jsr net_split
+net_split_back:
+    lsr SPLIT_FLAG
+net_split_made:
+    plp
+    rts
+
+; SPLIT, as it is, but for its PPUCTRL (net_split_ctrl, net_picture_split).
+net_split:
+    lda $40
+    beq @across
+    lda PPUSTATUS
+    ldy #$24
+    lda #$00
+    sty PPUADDR
+    sta PPUADDR
+    sta PPUSCROLL
+    sta PPUSCROLL
+    beq @ctrl
+@across:
+    lda PPUSTATUS
+    lda #$00
+    sta PPUSCROLL
+    lda SCROLL_Y
+    sta PPUSCROLL
+@ctrl:
+    lda #$B1                    ; $A1 with the halves swapped: the picture's tiles from $0000
+net_split_ctrl = * - 1
+    sta PPUCTRL
+    lda PPUMASK_COPY
+    and #$EF
+    sta PPUMASK
+    inc SPLIT_DONE
+net_split_cancel:               ; from net_split to here, the NMI ends it here
+    rts
+.assert net_split_cancel - net_irq_pushed < 256, error, "net_split_broken measures from net_irq_pushed in a byte"
+
+; From net_nmi_gate: an NMI that broke into the IRQ, a look at the hit, a
+; wait for it or the split has it end there, so that nothing of it goes
+; into the frame the NMI begins: the IRQ to its end (net_irq_leave), a
+; look or a wait to its RTS (net_split_none), the split before its writes
+; past them (net_split_made), and in them, the rest left out
+; (net_split_cancel). The stack holds this call's return, the NMI's Y, X
+; and A, then the flags and the address it returns to. X and Y changed.
+NMI_RETURN      = $0105         ; past the stack pointer in the gate: the address's low byte
+BROKEN_RETURN   = NMI_RETURN + 2    ; and here, past this call's return
+.macro NET_SPLIT_REGION last, target
+    cpy #last - net_irq_pushed
+    bcs :+
+    lda #<target
+    ldy #>target
+    bne @back                   ; always: the targets are in the PRG RAM
+:
+.endmacro
+net_split_broken:
+    tsx
+    lda BROKEN_RETURN,x
+    sec
+    sbc #<net_irq_pushed
+    tay                         ; how far past net_irq_pushed it broke in
+    lda BROKEN_RETURN+1,x
+    sbc #>net_irq_pushed
+    bne @done
+    NET_SPLIT_REGION net_irq_leave, net_irq_leave
+    cpy #net_irq_early - net_irq_pushed
+    bcc @done                   ; in the IRQ's end
+    NET_SPLIT_REGION net_poll_nmi_game, net_irq_leave
+    NET_SPLIT_REGION net_split_guarded, net_split_none
+    NET_SPLIT_REGION net_split_back, net_split_made
+    cpy #net_split - net_irq_pushed
+    bcc @done                   ; past its writes
+    NET_SPLIT_REGION net_split_cancel, net_split_cancel
+@done:
+    rts
+@back:
+    sta BROKEN_RETURN,x
+    tya
+    sta BROKEN_RETURN+1,x
+    lda #$00
+    sta SPLIT_FLAG
+    rts
+
+; In place of L7_E8C3, which turns the picture and the NMI off for a
+; screen's load of tiles into the CHR RAM (L7_F094, from the work): the
+; same, then the split's IRQ off and the CHR RAM's halves in order, which
+; the frame's split may have left swapped, or the tiles would go into the
+; other half. After the NMI is off, so that no NMI swaps them again. A 0
+; and the flags as the game's leaves them.
+net_picture_off:
+    lda PPUCTRL_COPY
+    and #$7F
+    sta PPUCTRL
+    lda PPUSTATUS
+    lda #$00
+    sta PPUADDR
+    sta PPUADDR
+    sta PPUMASK
+    sta MMC3_IRQ_OFF
+    lda #$06
+    sta MMC3_SELECT
+    sta net_select_low
+    lda #$07
+    sta net_select_high
+    lda #$00
+    sta net_chr_mode
+    rts
+
+; In place of the lag's L7_E8B0: the scroll as it sets it, then the split.
+net_picture_lag:
+    jsr L7_E8B0
+    jmp net_picture_split
 
 ; From the sprite pass's start: whether it turns the tiles over, and how it
 ; checks them for the $1000 table's. Sprite 0's tile, the four places the
@@ -312,117 +487,3 @@ net_flip_inexact:
     and #<~FLIP_EXACT
     sta net_flip
     rts
-
-; The game's SPLIT_IF_HIT, SPLIT_IF_HIT_2 and SPLIT_WAIT, as they are, but
-; for the split's PPUCTRL (net_split_ctrl).
-net_poll_nmi_game:
-    lda PICTURE_DELAY
-    bne net_split_none
-net_poll_game:
-    lda SPLIT_DONE
-    bne net_split_none
-    lda PPUSTATUS
-    asl a
-    bpl net_split_none
-    lda SPLIT_ON
-    bne net_split_flagged
-net_split_none:
-    rts
-
-net_wait_game:
-    lda PICTURE_DELAY
-    bne net_split_none
-    lda SPLIT_ON
-    beq net_split_none
-    ldy #$00
-    lda PPUSTATUS
-    asl a
-    bpl @wait
-    iny
-@wait:
-    lda SPLIT_DONE
-    bne net_split_none
-    lda PPUSTATUS
-    asl a
-    bpl @wait
-    tya
-    bne net_split_flagged
-    ldy #GAME_PAUSE
-:   dey
-    bne :-
-; The split, once: an IRQ that comes between a look that saw the hit and
-; its split would make it first, and the look then made a second, two lines
-; on, which tore the status bar (a session in Mesen, and on hardware). So
-; with the IRQ held off, SPLIT_DONE is looked at again here, and the IRQ
-; let in as it was after. 10 cycles before the writes that the pauses
-; before it are short by (SPLIT_PAUSE, GAME_PAUSE).
-net_split_flagged:
-    php
-    sei
-    lda SPLIT_DONE
-    bne @made
-    lda #$01
-    sta SPLIT_FLAG
-    jsr net_split
-    lsr SPLIT_FLAG
-@made:
-    plp
-    rts
-
-; SPLIT, as it is, but for its PPUCTRL (net_split_ctrl, net_picture_split).
-net_split:
-    lda $40
-    beq @across
-    lda PPUSTATUS
-    ldy #$24
-    lda #$00
-    sty PPUADDR
-    sta PPUADDR
-    sta PPUSCROLL
-    sta PPUSCROLL
-    beq @ctrl
-@across:
-    lda PPUSTATUS
-    lda #$00
-    sta PPUSCROLL
-    lda SCROLL_Y
-    sta PPUSCROLL
-@ctrl:
-    lda #$B1                    ; $A1 with the halves swapped: the picture's tiles from $0000
-net_split_ctrl = * - 1
-    sta PPUCTRL
-    lda PPUMASK_COPY
-    and #$EF
-    sta PPUMASK
-    inc SPLIT_DONE
-    rts
-
-; In place of L7_E8C3, which turns the picture and the NMI off for a
-; screen's load of tiles into the CHR RAM (L7_F094, from the work): the
-; same, then the split's IRQ off and the CHR RAM's halves in order, which
-; the frame's split may have left swapped, or the tiles would go into the
-; other half. After the NMI is off, so that no NMI swaps them again. A 0
-; and the flags as the game's leaves them.
-net_picture_off:
-    lda PPUCTRL_COPY
-    and #$7F
-    sta PPUCTRL
-    lda PPUSTATUS
-    lda #$00
-    sta PPUADDR
-    sta PPUADDR
-    sta PPUMASK
-    sta MMC3_IRQ_OFF
-    lda #$06
-    sta MMC3_SELECT
-    sta net_select_low
-    lda #$07
-    sta net_select_high
-    lda #$00
-    sta net_chr_mode
-    rts
-
-; In place of the lag's L7_E8B0: the scroll as it sets it, then the split.
-net_picture_lag:
-    jsr L7_E8B0
-    jmp net_picture_split
