@@ -176,6 +176,38 @@ fast('''    lda PPUCTRL_COPY
     .byte $FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF,$FF
     .byte $00,$0C,$19,$25,$31,$3E,$4A,$56,$61,$6D,$78,$83,$8E,$98,$A2,$AB
 ''')
+# PLAY_TICK's waits for the vblank's end (sprite 0's flag cleared), as
+# net_play_wait (net/net.inc): no reads of PPUSTATUS once the frame's split
+# is made, where one on the dot the vblank begins took the NMI away.
+net('''L7_FC38:
+    .assert * = $FC38, error
+    lda PPUSTATUS
+    asl a
+    bmi L7_FC38
+    rts
+L7_FC3F:
+    .assert * = $FC3F, error
+    inc $38
+    lda PPUSTATUS
+    asl a
+    bpl L7_FC4D
+L7_FC47:
+    .assert * = $FC47, error
+    lda PPUSTATUS
+    asl a
+    bmi L7_FC47
+''', '''L7_FC38:
+    .assert * = $FC38, error
+    jsr net_play_wait   ; the same, with no read of PPUSTATUS near the NMI (net/net.inc)
+    rts
+    .byte $FF,$FF,$FF
+L7_FC3F:
+    .assert * = $FC3F, error
+    inc $38
+    jsr net_play_wait   ; the same (net/net.inc)
+    jmp L7_FC4D
+    .byte $FF,$FF,$FF,$FF,$FF,$FF
+''')
 # The debug build's players can't die: the death (from the background, and
 # from an enemy or a bullet, L7_D19E) returns at once, as when a player is
 # blinking after a life lost.

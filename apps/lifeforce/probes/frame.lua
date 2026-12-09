@@ -16,7 +16,13 @@
 -- for sprite 0 as the budget runs out ("wait") and looks at it ("polls").
 -- And with:
 --   PROBE_SPLIT=1      the writes to the PPU in lines 150-239, by line and
---                      dot (split.txt); PROBE_EXEC=ADDR there too
+--                      dot (split.txt); PROBE_EXEC=ADDR there too;
+--                      PROBE_SPLIT_FROM/_TO other lines (-1 to 261),
+--                      PROBE_SPLIT_REG/_REG_TO (hex) those registers alone,
+--                      PROBE_SPLIT_PC=LO-HI (hex) the writes from there;
+--                      PROBE_STATUS=1 the reads of PPUSTATUS from line 240
+--                      (or PROBE_STATUS_FROM) to 241's dot 9: one on the
+--                      dot the vblank begins takes the frame's NMI away
 --   PROBE_IRQ=IN,OUT   the cycles a tick from IN to OUT ("irq", "irq_sl")
 --   PROBE_COUNTER=IRQ  the MMC3's counter at the NMI, the work, the IRQ and
 --                      each write to PPUADDR or PPUDATA (counter.txt);
@@ -296,14 +302,33 @@ end
 -- split's), by frame, line and dot, to split.txt.
 local SPLITLOG = os.getenv("PROBE_SPLIT") == "1"
 local splitlog = {}
+-- PROBE_SPLIT_FROM, PROBE_SPLIT_TO: the lines logged (default 150-239)
+local SPLIT_FROM = tonumber(os.getenv("PROBE_SPLIT_FROM") or "150")
+local SPLIT_TO = tonumber(os.getenv("PROBE_SPLIT_TO") or "239")
+-- PROBE_SPLIT_PC=LO-HI (hex): only the writes made from there;
+-- PROBE_SPLIT_REG=2006 (hex): only the writes to that register and up
+local SPLIT_PC_LO, SPLIT_PC_HI = string.match(os.getenv("PROBE_SPLIT_PC") or "0-FFFF", "(%x+)%-(%x+)")
+SPLIT_PC_LO, SPLIT_PC_HI = tonumber(SPLIT_PC_LO, 16), tonumber(SPLIT_PC_HI, 16)
 if SPLITLOG then
   emu.addMemoryCallback(function(a, v)
     local st = emu.getState()
     local sl = st["ppu.scanline"]
-    if sl >= 150 and sl < 240 and #splitlog < 200000 then
+    local pc = st["cpu.pc"]
+    if sl >= SPLIT_FROM and sl <= SPLIT_TO and pc >= SPLIT_PC_LO and pc <= SPLIT_PC_HI and #splitlog < 400000 then
       splitlog[#splitlog + 1] = string.format("%d %d %d %04X %02X %d %04X %02X", frame, sl, st["ppu.cycle"], a, v, ram(0x40), st["cpu.pc"], 0)
     end
-  end, emu.callbackType.write, 0x2000, 0x2007)
+  end, emu.callbackType.write, tonumber(os.getenv("PROBE_SPLIT_REG") or "2000", 16), tonumber(os.getenv("PROBE_SPLIT_REG_TO") or "2007", 16))
+  -- PROBE_STATUS=1: each read of PPUSTATUS from line 240 to 241's dot 9,
+  -- where a read on the dot the vblank begins takes the frame's NMI away
+  if os.getenv("PROBE_STATUS") == "1" then
+    emu.addMemoryCallback(function()
+      local st = emu.getState()
+      local sl, dot = st["ppu.scanline"], st["ppu.cycle"]
+      if (sl == 240 or (sl == 241 and dot < 10)) and #splitlog < 400000 then
+        splitlog[#splitlog + 1] = string.format("%d %d %d STATUS %04X %d", frame, sl, dot, st["cpu.pc"], ram(0x40))
+      end
+    end, emu.callbackType.read, 0x2002, 0x2002)
+  end
   -- PROBE_EXEC=ADDR (hex): where in the frame the code at ADDR runs, too.
   local at = tonumber(os.getenv("PROBE_EXEC") or "", 16)
   if at then

@@ -257,6 +257,8 @@ net_wait_game:
     bne net_split_none
     lda SPLIT_ON
     beq net_split_none
+    lda SPLIT_DONE              ; made: no read of PPUSTATUS, which near the NMI may take it away
+    bne net_split_none
     ldy #$00
     lda PPUSTATUS
     asl a

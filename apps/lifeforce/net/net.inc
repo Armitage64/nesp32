@@ -278,6 +278,25 @@ net_nmi_stalled:
     bcs net_stall_end
     jmp NMI_WORK
 
+; PLAY_TICK's wait at the start of the stage's work, for the vblank's end
+; (sprite 0's flag cleared), in place of the game's loop on PPUSTATUS. A
+; read of PPUSTATUS on the dot the vblank begins takes that frame's NMI
+; away: no picture or scroll is set, and the next frame is drawn from the
+; status bar's split, the status bar at the top. The game's loop ran into
+; the vblank whenever the work's first part ended after the split (an
+; early IRQ waiting for the hit, or a heavy tick), and in Mesen took the
+; NMI away in 6 frames of 15,000 in stage 2 and 15 in stage 6. Once the
+; frame's split is made, this waits for the next NMI (a lag's, NMI_LAG)
+; to clear SPLIT_DONE, with no read: that NMI waits for the flag to clear
+; before it returns. Until then it is the game's loop.
+net_play_wait:
+    lda SPLIT_DONE
+    bne net_play_wait
+    lda PPUSTATUS
+    asl a
+    bmi net_play_wait
+    rts
+
 ; From the NMI, in place of CTRL_READ: returns for the tick's work, or
 ; ends the NMI with no work if there is to be no tick.
 net_nmi_read:
@@ -319,12 +338,14 @@ net_read_input:
 .ifdef NET_PROBE_CYCLES
     ; A build for the probes only (make probe-roms): a session's exchange's
     ; cycles, burned here with no session, 106 a pass.
+.if NET_PROBE_CYCLES >= 106     ; 0: a local game's, with no exchange
     ldx #NET_PROBE_CYCLES / 106
 :   ldy #20
 :   dey
     bne :-
     dex
     bne :--
+.endif
 .endif
     jmp net_stir
 

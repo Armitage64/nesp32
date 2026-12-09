@@ -16,9 +16,13 @@ then torn for a frame, on hardware and in Mesen. Both found and fixed
 in Mesen ("The frame rate", the split from the MMC3's IRQ), and tried with
 the build of 8d29bfc: greatly better, but still a line's jump among
 dozens of small asteroids, and now and then the status bar at the top of
-the screen for a frame among the three big ones. The second found and
-fixed since (an NMI that breaks into a late split ends it), not yet tried
-again on hardware. What else has been tried, and where (December 2026):
+the screen for a frame among the three big ones. Fixed for that (an NMI
+that breaks into a late split ends it) and tried with the build of
+e1262a3 (2026-12-09): the line's jump, which the original has too (a
+longplay of it shows the same), and the status bar at the top more often
+than before. That one's cause, found in Mesen since, was a lost NMI (the
+play routine's wait, "A frame with no NMI"); fixed, not yet tried again
+on hardware. What else has been tried, and where (December 2026):
 
 - **In Mesen, against `host/peer_player.py`** as the other console: a
   session through stage 1, which worked and felt responsive (2026-12-07).
@@ -421,19 +425,45 @@ two alike):
   the rest out. `tests/test_split.py` breaks in before each instruction
   of a split from its IRQ, and fails without it.
 
+  **A frame with no NMI.** A read of PPUSTATUS on the dot the vblank
+  begins clears its flag before the NMI is made, and that frame has no
+  NMI: no picture or scroll is set, and the next frame is drawn from
+  where the split left the PPU, the status bar at the top of a black
+  screen. The play routine (PLAY_TICK, $FC3F) waits at the work's start
+  for sprite 0's flag to clear, reading PPUSTATUS in a loop. In the
+  original the work starts in the vblank and the wait is short; here,
+  among the big asteroids, the IRQ comes 80 or 90 lines early (lines on
+  which the counter is clocked more than once), waits for the hit, and
+  the work's first part ends after the split: the loop then ran up to the
+  next vblank, about one frame in a hundred in stage 2, and took the NMI
+  away in 6 frames of 15,000 there and 15 in stage 6 (the probe's
+  PROBE_STATUS shows each read at line 241's dot 0 or 1; the original, 2
+  or 3 a stage, at the stage's end). `net_play_wait` waits instead, once
+  the frame's split is made, for the next NMI (a lag's, which waits for
+  the flag itself) to clear SPLIT_DONE, with no read. Now none in either
+  stage. The game's own split wait at the work's end (`net_wait_game`)
+  now looks at SPLIT_DONE before its first read too. Left: stage 3 lost
+  4 NMIs in 15,000 frames to the IRQ waiting for a hit that did not come
+  that frame (sprite 0 not hit at all), which the game's own wait at the
+  work's end does as well, reading PPUSTATUS until the next hit.
+
   With the debug build's players, who don't die and get further into a
   stage (15,000 frames a stage, powered up): no frame split twice in any
   stage, none at line 230 or later; in stage 2, the split in line 198's
   hblank in 98.1% of frames, 20 frames at line 202 or later (worst 209);
   stage 4, all of them; stage 6, 97.4% and 29 (worst 226). What is left
   is the IRQ late by a line or more where lines full of $1000's sprites
-  are not counted (dozens of small asteroids): an IRQ 8 lines sooner in
+  are not counted (dozens of small asteroids), which the original's
+  status bar does too: an IRQ 8 lines sooner in
   those frames made it 98.4% in stage 2 at 0.8 points of frames standing
   still, and was left out. The game's own split, in the `_slow`
   build with the same play: 81.6% and 117 in stage 2, 86.8% and 80 in
   stage 6. Three sessions between two Mesens (stages 2, 4 and 6, 6,000
   frames each): one split a frame, all on line 198. The cost is stage
   2's: it stands still about as much as with the game's routines.
+  With `net_play_wait` (the same 15,000 frames): stage 2, 99.8% in the
+  hblank, none at line 202 or later, 8.58% of frames standing still
+  (8.72% before it); stage 6, 99.2%, 3 (worst 205), 3.81% (3.82%).
 
   The sprites' bit 0 is left out of the tests' and the probes' sums of
   the game, which are the same at every tick as the `_slow` build's.
