@@ -213,6 +213,17 @@ for 2 PLAYERS on both at its first tick, so the two go from the title's
 jingle into a game for two. Player 1 is on the host's console. Only
 player 1 can pause.
 
+The Konami code, entered on the host's title before the menu, carries
+into the session: both players have 30 lives, on both consoles. The game
+keeps it at `CODE_LIVES` ($07EF), which its reset leaves but the
+session's cleared RAM does not, so `net_start_session` keeps the host's
+beside `net_boot`, and the host sends it at tick 0 (`CODE_TICK`) in
+place of its buttons. Both consoles put player 1's byte of that tick in
+`CODE_LIVES`, with no buttons (`net_code_tick`), before the title's Start.
+The guest's own counts for nothing, as only controller 1 enters it in the
+original (`tests/test_lockstep.py`). Tried between Mesen and a console on
+the MiSTer, each with a nesp32 (2026-12-09): 30 lives on both.
+
 The hello is `LIFE`, version 1.
 
 ### The NMI in a session
@@ -255,6 +266,8 @@ where the CPU is once the work is done, now begins with a CLI.
 - **The reset**: OUT0 to mark, and into a session if one was asked for
   (`net_reset`, in place of the reset's `APU_INIT`).
 - **The title's Start on 2 PLAYERS** opens the menu (`net_title_start`).
+- **The Konami code** is carried into a session from the host's title
+  ("Playing").
 - **The bank switch and the lag's switch back** (the cartridge).
 - **The sprite pass and the look into the background's map**, faster,
   from the PRG RAM ("The frame rate").
@@ -631,8 +644,6 @@ netplay ROM's game: with no deaths the stage has more on it.
 - **In a session**: A taking a life from the other player, and whose
   press the CONTINUE screen waits for (it waited for one in a session
   between two Mesens).
-- **The Konami code in a session**: a session starts from a cleared RAM,
-  so the code entered on the title before the menu is not in it.
 - **A dump on hardware**, read back from the web site's log page.
 - **More of the frame**, in stages 1 and 3 above all, where the frames
   that stand still are the work's own length (some 1,300 cycles past the

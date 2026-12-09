@@ -866,8 +866,9 @@ HOST GAME and JOIN GAME again for another.
 
 **Life Force:** online, the game goes from the title into a game for two
 by itself. Only player 1 (the host) can pause, as only controller 1 can
-in the original. The Konami code entered on the title doesn't carry into
-the online game.
+in the original. The host can enter the Konami code (Up, Up, Down, Down,
+Left, Right, Left, Right, B, A) on the title before choosing 2 PLAYERS:
+both players then start the online game with 30 lives, on both consoles.
 
 **Jackal:** online, the title stays on 2 PLAYERS. After a game over the
 continue screen and the title are still part of the online game: player 1

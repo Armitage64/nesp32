@@ -106,6 +106,10 @@ net_reset:
 ; clears, and the cartridge set up again. Does not return.
 net_start_session:
     sei
+    pha
+    lda CODE_LIVES              ; the Konami code, if this console's title had it (net_store)
+    sta net_code
+    pla
     sta net_boot+1
     stx net_boot+2
     eor net_boot+2
@@ -433,6 +437,7 @@ net_read_input:
     tay
     lda net_remote,x
     sta PAD_1,y
+    jsr net_code_tick
     inc net_tick
     lda #$00
     sta net_silent
@@ -496,6 +501,21 @@ net_title_press:
 @exit:
     rts
 
+; The Konami code, entered on the host's title before the session: its
+; player 1's byte at CODE_TICK is the host's CODE_LIVES as the session
+; began (net_store), which both consoles put in the game's place for it,
+; with no buttons. The RAM the session cleared had it on neither.
+net_code_tick:
+    lda net_tick
+    cmp #CODE_TICK
+    bne @exit
+    lda PAD_1
+    sta CODE_LIVES
+    lda #$00
+    sta PAD_1
+@exit:
+    rts
+
 ; A into this console's buttons, for the next tick that has none: or, if
 ; that is the tick that carries the digest, the digest. One tick in 128 is
 ; the one whose exchange carries the report.
@@ -504,6 +524,12 @@ net_store:
     cpx #CHECK_TICK
     bne :+
     lda net_check
+:
+    cpx #CODE_TICK
+    bne :+
+    ldy net_role
+    bne :+
+    lda net_code                ; the host's: the Konami code in place of its buttons
 :
     pha
     txa

@@ -240,3 +240,28 @@ def test_a_session_runs_its_line_at_the_rate_it_asks_for(net_console):
     assert rates(table) == [[RATE], [RATE]]
     assert all(console.byte("nesp_fast") == 0x80 for console in table.consoles)
     assert table.same_game() > 0.8 * table.frames()
+
+
+@pytest.mark.parametrize("entered, lives", [(True, 0x1E), (False, 0x03)])
+def test_the_hosts_konami_code_carries_into_the_session(net_console, entered, lives):
+    """The Konami code entered on the host's title before the session
+    (CODE_LIVES, which the session's cleared RAM had on neither console)
+    gives both players 30 lives on both consoles; with none, 3. The guest's
+    own counts for nothing, as only controller 1 enters it in the
+    original."""
+    table = Table(net_console)
+    boot = table.boot
+
+    def boot_with_code(apart=0.3):
+        boot(apart)
+        host, guest = table.consoles
+        host.bus[host.labels["CODE_LIVES"]] = 1 if entered else 0
+        guest.bus[guest.labels["CODE_LIVES"]] = 0 if entered else 1
+    table.boot = boot_with_code
+    table.start()
+    to_game(table)
+    for console in table.consoles:
+        assert console.bus[0x34] == lives
+        assert console.bus[0x35] == lives
+    table.play(100, moves(seed=3))
+    assert table.same_game() > 0

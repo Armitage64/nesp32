@@ -131,6 +131,9 @@ NET_MENU_BANK   = 9             ; the game's number for the menu's bank
 ; Outside what the reset clears: the order to start a session, which is
 ; carried through one (net_start_session, net_reset).
 net_boot        = $7FF0         ; the mark, the role, the delay, a check
+net_code        = net_boot + 4  ; the host's CODE_LIVES as the session began, sent at CODE_TICK
+CODE_LIVES      = $07EF         ; the game's: the Konami code entered on the title, 30 lives a game
+CODE_TICK       = $00           ; the tick whose player 1's byte is CODE_LIVES, not buttons
 NET_BOOT_MARK   = $4E
 NET_BOOT_CHECK  = $B1
 
