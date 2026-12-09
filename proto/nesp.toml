@@ -202,6 +202,11 @@ SAVE = 0x01             # an id, PAIR, LENGTH (2): the pair sent kept as a file'
 FIND = 0x02             # an id, TYPE, PAIR, then a name or none: a file's PAIR-th pair, or how it is going
 GET = 0x03              # AT (2), COUNT: bytes of the pair found, from AT on
 
+[services.TERM]
+id = 0x18
+[services.TERM.ops]
+WRITES = 0x00           # APPLIED, ROOM: the batch after APPLIED, of up to ROOM bytes (apps/nesterm)
+
 [enums.WIFI]            # the state of the Stick's Wi-Fi
 NONE = 0                # no network has been set up
 IDLE = 1                # one is saved, and the Stick is not on it
@@ -574,3 +579,25 @@ PEER_DUMP_BYTES = 2048  # bytes of a console's RAM that DUMP takes: $0000-$07FF
 PEER_DUMP_LINE = 64     # of them to a line of the log
 PEER_DUMP_EVERY_MS = 100    # between two lines of it
 PEER_SAVE_MAX = 8192    # the longest save PEER copies
+# TERM: NESterm's screen (apps/nesterm/PLAN.md). 40 by 25 characters of 6 by 8
+# pixels in a ring of nametable rows, the top rows of text from the first
+# pattern table and the rest from the second.
+TERM_COLUMNS = 40
+TERM_ROWS = 25
+TERM_RING = 30          # nametable rows in the ring: the text's and the border's
+TERM_TOP = 2            # border rows above the text
+TERM_SPLIT = 10         # rows of text from the first pattern table; the rest from the second.
+                        # 10 to 14 keep rows that share tiles out of one table; 10 leaves the most
+                        # of the frame after the split for the exchange
+TERM_ROOM_MAX = 64      # the most a WRITES reply carries after its batch's number
+# A batch's runs, by their first byte (a PPU address's high byte is under $40):
+TERM_RUN_COPY = 0x00    # | high byte; low byte, COUNT, then COUNT bytes, a byte to each address
+TERM_RUN_DOWN = 0x40    # | high byte; the same, a nametable column: each 32 after the last
+TERM_RUN_FILL = 0x80    # | high byte; low byte, COUNT, then one byte for all of them
+TERM_RUN_SCROLL = 0xC0  # then the ring's row at the top of the screen
+TERM_RUN_CURSOR = 0xC1  # then the cursor sprite's X and Y (Y $FF: none)
+TERM_MARK_TILE = 0x01   # a dot in plane 0 at its bottom left; 0x02 has it in plane 1
+TERM_HIT_TILE = 0xFE    # sprite 0: a dot at its top left
+TERM_CURSOR_TILE = 0xFF
+TERM_HIT_Y = 94         # sprite 0's Y as OAM has it: its dot is on the last line of the top table's rows
+TERM_HIT_X = 248        # in the right border column

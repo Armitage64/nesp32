@@ -448,6 +448,67 @@ typedef struct {
     uint8_t pair[NESP_TAPE_PAIR];   /* the pair being sent, or the one found */
 } nesp_tape_t;
 
+/* TERM: NESterm's screen (term.c, apps/nesterm/PLAN.md). The terminal's
+ * 40 by 25 characters, and a copy of what the console's PPU holds, which
+ * the batches the console asks for bring it nearer to. */
+#define NESP_TERM_GROUP 15          /* tiles a row of the ring has, the same in either table */
+#define NESP_TERM_FIRST 3           /* the first row's first tile; below it, the blank and the marks */
+#define NESP_TERM_DEMO_TEXT_MAX 32
+
+/* Where the console's screen stands, besides its PPU's memory. */
+typedef struct {
+    uint8_t scroll;                 /* the ring's row at the top of the screen */
+    uint8_t cursor_x;
+    uint8_t cursor_y;
+    uint16_t setup;                 /* bytes of the screen's fixed part sent so far */
+    uint32_t shown;                 /* the line at the top of the console's screen */
+    bool settled;                   /* it has the whole screen; nothing changed since */
+} nesp_term_place_t;
+
+#define NESP_TERM_UNDO 512          /* bytes of what a batch changed, to take it back */
+
+typedef struct {
+    /* The console's PPU, as the batches sent leave it. */
+    uint8_t chr[2][256][2][8];      /* pattern table, tile, plane, row */
+    uint8_t names[NESP_TERM_RING][32];
+    nesp_term_place_t at;
+    /* What the last batch changed of chr and names, to take it back if it
+     * is made again smaller: an offset (2) and a count, then the old bytes,
+     * for each change. And where it stood before it. */
+    uint8_t undo[NESP_TERM_UNDO];
+    uint16_t undo_len;
+    nesp_term_place_t before;
+    /* The terminal. A line is a row of screen codes: a character, with
+     * bit 7 for reversed. The lines on the screen are top to top + 24,
+     * line n in cells[n % NESP_TERM_ROWS]. */
+    uint8_t cells[NESP_TERM_ROWS][NESP_TERM_COLUMNS];
+    uint32_t top;
+    uint8_t row;                    /* the cursor */
+    uint8_t column;
+} nesp_term_screen_t;
+
+typedef struct {
+    const nesp_hal_t *hal;
+    nesp_term_screen_t *screen;     /* allocated at the first hello that asks for TERM */
+    uint8_t sent;                   /* the last batch's number */
+    uint8_t batch_len;
+    uint8_t batch[1 + NESP_TERM_ROOM_MAX];
+    /* Text that types itself, for trying the screen with nothing behind it:
+     * so many characters a second, 0 for none. */
+    uint16_t demo_rate;
+    uint16_t demo_first;            /* the rate a hello starts it at */
+    uint32_t demo_at;               /* characters of the demo typed */
+    uint32_t demo_ms;               /* when it last typed */
+    bool demo_started;
+    /* For the log. */
+    uint32_t batches;
+    uint32_t bytes;
+    uint32_t watched_ms;
+} nesp_term_t;
+
+/* Characters for the terminal, as a connection would bring them. */
+void nesp_term_feed(nesp_term_t *term, const uint8_t *data, size_t len);
+
 /* WIKI: an article from Wikipedia, as lines the console asks for by number
  * (wiki.c). */
 typedef struct {
@@ -1076,8 +1137,9 @@ typedef struct {
     nesp_kbd_t kbd;
     nesp_http_t http;
     nesp_tape_t tape;
+    nesp_term_t term;
     nesp_kept_t kept;
-    nesp_service_t services[14];
+    nesp_service_t services[15];
 } nesp_stick_t;
 
 void nesp_stick_init(nesp_stick_t *stick, const nesp_hal_t *hal);
@@ -1104,6 +1166,7 @@ void nesp_net_service(nesp_service_t *service, nesp_net_t *net, const nesp_hal_t
 void nesp_diag_service(nesp_service_t *service, nesp_diag_t *diag, nesp_link_t *link);
 void nesp_kbd_service(nesp_service_t *service, nesp_kbd_t *kbd, const nesp_hal_t *hal);
 void nesp_tape_service(nesp_service_t *service, nesp_tape_t *tape, const nesp_hal_t *hal);
+void nesp_term_service(nesp_service_t *service, nesp_term_t *term, const nesp_hal_t *hal);
 void nesp_wiki_service(nesp_service_t *service, nesp_wiki_t *wiki, const nesp_hal_t *hal);
 void nesp_raw_service(nesp_service_t *service, nesp_raw_t *raw, nesp_link_t *link,
                       const nesp_hal_t *hal);

@@ -6,7 +6,9 @@ screen is 40 columns by 25 rows, as a Commodore 64's is, drawn in CHR RAM
 with a font of its own, and the first BBSes it is for are the Commodore
 ones, which speak PETSCII. ANSI comes later.
 
-**Status: a plan. Nothing is built yet.**
+**Status: phase 1 under way.** The screen works on the simulated console
+and in Mesen, with a demo text the nesp32 types (below, "Phase 1: what was
+found"). It has not been tried on hardware.
 
 ## What it needs
 
@@ -39,16 +41,16 @@ time. Two things together make room for them in 8 KB of CHR RAM:
   palette goes with a square of 16 by 16 pixels (two tiles by two), so
   each such square shows one plane. That is 512 one-colour tiles in a
   pattern table.
-- **A split.** The top 13 rows of text are drawn from the first pattern
-  table and the bottom 12 from the second, changed at a fixed line by a
+- **A split.** The top 10 rows of text are drawn from the first pattern
+  table and the bottom 15 from the second, changed at a fixed line by a
   write to PPUCTRL after sprite 0's hit. This is Gallery's split
   (`apps/gallery/nes/viewer.inc` on the `image-viewer` branch), which ran
   on a real NES, with the nesp32 working out the delay from the hit to the
   write so that it lands in the hblank on an NTSC console and a PAL one.
 
 Two pattern tables of 512 such tiles each hold 1024, more than the 750
-needed, with room for the blank tile, the mark sprite 0 hits, and some to
-spare while a row moves from one table to the other.
+needed, with room for the blank tile, the marks sprite 0 hits, and the
+sprites' tiles.
 
 The split is needed whatever the mapper: the PPU fetches background tiles
 from one 4 KB table at a time. A mapper's scanline IRQ would not help,
@@ -84,31 +86,42 @@ already work.
 ```text
  nametable rows (a ring of 30, scrolled by the hardware, as NESpedia's)
    2 rows    border, blank (overscan)
-  13 rows    text rows 1-13, tiles from pattern table 0
+  10 rows    text rows 1-10, tiles from pattern table 0
    ── split: PPUCTRL changes to pattern table 1 after sprite 0's hit
-  12 rows    text rows 14-25, tiles from pattern table 1
+  15 rows    text rows 11-25, tiles from pattern table 1
    3 rows    border, blank (overscan)
  columns: 1 border tile, 30 tiles of text (240 pixels), 1 border tile
 ```
 
 - **Scrolling is the hardware's.** The nametable is a ring of 30 rows, 25
-  of text and 5 of border, and a line scrolled is one more row of scroll:
-  the row that leaves the top becomes a blank border row, and a border row
-  becomes the new bottom line of text.
+  of text and 5 of border. Line n of the terminal is always in ring row
+  (n + 2) % 30, and a line scrolled is one more row of scroll: the row
+  that leaves the top has its names cleared (it is a border row now), and
+  a border row, already blank, becomes the new bottom line.
+- **Every ring row has 15 tile numbers of its own, the same in both
+  pattern tables**, and each of its 30 tiles is always the same number and
+  plane. So there is no choosing of tiles: a row's names are its own
+  numbers, or 0 (the blank tile) where it is blank, and they never change
+  when the screen scrolls. Rows n and n + 15 share numbers, so no table
+  may show more than 15 rows, nor the top one the row crossing into it
+  beside its own: the split may be after text row 10 to 14.
 - **The split stays at the same line on the screen.** So when the screen
   scrolls, the row that crosses it, from the bottom table into the top
-  one, has its tiles drawn again in the top table, and its 30 nametable
-  entries point at them. That is about 240 bytes of tiles, 30 of
-  nametable and a few of attributes, some 280 bytes, or five frames of
-  the link: about 12 lines a second when the text runs on. A C64 BBS at
-  2400 baud scrolls about 6 lines of 40 a second.
-- **Sprite 0 hits a mark in the border column**, on the row at the split,
-  drawn in the background's colour so it is not seen. The mark moves to
-  the new row when the screen scrolls, which is one more nametable byte.
-- **Attributes come in pairs of rows.** Two rows of text share a
-  palette, and so a plane, for each 16 pixels across. The nesp32's
-  choice of tiles keeps to that when a row moves from one table to the
-  other. This is the part of the design most worth testing first (phase 1).
+  one, has its tiles drawn first in the top table, where its numbers are
+  free; then one batch clears the names of the row leaving the top and
+  moves the scroll, in one vblank. Its names do not change. That is up
+  to 240 bytes of tiles, some six frames of the link at the most, and
+  much less for a short line.
+- **The split is after text row 10**, the earliest it can be: the
+  exchange is made after it, and the earlier it is, the longer the
+  exchange may be (below).
+- **Sprite 0 hits a mark in the border column**, in every row, at the
+  bottom left of its tile: only the row at the split has it on sprite 0's
+  line. The mark is lit in the plane its square's palette does not show,
+  so it is the background's colour, and nothing moves when the screen
+  scrolls.
+- **The attributes are a chessboard**: squares of 16 by 16 show plane 0
+  and plane 1 by turns, and never change.
 - **The cursor** is a sprite, blinked by the console, placed where the
   nesp32 says. A sprite at 6 pixels' steps costs nothing in tiles.
 
@@ -116,50 +129,80 @@ already work.
 
 | When | What |
 |---|---|
-| vblank | the last reply's PPU writes, the scroll, sprite 0 and the cursor |
-| from then to the split | one exchange: the request, and a reply of up to about 55 bytes |
-| the split | wait for sprite 0's hit, wait the delay, write PPUCTRL |
-| after it | the cursor's blink, and the keys the console takes itself |
+| vblank | the last batch's writes, then the sprites' DMA, the scroll and PPUCTRL |
+| from then to the split | nothing: the wait for sprite 0's hit, on the last line of text row 10 |
+| the split | PPUCTRL changed in the hblank, 7 cycles after the look that sees the hit |
+| after it | one exchange: the request, and a batch of up to 36 bytes |
 
-The exchange has to end before the split, and the split's line is fixed,
-so its length is known. Gallery took 64 bytes a frame of a picture over
-the link with the screen dark; 55 here is a first guess, to be measured in
-phase 1. The vblank has room for about 150 bytes of writes, more than one
-reply, so the link is what sets the speed.
+**The exchange is after the split**, so that one that runs late is cut
+off by the next NMI, as the link's library does, and costs only itself:
+before it, a late reply would make the split late, and the screen wrong
+for a frame. A batch that did not come is asked for again smaller (20
+bytes), and the nesp32 remakes it to fit (`docs/PROTOCOL.md`, TERM).
 
-### How fast (estimates, not measured)
+### How fast
 
-- **Text as it comes**: a character changed costs 8 or 16 bytes of tiles
-  and the address for them, about 12 on average, so some five characters
-  a frame, 300 a second. A C64 at 2400 baud is 240 a second.
-- **A whole screen drawn afresh**: 750 tiles of 8 bytes is 6 KB, about
-  1.7 seconds. A RAW run, as the jukebox's sound and Gallery's to-do use,
-  would be faster, and can come later.
+Measured on the simulated console against the firmware's code over the
+simulated line, with the nesp32 answering in 0.2 ms, and with 36 bytes a
+batch:
+
+- **A whole screen drawn afresh**: 124 frames, about 2 seconds.
+- **Text as it comes**: 120 characters a second (1200 baud) keeps up. 240
+  (2400 baud) does not: after ten seconds of it the screen was 70 frames
+  behind, and caught up once the text stopped. The estimate here before,
+  300 a second, was high: a character costs about 11 bytes of tiles
+  (four characters in three tiles), and a frame carries 36.
+- **The batch's size**: 36 bytes keeps one batch a frame with the nesp32
+  answering in up to 1 ms; 40 only up to 0.2 ms (frames to a whole
+  screen, by bytes a batch and the nesp32's time to answer):
+
+| Bytes | 0.2 ms | 0.5 ms | 1 ms | 2 ms |
+|---|---|---|---|---|
+| 30 | 191 | 191 | 191 | 211 |
+| 36 | 141 | 141 | 141 | 281 |
+| 40 | 131 | 251 | 251 | never |
+| 44 | 211 | 211 | 211 | never |
+
+  (Before batches lost were remade smaller: "never" is a batch too long
+  for the frame asked for again and again. These figures are from before
+  a batch's tiles were sent as runs of a row's block, which made them
+  shorter.)
+
+How long a real nesp32 takes to answer is to be measured on hardware.
+
+### Faster, if it is wanted
+
+1. **A second exchange in the frame**, before the split, in the time the
+   console now waits for sprite 0. About half as much again; a reply that
+   came late would make the split late, so it would need a bound on how
+   long the nesp32 may take.
+2. **The console draws the characters.** The nesp32 sends a character's
+   code and place, 2 bytes or so, in place of 11 of tiles, and the console
+   makes the tiles from a font of its own, in the time it now waits for
+   sprite 0. Five times as much text, or more; then the vblank's room for
+   writes is the limit, not the link. It changes the plan's split of the
+   work: the fonts would be the ROM's, and colour and the font's choices
+   the console's too.
 
 ## The firmware: the TERM service
 
-A new service in `firmware/components/nesp_services/term.c`, with the
-next service number free when it lands (`$17` today; Gallery's COMMONS
-has `$17` on its unmerged branch). `proto/nesp.toml` gets the service,
-its ops and enums, and `docs/PROTOCOL.md` a section.
+`firmware/components/nesp_services/term.c`, service `$18` (`$17` is
+Gallery's COMMONS, on its unmerged branch). WRITES and its runs are in
+`docs/PROTOCOL.md`; a STATE op, for the phone book and for what went wrong,
+comes with phase 2.
 
-| `OP` | Name | Request | Reply |
-|---|---|---|---|
-| `$00` | STATE | | `STATE`, and with FAILED, 28 characters for the screen |
-| `$01` | WRITES | `APPLIED` | `BATCH`, then runs of PPU writes |
-| `$02` | AGAIN | | status only: the console has lost its screen; send it all |
-
-- **WRITES** carries the number of the last batch the console applied,
-  and is answered with the next. A reply the console did not hear is
-  asked for again with the same number, and the protocol's repeat gives
-  the same bytes back, so a batch is never applied twice or skipped. A
-  batch is runs of `ADDRESS[2]`, `COUNT`, bytes, to the PPU's address
-  space: tiles, nametable, attributes, palette. Two addresses outside it
-  carry the scroll and the cursor's place and sprite 0's.
-- **The order of a batch's writes is the nesp32's care**: tiles before the
-  nametable entries that point at them, and the scroll last, so that what
-  is seen part way through a change of several batches is never a tile
-  that is not drawn yet.
+- **WRITES** carries the number of the last batch the console made, and
+  the room it has, and is answered with the next. One the console did not
+  hear is asked for again, and sent again, or made again smaller if less
+  room is asked for, so a batch is never applied twice or skipped. A
+  batch is runs: copies to the PPU's address space (tiles, nametable,
+  attributes, palette), copies down a nametable column, fills, the scroll
+  and the cursor.
+- **The order of a batch's writes is the nesp32's care**: a tile's name
+  goes in the same batch as the tile or after it, never before, and the
+  scroll with the clearing of the row that leaves, so that what is seen
+  part way through a change of several batches is never a tile that is
+  not drawn yet.
 - **The phone book is drawn by the nesp32 too.** Before a connection, and
   when Ctrl and Escape is pressed during one, the nesp32 draws its own
   screen in the same 40 by 25: the list of BBSes, a line to add one
@@ -234,21 +277,18 @@ is. Its parts:
 
 ## Phases
 
-1. **The console's side, with nothing behind it.** A ROM with a fixed 40
-   by 25 screen made by a tool, scrolled a line at a time with the rows
-   crossing the split redrawn, the cursor, and an exchange every frame
-   against the simulated nesp32 (`host/`, a stub service that sends
-   batches from a file). Run on py65 against a model of the PPU that
-   checks every write is in the vblank and the split's write is in the
-   hblank, then in Mesen, then on a real NES and on the MiSTer with SNAC.
-   Done when text scrolls with no tear at the split on both, and the
-   exchange's real length is measured. The same screen at 80 columns
-   is looked at too, for the stretch goal below.
-2. **TERM in the firmware**, tested on the computer: the PETSCII
-   interpreter, the drawing, and the writes. The main test applies the
-   writes to a model of the PPU and checks that the screen it makes is the
-   one drawn straight from the characters, for streams of PETSCII made up
-   for the tests, whatever batches are lost and asked again. A stand-in
+1. **The screen, with nothing behind it.** Built as TERM's drawing half
+   in the firmware, not a stub, with a demo text it types and the
+   Bluetooth keyboard's keys, and the ROM. Tested on the computer
+   (`tests/test_term.py`: the batches applied to a model of the PPU, its
+   picture checked pixel by pixel against the text drawn straight from
+   the font, with batches lost and remade), on py65 (`apps/nesterm/tests`:
+   the same, and every write in the vblank, the split in the hblank), and
+   in Mesen through the bridge. Left: a real NES and the MiSTer with SNAC,
+   the nesp32's real time to answer, and the screen at 80 columns, for the
+   stretch goal below.
+2. **TERM's terminal**, tested on the computer: telnet and the PETSCII
+   interpreter, for streams of PETSCII made up for the tests. A stand-in
    BBS in Python (`host/bbs_stub.py`) answers telnet with those streams.
 3. **The fonts**: both sets of 6 by 8 PETSCII, drawn and looked at.
 4. **Together in Mesen**, through the bridge, which runs the firmware's

@@ -1185,6 +1185,20 @@ uint8_t host_kbd_pair_index(const host_t *host) { return host->kbd_pair_index; }
 uint32_t host_kbd_forgets(const host_t *host) { return host->kbd_forgets; }
 size_t host_kbd_unread(const host_t *host) { return host->kbd_typed_len; }
 
+/* TERM: characters for the terminal, as a connection would bring them, and
+ * the rate its demo types at from the next hello (0: none). */
+void host_term_feed(host_t *host, const uint8_t *data, size_t len)
+{
+    nesp_term_feed(&host->stick.term, data, len);
+}
+
+void host_term_demo(host_t *host, uint16_t rate)
+{
+    host->stick.term.demo_first = rate;
+    host->stick.term.demo_rate = rate;
+    host->stick.term.demo_started = false;
+}
+
 /* A firmware from before a service: it is not there to be asked for. */
 void host_drop_service(host_t *host, uint8_t id)
 {

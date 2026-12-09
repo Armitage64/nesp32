@@ -1,0 +1,62 @@
+# NESterm build.
+#
+#   make                         build/nesterm.nes
+#   make test
+#   make font                    the firmware's term_font.c from fonts/
+
+PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
+BUILD ?= build
+# The nesp32's firmware is at the top of this repository (two directories
+# up). From it come the link's library for the console and the numbers the
+# two ends share.
+NESP32 ?= ../..
+NESP_BUILD ?= $(abspath $(BUILD))/nesp
+export NESP32 NESP_BUILD
+ROM := $(BUILD)/nesterm.nes
+ROM_SIZE := 16400   # 16-byte header + 16 KB PRG, and CHR RAM
+NESP := $(NESP_BUILD)/nesp.stamp
+SOURCES := nes/nesterm.s
+
+.PHONY: all verify test font clean FORCE
+
+all: $(ROM)
+
+$(BUILD):
+	mkdir -p $@
+
+# nesp32's own Makefile knows what of it is out of date.
+$(NESP): FORCE | $(BUILD)
+	$(MAKE) -s -C $(NESP32) BUILD=$(NESP_BUILD) proto host
+	@test -f $@ || touch $@
+
+FORCE:
+
+NESP_LIB := $(NESP32)/nes/lib/nesp.inc $(NESP32)/nes/lib/gen_link.py
+
+$(BUILD)/link.inc: $(NESP_LIB) $(NESP)
+	$(PYTHON) $(NESP32)/nes/lib/gen_link.py $(NESP_BUILD) $@
+
+$(BUILD)/nesterm.o: $(SOURCES) $(NESP_LIB) $(BUILD)/link.inc $(NESP)
+	ca65 -g $(if $(ROOM),-D ROOM=$(ROOM)) -I $(BUILD) -I $(NESP_BUILD) -I nes -I $(NESP32)/nes/lib -o $@ $<
+
+$(ROM): $(BUILD)/nesterm.o nes/nrom128.cfg
+	ld65 -C nes/nrom128.cfg -o $@ -Ln $(BUILD)/nesterm.labels \
+		--dbgfile $(BUILD)/nesterm.dbg -m $(BUILD)/nesterm.map $<
+
+verify: $(ROM)
+	test "$$(wc -c < $(ROM) | tr -d ' ')" = "$(strip $(ROM_SIZE))" && \
+		printf 'NES\032\001\000\001\000' | cmp -n 8 - $(ROM)
+
+font:
+	$(PYTHON) tools/font.py
+
+# On every core if this Python has pytest-xdist (conftest.py at the top of
+# nesp32 starts the longest first).
+XDIST = $(shell $(PYTHON) -c 'import xdist' 2>/dev/null \
+	&& printf '%s' '-n auto --dist load --maxschedchunk 1')
+
+test:
+	$(PYTHON) -m pytest $(XDIST)
+
+clean:
+	rm -rf $(BUILD)
