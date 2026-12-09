@@ -21,7 +21,8 @@ to a BBS yet.
 |---|---|
 | TERM's screen in the firmware | tested on the computer (`tests/test_term.py` at the top of nesp32) |
 | The ROM against it | tested on py65 over the simulated line; run in Mesen through the bridge, where the demo's text is drawn right |
-| A real NES, the MiSTer with SNAC | not tried |
+| A real NES | the demo runs; too slow, and a row's characters come out of order (`PLAN.md`, "How fast"): the console is to draw the characters next (phase 1b) |
+| The MiSTer with SNAC | not tried |
 | Telnet, PETSCII, the phone book | not begun (phase 2) |
 
 ## Building
