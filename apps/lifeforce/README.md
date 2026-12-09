@@ -21,8 +21,9 @@ that breaks into a late split ends it) and tried with the build of
 e1262a3 (2026-12-09): the line's jump, which the original has too (a
 longplay of it shows the same), and the status bar at the top more often
 than before. That one's cause, found in Mesen since, was a lost NMI (the
-play routine's wait, "A frame with no NMI"); fixed, not yet tried again
-on hardware. What else has been tried, and where (December 2026):
+play routine's wait, "A frame with no NMI"); fixed, and tried with the
+build of bd10a6d (2026-12-09): stages 2 and 6 played through, the status
+bar never at the top. What else has been tried, and where (December 2026):
 
 - **In Mesen, against `host/peer_player.py`** as the other console: a
   session through stage 1, which worked and felt responsive (2026-12-07).
