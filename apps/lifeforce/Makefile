@@ -2,7 +2,7 @@
 #
 #   make            build/lifeforce.nes, the original, made from the
 #                   converted source, and build/lifeforce_net.nes, the
-#                   netplay ROM: so far the game on an MMC3 with PRG RAM
+#                   netplay ROM: the game on an MMC3 with PRG RAM
 #                   (net/cart.inc), for two consoles and two nesp32s; and
 #                   build/lifeforce_net_slow.nes, the same with the game's
 #                   own sprite pass where the netplay has a faster one
@@ -17,6 +17,8 @@
 #   make trace      tools/entries.txt again, from the game run in Mesen
 #                   (tools/trace.py; some minutes)
 #   make patches    write patches/ again from the sources in build/src
+#   make bps        dist/lifeforce_net.bps again, the netplay ROM as a
+#                   patch to the game, which players apply to their own
 #   make clean
 #
 # The game is not here. There is no disassembly of it to start from, so
@@ -24,8 +26,7 @@
 # from baserom.nes, which whoever builds has to put here, with the names
 # and comments of tools/game.map. The source is copied to build/src, and
 # patches/ puts the netplay's lines into the copy, each under .ifdef
-# NETPLAY, so lifeforce.nes stays the original, byte for byte. The session
-# is to come (PLAN.md, "The work").
+# NETPLAY, so lifeforce.nes stays the original, byte for byte.
 
 PYTHON ?= $(if $(wildcard ../../.venv/bin/python),../../.venv/bin/python,python3)
 BUILD ?= build
@@ -43,6 +44,11 @@ ROM := $(BUILD)/lifeforce.nes
 NET_ROM := $(BUILD)/lifeforce_net.nes
 SLOW_ROM := $(BUILD)/lifeforce_net_slow.nes
 DEBUG_ROM := $(BUILD)/lifeforce_net_debug.nes
+# The netplay ROM as a patch to the US release, for players who build
+# nothing: kept in the repository, as it holds none of the game
+# (tools/gen_patch.py refuses one that would).
+DIST := dist
+GEN_PATCH := $(NESP32)/tools/gen_patch.py
 # Life Force (USA), with its iNES header.
 SHA512_ORIGINAL := 0bdfc5c0a0d4a117e82086f249d63b2520f9fc5258072ce35d87d90933630574a21801807c4970c51228cb1b82c487f5fa11a63075879090b69666f04ce9f98b
 BASEROM ?= baserom.nes
@@ -60,7 +66,7 @@ DEBUG_OBJECTS := $(NAMES:%=$(BUILD)/debug/%.o)
 NET_SOURCES := $(wildcard net/*.inc) $(BUILD)/link.inc $(BUILD)/font.chr $(NESP_LIB) $(NESP)
 NET_INCLUDES := -I net -I $(BUILD) -I $(NESP_BUILD) -I $(NESP32)/nes/lib
 
-.PHONY: all verify test trace patches probe-roms debug clean FORCE
+.PHONY: all verify test trace patches bps probe-roms debug clean FORCE
 
 all: $(ROM) $(NET_ROM) $(SLOW_ROM) $(DEBUG_ROM)
 
@@ -186,6 +192,12 @@ XDIST = $(shell $(PYTHON) -c 'import xdist' 2>/dev/null \
 
 test:
 	$(PYTHON) -m pytest $(XDIST) -q tests
+
+# From the original as built, once it is known to be the game: the patch
+# is for the US release and no other.
+bps: verify $(NET_ROM)
+	mkdir -p $(DIST)
+	$(PYTHON) $(GEN_PATCH) $(ROM) $(NET_ROM) $(DIST)/lifeforce_net.bps
 
 trace: $(BASEROM)
 	$(PYTHON) tools/trace.py $(BASEROM) tools/entries.txt

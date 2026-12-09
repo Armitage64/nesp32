@@ -57,7 +57,14 @@ make debug              # build/lifeforce_net_debug.nes: Select in the
 make test               # the simulation's tests
 make trace              # tools/entries.txt again, from the game in Mesen
 make probe-roms         # the probes' builds ("Measuring")
+make bps                # dist/lifeforce_net.bps again, for players
 ```
+
+Players don't build it: `dist/lifeforce_net.bps` is the netplay ROM as a
+patch to the US release (262160 bytes made from the original's 131088,
+CRC32 `F7B55696`), which they apply to their own copy, and which holds
+none of the game (`tests/test_patch.py`). After a change to the netplay,
+`make bps` and commit it.
 
 The ROM's SHA-512 is in the Makefile (`SHA512_ORIGINAL`); its SHA-1 is
 `56167c8fb79645b830934aba5f916d44bb36cad6`.
@@ -620,14 +627,13 @@ netplay ROM's game: with no deaths the stage has more on it.
 
 ## Not done
 
-- **Hardware**: two consoles, each with a nesp32; a real NES and the
-  MiSTer, each its own trial. The split's IRQ above all: the MMC3's
-  counter with the CHR RAM's halves swapped, on a cartridge's MMC3 (or a
-  flash cartridge's) and the MiSTer's, has run only in Mesen.
-- **A game for two past stage 1 and stage 3 in a session**, a game over,
-  the CONTINUE screen (it waited for a press in a session between two
-  Mesens: whose has not been read), and A taking a life from the other
-  player.
+- **A real NES and the MiSTer, each its own trial**: the split's line
+  counter is the MMC3's, and a flash cartridge's and the MiSTer's count
+  the lines their own way. The trials at the top of this README do not
+  say which they were on yet.
+- **In a session**: A taking a life from the other player, and whose
+  press the CONTINUE screen waits for (it waited for one in a session
+  between two Mesens).
 - **The Konami code in a session**: a session starts from a cleared RAM,
   so the code entered on the title before the menu is not in it.
 - **A dump on hardware**, read back from the web site's log page.
@@ -690,9 +696,7 @@ netplay ROM's game: with no deaths the stage has more on it.
   3.09% to 2.59%, before halving. The first reckoning gave each frame
   that stood still its cycles back whatever came before it. Not worth the
   work for that.
-- **The release**, held for now: `dist/lifeforce_net.bps`, the web site's
-  patch page, the CHANGELOG, and the lists of games in nesp32's docs. And
-  an iNES header for a cartridge or an emulator that takes no NES 2.0
+- **An iNES header** for a cartridge or an emulator that takes no NES 2.0
   (Contra's `make ines`).
 - **`make bench`** (Jackal's `tools/bench.py`): the probes do its work in
   Mesen so far.

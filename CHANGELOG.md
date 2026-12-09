@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Games
+- Life Force online co-op added, optimized for frame rate, with the status bar's split moved to the MMC3's scanline IRQ. Requires a flash cart or emulator that supports the MMC3 mapper. Use with firmware >= 0.4.0
+
 ## 0.5.0 — 2026-12-06
 
 ### Games

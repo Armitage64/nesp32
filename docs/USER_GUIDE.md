@@ -37,8 +37,8 @@ software can reach the Internet, so the console can:
 - play live Internet radio and NES music through its own sound chip,
 - read Bluesky posts,
 - play Dr. Mario, Tetris, Contra, TMNT II, Bubble Bobble, Jackal, River
-  City Ransom, Tecmo Super Bowl, Chip 'n Dale Rescue Rangers and R.C.
-  Pro-Am II online with a friend.
+  City Ransom, Tecmo Super Bowl, Chip 'n Dale Rescue Rangers, R.C.
+  Pro-Am II and Life Force online with a friend.
 
 A NESP32 is an **M5Stack StickS3** (a small ready-made computer, about
 $20, with its own screen, battery and buttons) plus a little circuit board
@@ -224,7 +224,7 @@ MiSTer, as you would any NES game.
 
 The online games (Dr. Mario, Tetris, Contra, TMNT II, Bubble Bobble,
 Jackal, River City Ransom, Tecmo Super Bowl, Chip 'n Dale Rescue
-Rangers and R.C. Pro-Am II) are **not** on
+Rangers, R.C. Pro-Am II and Life Force) are **not** on
 the cartridge, because they contain the original games. See
 [Chapter 11](#11-playing-online-with-a-friend). Nor is
 [Family BASIC](#family-basic-not-on-the-cartridge), for the same reason.
@@ -758,8 +758,8 @@ does.
 ## 11. Playing online with a friend
 
 Dr. Mario, Tetris, Contra, TMNT II, Bubble Bobble, Jackal, River City
-Ransom, Tecmo Super Bowl, Chip 'n Dale Rescue Rangers and R.C. Pro-Am II
-have special two-console versions.
+Ransom, Tecmo Super Bowl, Chip 'n Dale Rescue Rangers, R.C. Pro-Am II
+and Life Force have special two-console versions.
 Each player needs:
 
 - their own NES, with a NESP32 in port 2 and a controller in port 1,
@@ -795,6 +795,7 @@ be handed out ready-made. Instead, you patch your own copy of each game:
 | Tecmo Super Bowl | `superbowl_net.bps` | Tecmo Super Bowl (USA) | 393232 bytes, `1F7C5660` |
 | Chip 'n Dale Rescue Rangers | `rescuerangers_net.bps` | Chip 'n Dale Rescue Rangers (USA) | 262160 bytes, `E641BD98` |
 | R.C. Pro-Am II | `rcproam2_net.bps` | R.C. Pro-Am II (USA) | 262160 bytes, `03DB5562` |
+| Life Force | `lifeforce_net.bps` | Life Force (USA) | 131088 bytes, `F7B55696` |
 
 Both players need the same patched game. Use the patches from the same
 release as your NESP32's firmware. The online games' patches from November
@@ -806,16 +807,17 @@ play as before.
 River City Ransom needs firmware 0.3.0 or newer, and Tecmo Super Bowl
 0.4.0 or newer, which copies a save from one NESP32 to the other.
 R.C. Pro-Am II needs 0.4.0 or newer; with the release after it, it can
-catch up after a slow frame. Ask on the
+catch up after a slow frame. Life Force needs 0.4.0 or newer. Ask on the
 [Discord](https://discord.gg/kwSC7pwtmb) if you need help.
 
-Contra, TMNT II, Jackal, River City Ransom, Tecmo Super Bowl and Rescue
-Rangers need a flash cartridge or emulator that supports their cartridge
-type (MMC3; Rescue Rangers' original is an MMC1), and R.C. Pro-Am II one
+Contra, TMNT II, Jackal, River City Ransom, Tecmo Super Bowl, Rescue
+Rangers and Life Force need a flash cartridge or emulator that supports
+their cartridge type (MMC3; Rescue Rangers' original is an MMC1, Life
+Force's a UxROM), and R.C. Pro-Am II one
 that supports the MMC5 (tried on an EverDrive N8 replica with updated
 firmware for MMC5 support, the MiSTer and Mesen);
-River City Ransom's, Tecmo Super Bowl's and Rescue Rangers' also have
-twice the original's program ROM, and 8 KB of RAM (Tecmo Super Bowl's
+River City Ransom's, Tecmo Super Bowl's, Rescue Rangers' and Life Force's
+also have twice the original's program ROM, and 8 KB of RAM (Tecmo Super Bowl's
 kept by its battery, as the original's is), which their headers ask for. Bubble Bobble keeps its own (MMC1), but needs the
 8 KB of RAM that one can have, which most flash cartridges and emulators
 give it.
@@ -825,7 +827,7 @@ give it.
 1. On the title screen, choose the two-player option: **2 PLAYERS**
    (Contra, Tetris), **2 PLAYER GAME** (Dr. Mario), **2 TURTLES**
    (TMNT II), **2P START** (Bubble Bobble), **2 PLAYERS** chosen with
-   **Select** and then **Start** (Jackal, Rescue Rangers), **2P PLAY** chosen with
+   **Select** and then **Start** (Jackal, Rescue Rangers, Life Force), **2P PLAY** chosen with
    **Down** and then **Start** (River City Ransom), or **NETWORK GAME**,
    below **LOCAL GAME**, chosen with **Down** and then **Start** or **A**
    (Tecmo Super Bowl). R.C. Pro-Am II has no two-player option on its
@@ -861,6 +863,11 @@ controller 1 can in the original.
 the initials screen with both players in. When both players are out (after
 the high scores) the title comes back and the online game ends; choose
 HOST GAME and JOIN GAME again for another.
+
+**Life Force:** online, the game goes from the title into a game for two
+by itself. Only player 1 (the host) can pause, as only controller 1 can
+in the original. The Konami code entered on the title doesn't carry into
+the online game.
 
 **Jackal:** online, the title stays on 2 PLAYERS. After a game over the
 continue screen and the title are still part of the online game: player 1

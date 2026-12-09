@@ -52,8 +52,9 @@ names and comments of its `tools/game.map` and the addresses its
 (`tools/entries.txt`). Neither file holds any of the game. The original
 built from that source is checked against the ROM's SHA-512.
 [River City Ransom](../apps/rcr),
-[Chip 'n Dale Rescue Rangers](../apps/rescuerangers) and
-[R.C. Pro-Am II](../apps/rcproam2) are built the same
+[Chip 'n Dale Rescue Rangers](../apps/rescuerangers),
+[R.C. Pro-Am II](../apps/rcproam2) and
+[Life Force](../apps/lifeforce) are built the same
 way, each from its own `tools/convert.py`, `tools/game.map` and
 `tools/entries.txt`.
 
@@ -80,7 +81,7 @@ commit ([its README](../apps/nes-radar/README.md) has how). For the three
 games, the build copies the submodule's sources into the program's
 `build/` (`build/src` for Contra, `build/upstream` for Dr. Mario and
 Tetris) and applies its `patches/` there; the submodule is never
-written to. Bubble Bobble's, River City Ransom's, Jackal's, Tecmo Super Bowl's, Rescue Rangers' and R.C. Pro-Am II's builds apply their `patches/` to a
+written to. Bubble Bobble's, River City Ransom's, Jackal's, Tecmo Super Bowl's, Rescue Rangers', R.C. Pro-Am II's and Life Force's builds apply their `patches/` to a
 copy of their converted source, `build/gen` copied to `build/src`. To change what nesp32 adds to their own files, edit the
 copies, then
 
@@ -113,9 +114,9 @@ Players don't build the games: each game's `dist/` has the netplay ROM
 (Family BASIC's ROM) as a BPS patch to the original, which they apply to
 their own copy. `make bps` in the app writes it, from the original as
 built and verified (Dr. Mario, Tetris, Contra, TMNT II, Bubble Bobble,
-Jackal, River City Ransom, Tecmo Super Bowl, Rescue Rangers, R.C. Pro-Am II) or from `baserom.nes` (Family BASIC); `tools/gen_patch.py` copies
+Jackal, River City Ransom, Tecmo Super Bowl, Rescue Rangers, R.C. Pro-Am II, Life Force) or from `baserom.nes` (Family BASIC); `tools/gen_patch.py` copies
 what it can from the player's ROM and refuses a patch that carries sixteen
-bytes in a row of the game. `make web` puts all eleven, as committed, on
+bytes in a row of the game. `make web` puts all twelve, as committed, on
 the web site's ROM patches page (`patches/`, from
 `web/patches/index.html`), which says which release of each game a player
 needs and how to apply the patch. The site's workflow has no copy of any
@@ -207,7 +208,7 @@ names it (`radio: app TSBO version 1`), and the nesp32's screen does too.
 
 **A desync's dump.** A netplay ROM whose digest differs from the other
 console's sends its 2 KB of RAM to its nesp32 (PEER's DUMP) before it
-gives the session up: Tecmo Super Bowl, Bubble Bobble, Rescue Rangers and R.C. Pro-Am II do. The nesp32
+gives the session up: Tecmo Super Bowl, Bubble Bobble, Rescue Rangers, R.C. Pro-Am II and Life Force do. The nesp32
 writes it to its log at once, a heading that names the ROM and the tick,
 32 lines of 64 bytes in hex and `dump end`. With both consoles' dumps,
 the bytes that differ are where the two games parted
@@ -300,6 +301,7 @@ What is still to do on the hardware and the firmware is in
 | [Tecmo Super Bowl](../apps/superbowl), PEER and its SAVE ops | working on hardware, a real NES and the MiSTer, two consoles by room code: the save copied, whole season games played; one console stopped after a play now and then, which a fix (November 2026) has not had since in two whole games |
 | [Chip 'n Dale Rescue Rangers](../apps/rescuerangers), PEER | working on hardware (November 2026), the line at 14 cycles a bit, with the faster ways through three of the game's routines; in the simulation, the first level for two and the menu. A game over, the later zones and the end not tried yet |
 | [R.C. Pro-Am II](../apps/rcproam2), PEER (and its WIDE) | working on hardware (November and December 2026), a real NES against a second real NES and against Mesen, the line at 14 cycles a bit, an MMC5: whole games in step, races, the shop, the continue screen and a game over |
+| [Life Force](../apps/lifeforce), PEER | working on hardware (December 2026), two consoles in a session, the line at 14 cycles a bit: played through to the end, and every stage again with its debug build; the status bar's split from the MMC3's IRQ |
 | [Family BASIC](../apps/family-basic)'s SAVE and LOAD, TAPE | working on hardware, the MiSTer and a real NES: a program saved, the console reset, and loaded again; BG GRAPHIC's not tried |
 
 ## What is where
