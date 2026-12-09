@@ -77,6 +77,8 @@ def library():
                                            ctypes.c_int8]
         lib.host_kbd_type.restype = ctypes.c_bool
         lib.host_kbd_type.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_term_feed.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_term_demo.argtypes = [ctypes.c_void_p, ctypes.c_uint16]
         for name in ("host_kbd_state", "host_kbd_pair_index"):
             getattr(lib, name).restype = ctypes.c_uint8
             getattr(lib, name).argtypes = [ctypes.c_void_p]
@@ -684,6 +686,16 @@ class Stick:
         keys = bytes(keys)
         if not self._lib.host_kbd_type(self._host, keys, len(keys)):
             raise ValueError("too much typed at once")
+
+    def term_feed(self, data):
+        """Characters for TERM's terminal, as a connection would bring them."""
+        data = bytes(data)
+        self._lib.host_term_feed(self._host, data, len(data))
+
+    def term_demo(self, rate):
+        """The rate TERM's demo types at from the next hello, in characters a
+        second; 0 for none."""
+        self._lib.host_term_demo(self._host, rate)
 
     @property
     def kbd_on(self):

@@ -238,6 +238,7 @@ nothing done on the nesp32.
 | `$14` | WEATHER | the weather at a place, as rows for the screen | done |
 | `$15` | BSKY | Bluesky: an account's posts as lines, and favorites | done |
 | `$16` | TAPE | Family BASIC's data recorder: programs and screens kept as files | done |
+| `$18` | TERM | NESterm: a terminal's screen, as writes to the console's PPU | the screen, with a demo text; no connection yet |
 | `$80`-`$FF` | | experiments and other people's | |
 
 Multi-byte numbers are low byte first, except the CRC.
@@ -1723,6 +1724,54 @@ screen, and `.tNNN` for any other type. A character a filing system may
 not take, or would take for another (a small letter, a kana, a sign such
 as `/`), is `%` and its two hex digits, as is a space at the start; a
 name of nothing is `%20`. A board that keeps no files answers FAILED.
+
+### TERM `$18`: NESterm's screen
+
+The screen of [NESterm](../apps/nesterm), a terminal for bulletin boards:
+40 by 25 characters of 6 by 8 pixels, drawn by the nesp32 into the
+console's CHR RAM. The nesp32 has the terminal, and a copy of what the
+console's PPU holds; the console asks for writes to its PPU, makes them
+in its vblank, and draws nothing of its own. How the screen is laid out
+is in `term.c` and the app's `PLAN.md`.
+
+| `OP` | Name | Request | Reply |
+|---|---|---|---|
+| `$00` | WRITES | `APPLIED`, `ROOM` | `BATCH`, then the batch's runs |
+
+- **A batch is the next writes**, as many as `ROOM` bytes hold (17 to
+  `TERM_ROOM_MAX`, 64). `APPLIED` is the number of the last batch the
+  console made. The reply's `BATCH` is the next one's, `APPLIED` + 1,
+  and its runs follow; or `BATCH` is `APPLIED` and nothing follows, when
+  there is nothing new.
+- **A batch that did not reach the console is sent again**: a WRITES with
+  the `APPLIED` before it gets it again. If that WRITES asks for less room
+  than the batch had, the nesp32 takes the batch back and makes another
+  of that number to fit, so that a batch too long for the console's frame
+  cannot hold it up for good.
+- **Any other `APPLIED`** is a console the nesp32 did not leave where it
+  is, and is FAILED. The console says hello again, clears its PPU, and
+  starts from batch 0. A hello that asks for TERM starts the console's
+  copy afresh: the nesp32 takes the console to be blank, and sends the
+  screen's fixed part again (the palette, the attributes, the marks sprite
+  0 hits, the sprites' tiles).
+- **A run** begins with a byte saying what it is:
+
+| First byte | Run |
+|---|---|
+| `$00`-`$3F` | the high byte of a PPU address; then its low byte, `COUNT`, and `COUNT` bytes, to one address after another |
+| `$40`-`$7F` | the same, down a nametable's column: each address 32 after the last |
+| `$80`-`$BF` | the same address; then the low byte, `COUNT`, and one byte, written `COUNT` times |
+| `$C0` | the scroll: the row of the nametable's ring at the top of the screen, 0 to 29 |
+| `$C1` | the cursor sprite: its X and Y, as OAM has them; Y `$FF` for none |
+
+  `COUNT` is 1 to 255. The ROM makes each batch in one vblank. With
+  `ROOM` 36 its whole NMI, the sprites' DMA included, took at most 1785
+  of the vblank's 2273 cycles on the simulated console.
+
+Until NESterm connects to anything (the plan's phase 2), the nesp32 types
+a demo text into the terminal, 120 characters a second, and what is
+typed on its Bluetooth keyboard: Escape stops and starts the demo, F1 to
+F4 set it to 30, 120, 240 and 960 a second.
 
 ## 6. Timing
 
