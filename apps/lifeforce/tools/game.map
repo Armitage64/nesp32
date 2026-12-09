@@ -1,0 +1,66 @@
+# Names and comments for Life Force (USA), which tools/convert.py puts
+# into the source it makes from the ROM. None of the game is here: only
+# addresses, names and comments. The format is in convert.py's Map. A name
+# is only what has been read in the ROM so far; what is not named is not
+# yet known. PLAN.md, "The game, as far as it has been read", has more.
+
+# --- The fixed bank -------------------------------------------------------
+
+code 7:E70A RESET        The reset: two vblanks, the APU, the RAM cleared ($xx01-$xxDF of each page), the top score kept while the signature at $07F0 holds, then the main loop
+code 7:E761 MAIN_LOOP    Adds TICK_COUNT to RANDOM for as long as the CPU is idle, so RANDOM depends on each frame's cycles
+code 7:E76B NMI          The NMI: picture off, the OAM's DMA, and a tick or, with WORK_BUSY set, a lag
+code 7:E78A NMI_TICK     A tick's NMI from here: the PPU's writes, the picture and the scroll, the sound engine, the controllers and the work
+note 7:E7B4              The controllers: where a session's exchange goes
+code 7:E7B7 NMI_WORK     The tick's work, the split and the end of the PPU's buffer
+code 7:E7CC NMI_LEAVE    The registers back, and RTI
+code 7:E7D2 NMI_LAG      A lag: the last tick's work not done. The sound engine and the split, which it waits for; SPLIT_BUDGET to $FF
+code 7:E813 SPLIT_IF_HIT The split, if sprite 0's hit has come
+code 7:E817 SPLIT_IF_HIT_2 The split, if sprite 0's hit has come (from the work, as its budget runs out)
+code 7:E826 SPLIT_WAIT   The split: waits for sprite 0's hit, then the status bar's nametable and scroll
+code 7:E853 SPLIT        The status bar's nametable and scroll, and SPLIT_DONE counted
+code 7:E888 APU_INIT     The APU's channels on, no samples; the frame counter's IRQ off
+code 7:E619 SET_BANK     Y to the PRG bank at $8000 (the bank before kept in BANK_LAST)
+code 7:E618 SET_BANK_A   A to the PRG bank at $8000
+code 7:E61E SET_BANK_Y   Y to the PRG bank at $8000, the bank before not kept: a write to the table of bank numbers at $FFD0, for the bus conflict
+code 7:ED1D GAME_TICK    The tick's work: TICK_COUNT, the pause, and the mode's routine (MODE)
+code 7:EE2F CTRL_READ    Both controllers, D0 and D1 of each ORed, once; with TWO_PLAYERS clear, port 2's buttons are player 1's too
+code 7:EE53 CTRL_EDGES   From PAD_1 and PAD_2 (X 0): HELD_1, HELD_2 and what is newly pressed in PRESSED_1, PRESSED_2; with TWO_PLAYERS clear, PAD_2 ORed into player 1's
+code 7:EE8B TITLE_GAME   Start at the title: a game (MODE 3), for TITLE_CURSOR's players
+code 7:EE78 TITLE_PRESS At the title and in the demo (MODE below 3): Start or Select newly pressed by player 1
+code 7:FD81 PAUSE        Start newly pressed by player 1 (only) pauses, or goes on (PAUSED), with the pause's sound
+code 7:E642 PLAY_SOUND   A, a sound for the engine, it seems (the pause's is $46)
+code 7:F83B DEMO_PADS    The demo's buttons, from a table by STAGE, as player 1's (player 2's none), unless Start or Select ends it
+code 7:EF1A DISPATCH     A picks one of the addresses after the JSR to this, and it jumps there
+code 7:FC16 PLAY_TICK    Play's tick: SPLIT_BUDGET for the tick, then the stage's work, which waits at its start for the vblank's end (sprite 0's flag cleared)
+data 7:FFD0 BANK_NUMBERS The bank numbers 0 to 7, written to themselves to switch (the bus conflict)
+
+# --- RAM ------------------------------------------------------------------
+
+ram 0004 PAD_1           Player 1's buttons as read
+ram 0005 PAD_2           Player 2's buttons as read
+ram 0018 MODE            The game's mode: 1 the title, 2 the demo, 5 play
+ram 001A TICK_COUNT      Counted once a tick, by GAME_TICK
+ram 001B WORK_BUSY       Set while a tick's work is under way: an NMI that finds it set is a lag
+ram 001D TWO_PLAYERS     Set in a game for two
+ram 0020 PICTURE_DELAY
+ram 0021 PPU_BUFFER_END  Where the next write for the PPU goes in its buffer at $0700; the NMI's writes put it back to 0
+ram 0022 TITLE_CURSOR   The title's choice: 0 1 PLAYER, 1 2 PLAYERS; TWO_PLAYERS from it as a game starts
+ram 0024 PAUSED         Set while the game is paused
+ram 0027 BANK_LAST      The PRG bank SET_BANK switched from
+ram 002D RANDOM          Stirred by MAIN_LOOP; read by the game
+ram 0030 STAGE           The stage, 0 to 5: also picks its bank
+ram 003B SPLIT_ON        The status bar's split is made
+ram 0050 SPLIT_BUDGET    Spent by the objects; when it runs out the work makes the split. $FF after a lag
+ram 00F1 HELD_1          Player 1's buttons held
+ram 00F2 HELD_2          Player 2's buttons held
+ram 00F5 PRESSED_1       Player 1's buttons newly pressed
+ram 00F6 PRESSED_2       Player 2's buttons newly pressed
+ram 00F9 SPLIT_FLAG      Set while the split is made
+ram 00FA WORK_DONE       Set as the NMI's work ends
+ram 00FB SPLIT_DONE      Counted by SPLIT
+ram 00FC SCROLL_Y        The playfield's vertical scroll
+ram 00FD SCROLL_X        The playfield's horizontal scroll
+ram 00FE PPUMASK_COPY
+ram 00FF PPUCTRL_COPY
+
+entry 5:9753                    ; a look at sprite 0's hit (JSR SPLIT_IF_HIT_2), in code the trace never ran: seen run in Mesen (2026-12-08), stage 4

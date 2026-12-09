@@ -1,6 +1,6 @@
 ---
 name: nes-netplay-port
-description: How a two-player NES game is made a nesp32 netplay ROM in this repo, and how one already made is changed, tested, measured and shipped. Use when starting a new game's port under apps/, changing an existing port (Contra, Dr. Mario, Tetris, TMNT II, Bubble Bobble, Jackal, River City Ransom, Tecmo Super Bowl, Rescue Rangers, R.C. Pro-Am II), chasing a desync between two consoles, measuring frame time, or rebuilding a game's BPS patch.
+description: How a two-player NES game is made a nesp32 netplay ROM in this repo, and how one already made is changed, tested, measured and shipped. Use when starting a new game's port under apps/, changing an existing port (Contra, Dr. Mario, Tetris, TMNT II, Bubble Bobble, Jackal, River City Ransom, Tecmo Super Bowl, Rescue Rangers, R.C. Pro-Am II, Life Force), chasing a desync between two consoles, measuring frame time, or rebuilding a game's BPS patch.
 ---
 
 # A game for two consoles, on nesp32
@@ -9,7 +9,7 @@ Read `docs/MULTIPLAYER.md` first: what a tick, a stall and a lag are, where
 the exchange goes, the music, the digest. Then the nearest port's README,
 which says what was that game's own. Jackal's (`apps/jackal/README.md`) is
 the most complete, with "What has been learned". RCR, Bubble Bobble
-Rescue Rangers and R.C. Pro-Am II had no disassembly to start from: their builds make one from the ROM
+Rescue Rangers, R.C. Pro-Am II and Life Force had no disassembly to start from: their builds make one from the ROM
 (`tools/trace.py` notes where the game runs, in `entries.txt`;
 `tools/game.map` has the names; `tools/convert.py` makes ca65 source that
 rebuilds the ROM byte for byte). Start a game with no disassembly from
