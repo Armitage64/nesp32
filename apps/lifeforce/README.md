@@ -5,7 +5,8 @@ played at once, on one screen. This is its netplay ROM for nesp32: each
 player on a console of their own, each console with a nesp32 on
 controller port 2.
 
-**Played through on hardware** (2026-12-07, the build of 39f0875, a
+**Played through on hardware**, on a real NES and on the MiSTer, each
+time with nesp32 firmware 0.5.0 (2026-12-07, the build of 39f0875, a
 session between two consoles): no bug that broke the game. It plays well
 but where many sprites are on the screen at once and in the bosses' fights,
 which slow down a lot, as the original's do. The one glitch: in stages 2
@@ -627,10 +628,6 @@ netplay ROM's game: with no deaths the stage has more on it.
 
 ## Not done
 
-- **A real NES and the MiSTer, each its own trial**: the split's line
-  counter is the MMC3's, and a flash cartridge's and the MiSTer's count
-  the lines their own way. The trials at the top of this README do not
-  say which they were on yet.
 - **In a session**: A taking a life from the other player, and whose
   press the CONTINUE screen waits for (it waited for one in a session
   between two Mesens).

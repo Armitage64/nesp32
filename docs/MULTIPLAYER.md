@@ -232,8 +232,9 @@ with its faster ways through three of the game's routines, which felt more
 responsive. And R.C. Pro-Am II (November and December 2026, its
 README): a real NES against a second real NES and against Mesen, whole
 games in step through the races, the shop and a game over. And Life Force
-(December 2026, its README): two consoles in a session, played through to
-the end with the line at 14 cycles a bit, and every stage tried again with
+(December 2026, its README): two consoles in a session, on a real NES
+and on the MiSTer, played through to the end with the line at 14 cycles a
+bit, and every stage tried again with
 its debug build.
 
 The nesp32's log (`firmware/deploy.sh watch`) says the same of any

@@ -807,7 +807,7 @@ play as before.
 River City Ransom needs firmware 0.3.0 or newer, and Tecmo Super Bowl
 0.4.0 or newer, which copies a save from one NESP32 to the other.
 R.C. Pro-Am II needs 0.4.0 or newer; with the release after it, it can
-catch up after a slow frame. Life Force needs 0.4.0 or newer. Ask on the
+catch up after a slow frame. Life Force needs 0.5.0 or newer. Ask on the
 [Discord](https://discord.gg/kwSC7pwtmb) if you need help.
 
 Contra, TMNT II, Jackal, River City Ransom, Tecmo Super Bowl, Rescue
