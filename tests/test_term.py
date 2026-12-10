@@ -7,27 +7,32 @@ import random
 
 import nesp_proto as p
 import pytest
-from term_ppu import (COLUMNS, ROWS, SPLIT_LINE, Ppu, Terminal, differences, expected)
+from term_ppu import (COLUMNS, ROWS, SPLIT_LINE, Ppu, Terminal, differences, expected,
+                      work_of)
 
 TERM = p.NESP_SVC_TERM
-ROOM = 45                           # what NESterm's ROM asks for
+ROOM = 36                           # what NESterm's ROM asks for
+WORK = 5
 
 
 class Console:
     """The console's end: what it has applied, and its PPU."""
 
-    def __init__(self, stick, room=ROOM):
+    def __init__(self, stick, room=ROOM, work=WORK):
         self.stick = stick
         self.room = room
+        self.work = work
         self.ppu = Ppu()
         self.applied = 0
         self.batches = 0
         self.bytes = 0
 
     def ask(self):
-        reply = self.stick.ask(TERM, p.NESP_TERM_WRITES, bytes((self.applied, self.room)))
+        reply = self.stick.ask(TERM, p.NESP_TERM_WRITES,
+                               bytes((self.applied, self.room, self.work)))
         assert reply.ok, reply
         assert len(reply.payload) <= 1 + self.room
+        assert work_of(reply.payload[1:]) <= self.work
         return reply.payload
 
     def step(self, lose=False):
@@ -167,10 +172,13 @@ def test_a_lost_batch_asked_for_smaller_is_made_again_smaller(term):
     for _ in range(3000):
         lose = rng.random() < 0.4
         console.room = 20 if lose else 60      # as the ROM does after a lost reply
+        console.work = 2 if lose else 8
         if not console.step(lose=lose) and console.ask()[0] == console.applied:
             break
         console.room = 20 if lose else 60
+        console.work = 2 if lose else 8
     console.room = 60
+    console.work = 8
     console.settle()
     same(console, terminal)
 
@@ -259,7 +267,7 @@ def test_a_console_that_is_not_where_the_nesp32_left_it_is_refused(term):
     console = Console(term)
     console.step()
     console.step()
-    reply = term.ask(TERM, p.NESP_TERM_WRITES, bytes((200, ROOM)))
+    reply = term.ask(TERM, p.NESP_TERM_WRITES, bytes((200, ROOM, WORK)))
     assert reply.status == p.NESP_ST_FAILED
 
 
@@ -292,3 +300,110 @@ def test_screen_is_drawn_in_both_tables_across_the_split(term):
     lit = expected(terminal)
     assert any(any(line) for line in lit[:8 * p.NESP_TERM_SPLIT])
     assert any(any(line) for line in lit[8 * p.NESP_TERM_SPLIT:])
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize("per_frame", [1, 4, 7])
+def test_text_that_scrolls_at_any_pace_ends_right(term, seed, per_frame):
+    """Rows n and n + 15 share tiles, in crossed planes for an even n: what
+    the nesp32 keeps of the console must follow each tile's plane. (At 4 a
+    frame, seeds 1 and 3 showed it, with no reply lost.)"""
+    console = Console(term)
+    terminal = Terminal()
+    console.settle()
+    rng = random.Random(seed)
+    stream = lines_of(50, seed=seed)
+    for at in range(0, len(stream), per_frame):
+        piece = stream[at:at + per_frame]
+        term.term_feed(piece)
+        terminal.feed(piece)
+        lose = rng.random() < 0.1
+        console.room = 20 if lose else ROOM     # as the ROM does after a lost reply
+        console.step(lose=lose)
+    console.room = ROOM
+    console.settle()
+    same(console, terminal)
+
+
+def cells(console, terminal):
+    """Each character of the screen: 'ok' if the console shows it as the
+    terminal has it, 'missing' if it shows a blank there, 'wrong' if not."""
+    shown, wanted = console.ppu.lit(), expected(terminal)
+    out = []
+    for row in range(ROWS):
+        line = []
+        for column in range(COLUMNS):
+            box = [(shown[y][x], wanted[y][x]) for y in range(8 * row, 8 * row + 8)
+                   for x in range(6 * column, 6 * column + 6)]
+            if all(a == b for a, b in box):
+                line.append("ok")
+            elif not any(a for a, _ in box):
+                line.append("missing")
+            else:
+                line.append("wrong")
+        out.append(line)
+    return out
+
+
+def test_a_lines_characters_come_in_order(term):
+    """On a real NES phase 1 showed some of a line's characters before
+    those to their left. A group is drawn whole, and a row's groups go left
+    to right: what a line shows is the start of it."""
+    console = Console(term)
+    terminal = Terminal()
+    console.settle()
+    text = lines_of(12, seed=8)
+    for at in range(0, len(text), 9):           # faster than the link brings it
+        piece = text[at:at + 9]
+        term.term_feed(piece)
+        terminal.feed(piece)
+        console.step()
+        for row, line in enumerate(cells(console, terminal)):
+            assert "wrong" not in line, row
+            if "missing" in line:
+                gap = line.index("missing")
+                later = [column for column in range(gap, COLUMNS) if line[column] == "ok"
+                         and terminal.cells[row][column] != 0x20]
+                assert not later, (row, gap, later)
+    console.settle()
+    same(console, terminal)
+
+
+def test_text_faster_than_the_console_comes_whole_and_in_order(term):
+    """In Mesen, the demo at 960 characters a second left lines cut short
+    while it typed: the cursor's line went first and took all of each
+    batch. Text faster than the console draws is shown in its order, as on
+    a slow terminal: each row a whole line of it, lines that have left the
+    terminal's screen among them, but for the one being drawn, which is
+    the start of its line. (A jump clears the rows a few at a time.)"""
+    from term_ppu import read_screen
+
+    console = Console(term)
+    terminal = Terminal()
+    console.settle()
+    stream = lines_of(120, seed=9)
+    for at in range(0, len(stream), 16):        # 960 a second
+        piece = stream[at:at + 16]
+        term.term_feed(piece)
+        terminal.feed(piece)
+        console.step()
+        text = terminal.gone + terminal.cells
+        lines = ["".join(chr(code) for code in line) for line in text]
+        shown = read_screen(console.ppu)
+        # The console's top line: the one the scroll is at, a screen behind or a
+        # little more (the text a frame brings, before the next batch jumps).
+        first = [line for line in range(terminal.scrolled - p.NESP_TERM_RING + 1,
+                                        terminal.scrolled + 1)
+                 if line >= 0 and line % p.NESP_TERM_RING == console.ppu.scroll]
+        assert len(first) == 1, (terminal.scrolled, console.ppu.scroll, at)
+        cut_short = 0
+        for row, line in enumerate(shown):
+            want = lines[first[0] + row]
+            if line == want or not line.strip():
+                continue            # whole, or blank (not drawn yet, or cleared by a jump)
+            cut = len(line.rstrip())
+            assert line[:cut] == want[:cut], (row, line, want)
+            cut_short += 1
+        assert cut_short <= 1, shown
+    console.settle()
+    same(console, terminal)

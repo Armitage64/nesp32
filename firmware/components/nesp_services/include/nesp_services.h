@@ -449,13 +449,13 @@ typedef struct {
 } nesp_tape_t;
 
 /* TERM: NESterm's screen (term.c, apps/nesterm/PLAN.md). The terminal's
- * 40 by 25 characters, and a copy of what the console's PPU holds, which
- * the batches the console asks for bring it nearer to. */
-#define NESP_TERM_GROUP 15          /* tiles a row of the ring has, the same in either table */
-#define NESP_TERM_FIRST 3           /* the first row's first tile; below it, the blank and the marks */
+ * 40 by 25 characters, and a copy of what the console's screen holds,
+ * which the batches the console asks for bring it nearer to. */
 #define NESP_TERM_DEMO_TEXT_MAX 32
+#define NESP_TERM_CODES 4           /* characters in a group */
+#define NESP_TERM_LINES (2 * NESP_TERM_ROWS)    /* the terminal's lines kept */
 
-/* Where the console's screen stands, besides its PPU's memory. */
+/* Where the console's screen stands, besides its tiles and names. */
 typedef struct {
     uint8_t scroll;                 /* the ring's row at the top of the screen */
     uint8_t cursor_x;
@@ -465,23 +465,34 @@ typedef struct {
     bool settled;                   /* it has the whole screen; nothing changed since */
 } nesp_term_place_t;
 
-#define NESP_TERM_UNDO 512          /* bytes of what a batch changed, to take it back */
+/* What a tile of the text holds in one plane: a part of a group drawn,
+ * the group's codes and which of its three tiles. */
+typedef struct {
+    uint8_t codes[NESP_TERM_CODES];
+    uint8_t part;                   /* 0 to 2; NESP_TERM_NO_PART: blank, as the console starts */
+} nesp_term_piece_t;
+
+#define NESP_TERM_NO_PART 0xFF
+
+/* The console's screen, as the batches sent leave it. */
+typedef struct {
+    /* Each pattern table's tiles of the text, by the ring row's tiles (its
+     * number % NESP_TERM_ROW_TILES), the tile among them, and the plane.
+     * Rows n and n + 15 share them, not always in the same planes. */
+    nesp_term_piece_t pieces[2][NESP_TERM_ROW_TILES][NESP_TERM_ROW_TILES][2];
+    /* The group's names are its tiles' numbers; if not, 0, and it is blank. */
+    bool named[NESP_TERM_RING][NESP_TERM_GROUPS];
+    nesp_term_place_t at;
+} nesp_term_console_t;
 
 typedef struct {
-    /* The console's PPU, as the batches sent leave it. */
-    uint8_t chr[2][256][2][8];      /* pattern table, tile, plane, row */
-    uint8_t names[NESP_TERM_RING][32];
-    nesp_term_place_t at;
-    /* What the last batch changed of chr and names, to take it back if it
-     * is made again smaller: an offset (2) and a count, then the old bytes,
-     * for each change. And where it stood before it. */
-    uint8_t undo[NESP_TERM_UNDO];
-    uint16_t undo_len;
-    nesp_term_place_t before;
-    /* The terminal. A line is a row of screen codes: a character, with
-     * bit 7 for reversed. The lines on the screen are top to top + 24,
-     * line n in cells[n % NESP_TERM_ROWS]. */
-    uint8_t cells[NESP_TERM_ROWS][NESP_TERM_COLUMNS];
+    nesp_term_console_t console;
+    nesp_term_console_t before;     /* as it was before the last batch: to make it again smaller */
+    /* The terminal. A line is a row of codes: a character, with
+     * NESP_TERM_REVERSED for reversed. The lines on the screen are top to
+     * top + 24, and the screen's worth before them is kept too, for a
+     * console behind; line n in cells[n % NESP_TERM_LINES]. */
+    uint8_t cells[NESP_TERM_LINES][NESP_TERM_COLUMNS];
     uint32_t top;
     uint8_t row;                    /* the cursor */
     uint8_t column;
@@ -492,6 +503,7 @@ typedef struct {
     nesp_term_screen_t *screen;     /* allocated at the first hello that asks for TERM */
     uint8_t sent;                   /* the last batch's number */
     uint8_t batch_len;
+    uint8_t batch_work;             /* of the console's vblank it takes, in groups */
     uint8_t batch[1 + NESP_TERM_ROOM_MAX];
     /* Text that types itself, for trying the screen with nothing behind it:
      * so many characters a second, 0 for none. */

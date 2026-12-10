@@ -2,7 +2,6 @@
 #
 #   make                         build/nesterm.nes
 #   make test
-#   make font                    the firmware's term_font.c from fonts/
 
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 BUILD ?= build
@@ -17,7 +16,7 @@ ROM_SIZE := 16400   # 16-byte header + 16 KB PRG, and CHR RAM
 NESP := $(NESP_BUILD)/nesp.stamp
 SOURCES := nes/nesterm.s
 
-.PHONY: all verify test font clean FORCE
+.PHONY: all verify test clean FORCE
 
 all: $(ROM)
 
@@ -36,8 +35,11 @@ NESP_LIB := $(NESP32)/nes/lib/nesp.inc $(NESP32)/nes/lib/gen_link.py
 $(BUILD)/link.inc: $(NESP_LIB) $(NESP)
 	$(PYTHON) $(NESP32)/nes/lib/gen_link.py $(NESP_BUILD) $@
 
-$(BUILD)/nesterm.o: $(SOURCES) $(NESP_LIB) $(BUILD)/link.inc $(NESP)
-	ca65 -g $(if $(ROOM),-D ROOM=$(ROOM)) -I $(BUILD) -I $(NESP_BUILD) -I nes -I $(NESP32)/nes/lib -o $@ $<
+$(BUILD)/font.bin: fonts/ascii.txt tools/font.py | $(BUILD)
+	$(PYTHON) tools/font.py $@
+
+$(BUILD)/nesterm.o: $(SOURCES) $(NESP_LIB) $(BUILD)/link.inc $(NESP) $(BUILD)/font.bin
+	ca65 -g $(if $(ROOM),-D ROOM=$(ROOM)) $(if $(WORK),-D WORK=$(WORK)) -I $(BUILD) --bin-include-dir $(BUILD) -I $(NESP_BUILD) -I nes -I $(NESP32)/nes/lib -o $@ $<
 
 $(ROM): $(BUILD)/nesterm.o nes/nrom128.cfg
 	ld65 -C nes/nrom128.cfg -o $@ -Ln $(BUILD)/nesterm.labels \
@@ -46,9 +48,6 @@ $(ROM): $(BUILD)/nesterm.o nes/nrom128.cfg
 verify: $(ROM)
 	test "$$(wc -c < $(ROM) | tr -d ' ')" = "$(strip $(ROM_SIZE))" && \
 		printf 'NES\032\001\000\001\000' | cmp -n 8 - $(ROM)
-
-font:
-	$(PYTHON) tools/font.py
 
 # On every core if this Python has pytest-xdist (conftest.py at the top of
 # nesp32 starts the longest first).

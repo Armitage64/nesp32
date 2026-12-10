@@ -1,32 +1,31 @@
 #!/usr/bin/env python3
-"""NESterm's fonts, from their text (apps/nesterm/fonts) to the firmware's C.
+"""NESterm's fonts, from their text (apps/nesterm/fonts) to the ROM's binary.
 
-    tools/font.py                 write the firmware's term_font.c
-    tools/font.py --check         fail if term_font.c is not what the fonts make
+    tools/font.py OUT             write the ROM's font, 2 KB, to OUT
 
 A font's text is blocks of 16 characters, each begun by `@ XX`, its first
 code in hex, and 8 rows: each character's 6 pixels, '#' lit and '.' not,
-and a space between characters. A character is 8 bytes in the C, a row a
-byte, its 6 pixels in bits 7 to 2, the leftmost in bit 7.
+and a space between characters.
+
+In the ROM a character is 8 bytes, a row a byte, its 6 pixels in bits 7
+to 2, the leftmost in bit 7, and bits 1 and 0 clear: the console draws
+four characters into three tiles by shifting and joining them. There are
+256: codes $00 to $7F, then the same reversed (TERM_REVERSED, bit 7). The
+placeholder font has $20 to $7F; below $20 is blank.
 
 load() is for the tests too, which draw the screen from the font
-themselves, as the PPU would show it, to check the firmware's.
+themselves, as the PPU would show it, to check the console's.
 """
 
 import argparse
 import os
-import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 FONTS = os.path.join(ROOT, "fonts")
-NESP32 = os.path.abspath(os.environ.get("NESP32", os.path.join(ROOT, "..", "..")))
-OUT = os.path.join(NESP32, "firmware", "components", "nesp_services", "term_font.c")
 
 WIDTH = 6
 HEIGHT = 8
-FIRST = 0x20                # the placeholder font's first code
-COUNT = 0x60                # $20 to $7F
 
 
 def load(path=os.path.join(FONTS, "ascii.txt")):
@@ -61,32 +60,21 @@ def load(path=os.path.join(FONTS, "ascii.txt")):
     return glyphs
 
 
-def c_source(glyphs):
-    out = ["/* NESterm's placeholder font, from apps/nesterm/fonts/ascii.txt by",
-           " * apps/nesterm/tools/font.py: do not edit. Characters $20 to $7F, 8",
-           " * rows of 6 pixels each, in bits 7 to 2 (term.c). */",
-           "#include <stdint.h>",
-           "",
-           "const uint8_t nesp_term_font[%d][%d] = {" % (COUNT, HEIGHT)]
-    for code in range(FIRST, FIRST + COUNT):
-        rows = ", ".join("0x%02X" % byte for byte in glyphs[code])
-        out.append("    {%s},   /* $%02X */" % (rows, code))
-    out.append("};")
-    return "\n".join(out) + "\n"
+def rom_font(glyphs):
+    """The ROM's 2 KB: 128 characters, then the same reversed."""
+    out = bytearray()
+    for code in range(256):
+        rows = glyphs.get(code & 0x7F, [0] * HEIGHT)
+        out.extend(row ^ 0xFC if code & 0x80 else row for row in rows)
+    return bytes(out)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--check", action="store_true")
+    parser.add_argument("out")
     args = parser.parse_args()
-    source = c_source(load())
-    if args.check:
-        with open(OUT) as handle:
-            if handle.read() != source:
-                sys.exit("%s is not what the fonts make: run tools/font.py" % OUT)
-        return
-    with open(OUT, "w") as handle:
-        handle.write(source)
+    with open(args.out, "wb") as handle:
+        handle.write(rom_font(load()))
 
 
 if __name__ == "__main__":
