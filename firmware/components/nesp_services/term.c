@@ -477,10 +477,15 @@ static bool send_step(nesp_term_screen_t *screen, batch_t *batch)
 /* Version 1 of the plan's colour: one text colour a square of 16 by 16.
  * A square's palette must show its plane (the chessboard of plane_of): so
  * two of the four palettes show plane 0 (0 and 2) and two plane 1 (1 and
- * 3), each the background and a text colour. A square takes the colour
- * most of its characters' pixels have, or the nearer of its plane's two;
- * the two are the colours most used in the squares of that plane, on the
- * console's screen as it is to be. */
+ * 3), each the background and a text colour. The two colours are the
+ * whole screen's, the same for both planes (0 and 1 the first, 2 and 3 the
+ * second): a pair for each plane would show one colour of the text in two,
+ * square by square, as a chessboard (so it did, on the MiSTer). A square
+ * takes the colour most of its characters' pixels have, or the nearer of
+ * the two. The pair is held: a colour goes only when it is no longer on
+ * the screen, or another has more than twice its pixels, so that what is
+ * shown does not change colour line by line as the text comes. */
+#define CHALLENGE_LEAST 32          /* pixels a colour needs, besides twice, to take a place */
 
 /* A C64's 16 colours, as the NES's nearest: black, white, red, cyan,
  * purple, green, blue, yellow, orange, brown, light red, dark grey, grey,
@@ -524,14 +529,15 @@ static bool lit(const nesp_term_screen_t *screen, uint8_t cell)
 /* The colours the console's screen is to have: each square's palette, by
  * the attributes' bytes, and the four palettes' colours. */
 static void colours_wanted(const nesp_term_screen_t *screen, uint8_t palettes[4],
-                           uint8_t attributes[64])
+                           uint8_t attributes[64], uint8_t pair[2])
 {
+    memcpy(pair, screen->console.at.pair, 2);
     const nesp_term_console_t *console = &screen->console;
     /* Each square's colour, the one most of its pixels lit have (16: none
      * lit); and each plane's pixels by colour, over its squares. A row of
      * squares at a time: its two lines, if the console shows them. */
     uint8_t mine[SQUARES_DOWN][SQUARES_ACROSS];
-    uint32_t used[2][16] = {{0}};
+    uint32_t used[16] = {0};            /* the screen's lit pixels, by colour */
     for (unsigned down = 0; down < SQUARES_DOWN; down++) {
         uint8_t tally[SQUARES_ACROSS][16];          /* at most 32 pixels a square */
         memset(tally, 0, sizeof(tally));
@@ -566,69 +572,60 @@ static void colours_wanted(const nesp_term_screen_t *screen, uint8_t palettes[4]
                 }
             }
             mine[down][across] = (uint8_t)best;
-            if (best < 16) {
-                used[(down + across) & 1][best] += tally[across][best];
+            for (unsigned colour = 0; colour < 16; colour++) {
+                used[colour] += tally[across][colour];
             }
         }
     }
-    /* Each plane's two colours: the most used, a palette that has one of
-     * them keeping it, so that what shows does not change colour. */
-    uint8_t chosen[4];
-    memcpy(chosen, console->at.palettes, 4);
-    uint8_t own[4] = {16, 16, 16, 16};      /* each palette's C64 colour, if chosen */
-    for (unsigned plane = 0; plane < 2; plane++) {
-        uint8_t first = 16, second = 16;
+    /* The pair: those it has that are still on the screen, a free place to
+     * the most used, and the least of the two given up to a colour with
+     * more than twice its pixels. */
+    for (unsigned at = 0; at < 2; at++) {
+        if (pair[at] < 16 && used[pair[at]] == 0) {
+            pair[at] = 16;
+        }
+    }
+    for (;;) {
+        unsigned best = 16;
         for (unsigned colour = 0; colour < 16; colour++) {
-            if (used[plane][colour] == 0) {
-                continue;
-            }
-            if (first == 16 || used[plane][colour] > used[plane][first]) {
-                second = first;
-                first = (uint8_t)colour;
-            } else if (second == 16 || used[plane][colour] > used[plane][second]) {
-                second = (uint8_t)colour;
+            if (used[colour] > 0 && colour != pair[0] && colour != pair[1]
+                && (best == 16 || used[colour] > used[best])) {
+                best = colour;
             }
         }
-        uint8_t pair[2] = {first, second};
-        unsigned slots[2] = {plane, plane + 2};
-        bool placed[2] = {false, false};
-        for (unsigned at = 0; at < 2; at++) {       /* those a palette has already */
-            for (unsigned slot = 0; slot < 2 && pair[at] < 16; slot++) {
-                if (!placed[at] && own[slots[slot]] == 16
-                    && chosen[slots[slot]] == nes_colours[pair[at]]) {
-                    own[slots[slot]] = pair[at];
-                    placed[at] = true;
-                }
-            }
+        if (best == 16) {
+            break;
         }
-        for (unsigned at = 0; at < 2; at++) {       /* the rest, where there is room */
-            for (unsigned slot = 0; slot < 2 && pair[at] < 16; slot++) {
-                if (!placed[at] && own[slots[slot]] == 16) {
-                    own[slots[slot]] = pair[at];
-                    chosen[slots[slot]] = nes_colours[pair[at]];
-                    placed[at] = true;
-                }
-            }
+        unsigned place = pair[0] == 16 ? 0 : pair[1] == 16 ? 1
+                         : used[pair[0]] <= used[pair[1]] ? 0 : 1;
+        if (pair[place] < 16 && used[best] <= 2 * used[pair[place]] + CHALLENGE_LEAST) {
+            break;
+        }
+        pair[place] = (uint8_t)best;
+    }
+    memcpy(palettes, console->at.palettes, 4);
+    for (unsigned at = 0; at < 2; at++) {
+        if (pair[at] < 16) {
+            palettes[2 * at] = palettes[2 * at + 1] = nes_colours[pair[at]];
         }
     }
-    memcpy(palettes, chosen, 4);
     /* Each square's palette: its colour's, or the nearer; a square with
      * nothing lit keeps what it has. */
     memcpy(attributes, console->at.attributes, 64);
     for (unsigned down = 0; down < SQUARES_DOWN; down++) {
         for (unsigned across = 0; across < SQUARES_ACROSS; across++) {
             unsigned colour = mine[down][across];
-            if (colour == 16) {
+            if (colour == 16 || (pair[0] == 16 && pair[1] == 16)) {
                 continue;
             }
             unsigned plane = (down + across) & 1;
-            unsigned pick = plane;
-            if (own[plane + 2] == colour
-                || (own[plane] != colour && own[plane + 2] < 16
-                    && (own[plane] == 16
-                        || distance(colour, own[plane + 2]) < distance(colour, own[plane])))) {
-                pick = plane + 2;
+            unsigned place = 0;
+            if (pair[0] == 16 || (pair[1] < 16 && pair[0] != colour
+                                  && (pair[1] == colour
+                                      || distance(colour, pair[1]) < distance(colour, pair[0])))) {
+                place = 1;
             }
+            unsigned pick = plane + 2 * place;
             unsigned index = (down / 2) * 8 + across / 2;
             unsigned shift = 2 * (2 * (down & 1) + (across & 1));
             attributes[index] = (uint8_t)((attributes[index] & ~(3u << shift)) | (pick << shift));
@@ -643,7 +640,8 @@ static bool send_colours(nesp_term_screen_t *screen, batch_t *batch)
     nesp_term_console_t *console = &screen->console;
     uint8_t palettes[4];
     uint8_t attributes[64];
-    colours_wanted(screen, palettes, attributes);
+    uint8_t pair[2];
+    colours_wanted(screen, palettes, attributes, pair);
     for (unsigned index = 0; index < 4; index++) {
         if (palettes[index] == console->at.palettes[index]) {
             continue;
@@ -659,6 +657,7 @@ static bool send_colours(nesp_term_screen_t *screen, batch_t *batch)
         }
         console->at.palettes[index] = colour;
     }
+    memcpy(console->at.pair, pair, 2);
     unsigned at = 0;
     while (at < 64) {
         if (attributes[at] == console->at.attributes[at]) {
@@ -1110,6 +1109,8 @@ static void forget_console(nesp_term_screen_t *screen)
     console->at.shown = screen->top;
     console->at.palettes[0] = console->at.palettes[1] = TEXT;
     console->at.palettes[2] = console->at.palettes[3] = BACKGROUND;
+    console->at.pair[0] = LIGHT_BLUE;
+    console->at.pair[1] = 16;              /* none yet */
     memset(console->at.attributes, SQUARES, sizeof(console->at.attributes));
     screen->before = *console;
 }

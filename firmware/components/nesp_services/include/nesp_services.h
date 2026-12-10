@@ -575,6 +575,7 @@ typedef struct {
      * and the attribute table's bytes. */
     uint8_t palettes[4];
     uint8_t attributes[64];
+    uint8_t pair[2];                /* the C64's colours they are: palettes 0 and 1, 2 and 3 */
     bool settled;                   /* it has the whole screen; nothing changed since */
 } nesp_term_place_t;
 

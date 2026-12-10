@@ -72,6 +72,12 @@ had wrong. Each is in its place below too.
 - **The C64's graphics fit 6 pixels**, at a cost: halves are 3, quarters
   and three eighths 2, and two pairs of its thin lines are the same column
   here. A BBS's art drawn with them looked right on the MiSTer.
+- **Colours must be the whole screen's, and held**: two palettes for
+  each plane's squares, each plane choosing its own two colours, made a
+  chessboard of one colour; chosen afresh as each line came, they made
+  the lines already drawn flash. One pair for the screen, kept until a
+  colour has more than twice the pixels of one in it, shows two colours
+  steadily, a third as the nearer.
 - **A change of font redraws the screen**, about a second, where a C64
   changes at once: the tiles hold the characters drawn, not their codes.
 - **lwIP has its own `tcp_close` and `tcp_recv`**: the board's TCP code is
@@ -677,15 +683,18 @@ tile, still from four palettes).
   must show its own plane (the chessboard of planes), so two palettes
   serve the squares of plane 0 and two those of plane 1, and a square has
   the two colours of its plane to choose from. A line of text crosses
-  squares of both planes by turns, so a colour that only one plane has
-  would stripe it: in practice the screen shows two text colours well,
-  and a third or fourth as the nearer of those two. How the nesp32
-  chooses: it keeps each character's colour, counts each square's lit
-  pixels by colour on the console's screen as it is to be, gives each
-  plane the two colours most used in its squares (a palette keeping the
-  colour it has when it can, so what shows does not change colour), and
-  each square its colour or the nearer of its plane's two (by a C64's
-  RGB). A square is two lines high, so two lines of different colours
+  squares of both planes by turns, so both planes have the same two: the
+  screen shows two text colours, and a third or fourth as the nearer of
+  those. How the nesp32 chooses: it keeps each character's colour, counts
+  the lit pixels by colour on the console's screen as it is to be, keeps
+  the two colours it has while they are on the screen, and gives a place
+  up only to a colour with more than twice the pixels of the one there
+  (and 32 more); each square takes its colour or the nearer of the two
+  (by a C64's RGB). At first each plane had its own two, the most used in
+  its squares, chosen afresh each batch: on the MiSTer (2026-12-10) a
+  picture in three colours showed one of them as two, square by square,
+  a chessboard, and lines already drawn changed colour, flashing, as
+  more came. The tests have both now. A square is two lines high, so two lines of different colours
   share one. The writes are the palettes' and the attributes' that
   differ, before the batch's groups; the ROM is unchanged. The C64's
   colours as the NES's: black `$0F`, white `$30`, red `$16`, cyan `$2C`,
