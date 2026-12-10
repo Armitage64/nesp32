@@ -60,6 +60,30 @@ def play(table, frames=PLAY_FRAMES, seed=3):
     return table.same_game()
 
 
+@pytest.mark.parametrize("code, lives", [(True, 0x1D), (False, 2)])
+def test_the_hosts_konami_code_carries_into_the_session(net_console, code, lives):
+    """The Konami code put in on the host's title gives both players 30
+    lives (the game counts from 0: $1D) on both consoles; the guest's own
+    is not used, as the session's game is the host's. The guest is given
+    the other value here."""
+    table = Table(net_console, delay=ms(5), immortal=False)
+    boot = table.boot
+
+    def boot_with_code(apart=0.3):
+        boot(apart)
+        for side, console in enumerate(table.consoles):
+            console.ram[console.labels["KONAMI_CODE_STATUS"]] = int(code != bool(side))
+    table.boot = boot_with_code
+    table.start()
+    to_game(table)
+    for console in table.consoles:
+        assert console.byte("KONAMI_CODE_STATUS") == int(code)
+        assert console.byte("P1_NUM_LIVES") == lives
+        assert console.byte("P2_NUM_LIVES") == lives
+    table.play(100, moves(seed=3))
+    assert table.same_game() > 0.9 * table.frames()
+
+
 @pytest.mark.parametrize("apart", [0.1, 0.5, 0.9])
 def test_two_consoles_play_the_same_game(net_console, apart):
     """A press is used one tick after it was read, and on a network that

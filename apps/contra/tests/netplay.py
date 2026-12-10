@@ -38,11 +38,12 @@ NET_MODE, NET_TICK, NET_DELAY = "net_mode", "net_tick", "net_delay"
 NET_STALLED, NMI_CHECK = "net_stalled", "NMI_CHECK"
 # Memory that is not the game's: the link library's zero page, and its
 # buffers with the session's own numbers, which differ by design; the order
-# to start a session. And the sound engine's ($E0-$EF, the page it shares
-# with the stack, and the bank it came from): in a session the music keeps
-# the frames' time, which is each console's own.
+# to start a session, and the host's Konami code beside it (net_code). And
+# the sound engine's ($E0-$EF, the page it shares with the stack, and the
+# bank it came from): in a session the music keeps the frames' time, which
+# is each console's own.
 NOT_GAME = ((0x7E, 0x7F), (0x8F, 0x90), (0xDC, 0xDF), (0xF4, 0xF5), (0xF8, 0xF9), (0xFB, 0xFC),
-            (0xE0, 0xF0), (0x100, 0x200), (0x752, 0x7C0), (0x7E6, 0x7EA), (0x7ED, 0x7EE))
+            (0xE0, 0xF0), (0x100, 0x200), (0x752, 0x7C0), (0x7E6, 0x7EB), (0x7ED, 0x7EE))
 
 
 def game_state(console):

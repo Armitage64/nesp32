@@ -39,6 +39,11 @@ one game. Player 1 is the console that hosted. Only player 1 can pause, and
 only player 1 answers CONTINUE, as in the original. When the game ends the
 title comes back, still joined, and player 1's Start begins another.
 
+The host can put in the Konami code (Up, Up, Down, Down, Left, Right,
+Left, Right, B, A) on the title before choosing 2 PLAYERS: both players
+then start the online game with 30 lives, on both consoles. The guest's
+code is not used, as the session's game is the host's.
+
 1 PLAYER never shows the menu, and says nothing to a nesp32.
 
 ## How it works
@@ -108,6 +113,18 @@ game in place of the title; ticks are counted from -5; each console keeps
 its own delay, from 1 tick to 5, as its nesp32 advises; and one tick in
 256 carries a digest of the game in place of buttons, here of its zero
 page and its sprites.
+
+The game waits through the ticks before 0, as through a stall (only the
+music runs), and makes its new game (scores and lives,
+`game_routine_04`) at tick 0. Tick 0's byte from player 1 is not buttons
+but the host's `KONAMI_CODE_STATUS`, which `net_start_session` keeps
+beside the order to start (`net_code`, past what the reset clears): both
+consoles put it in the game before that tick's work (`net_code_tick`).
+This is what CHECK_TICK's byte does with the digest. The game starts
+about 80 ms later than it did, and the hello's version went from 2 to 3. It
+was tried on the MiSTer against Mesen (December 2026), with the code put
+in and not, on the host and on the guest; not yet on a real NES. The
+simulation's test is in `tests/test_lockstep.py`.
 
 When the two digests differ, each console sends its 2 KB of RAM to its
 nesp32 before it gives the session up (PEER's DUMP, `net_differ`, as

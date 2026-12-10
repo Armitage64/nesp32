@@ -59,7 +59,7 @@ STATES = {p.NESP_LOBBY_NO_WIFI: "no network", p.NESP_LOBBY_IDLE: "idle",
           p.NESP_LOBBY_FAILED: "failed", p.NESP_LOBBY_MEETING: "meeting"}
 # Each game's NESP_APP_VERSION as its builds now say it: a room is met only
 # by the same game at the same version.
-VERSIONS = {"TMN2": 2, "CNTR": 2, "DRMA": 3, "TTRS": 2, "BUBL": 2, "JACK": 2, "RIVR": 1,
+VERSIONS = {"TMN2": 2, "CNTR": 3, "DRMA": 3, "TTRS": 2, "BUBL": 2, "JACK": 2, "RIVR": 1,
             "TSBO": 1, "RESC": 2, "RCP2": 1, "LIFE": 1}
 # Ticks a second, where a game's tick is not a frame: River City Ransom's
 # is a pass of its main loop, two frames.
