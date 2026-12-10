@@ -854,6 +854,11 @@ skips the one-player choices, and only the host's controller works it, as
 only player 1's does in the original. With no online game, **2P CONTINUE**
 is skipped.
 
+**Contra:** online, the game goes from the menu straight to the first
+stage. The host can enter the Konami code (Up, Up, Down, Down, Left,
+Right, Left, Right, B, A) on the title before choosing 2 PLAYERS: both
+players then start the online game with 30 lives, on both consoles.
+
 **Chip 'n Dale Rescue Rangers:** online, the game goes past the title by
 itself into a game for two. Only player 1 (the host) can move on from the
 story's screen with **Start**, and only player 1 can pause, as only
