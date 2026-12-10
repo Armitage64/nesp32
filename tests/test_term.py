@@ -12,7 +12,7 @@ from term_ppu import (COLUMNS, ROWS, SPLIT_LINE, Ppu, Terminal, differences, exp
 
 TERM = p.NESP_SVC_TERM
 ROOM = 36                           # what NESterm's ROM asks for
-WORK = 5
+WORK = 8                            # tiles: what NESterm's ROM asks for
 
 
 class Console:
@@ -83,7 +83,7 @@ def test_the_fixed_part_first_then_an_empty_screen(term):
     console.settle()
     ppu = console.ppu
     assert ppu.background == 0x02 and ppu.text_colour == 0x21
-    assert bytes(ppu.vram[0x23C0:0x2400]) == bytes([0x14]) * 64
+    assert bytes(ppu.vram[0x23C0:0x2400]) == bytes(64)     # every square palette 0
     assert ppu.scroll == 0
     assert ppu.border_clear()
     same(console, Terminal())
@@ -91,14 +91,23 @@ def test_the_fixed_part_first_then_an_empty_screen(term):
 
 
 def test_sprite_zeros_mark_is_lit_and_the_background_colour_at_every_scroll(term):
+    """The mark is in the split's row alone, moved by each step, and lit:
+    sprite 0, in front of it, shows the background's colour there."""
     console = Console(term)
     console.settle()
-    for scroll in range(p.NESP_TERM_RING):
-        console.ppu.scroll = scroll
+    assert p.NESP_TERM_HIT_Y + 1 == SPLIT_LINE - 1
+    seen = set()
+    for line in range(p.NESP_TERM_RING + ROWS):
+        term.term_feed(b"line %d\r\n" % line)
+        console.settle()
         picture = console.ppu.picture()
         colour, value = picture[p.NESP_TERM_HIT_Y + 1][p.NESP_TERM_HIT_X]
-        assert value != 0 and colour == console.ppu.background, scroll
-        assert p.NESP_TERM_HIT_Y + 1 == SPLIT_LINE - 1
+        assert value != 0 and colour == console.ppu.background, console.ppu.scroll
+        marks = [row for row in range(p.NESP_TERM_RING)
+                 if console.ppu.vram[0x2000 + 32 * row + 31] == p.NESP_TERM_MARK_TILE]
+        assert marks == [console.ppu.mark_row()]
+        seen.add(console.ppu.scroll)
+    assert len(seen) == p.NESP_TERM_RING
 
 
 def test_text_is_drawn_as_the_font_has_it(term):

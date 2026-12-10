@@ -5,8 +5,10 @@
 ; 8 pixels, and a copy of what this console's screen shows; once a frame
 ; this asks it for the next batch (WRITES). A batch is mostly groups: four
 ; characters' codes, which this draws from its font into the three tiles
-; they share, in CHR RAM. The rest of a batch is writes to the PPU, the
-; scroll and the cursor.
+; they share, in CHR RAM, each character's pixels in the planes the nesp32
+; says (its colour in its square's palette), into the tile numbers it
+; says. The rest of a batch is writes to the PPU, the scroll, a step of
+; the scroll and the cursor.
 ;
 ; A frame:
 ;
@@ -49,7 +51,7 @@ PPUCTRL_DOWN   = $04            ; PPUDATA steps 32: a nametable's column
 PPUMASK_ON     = $1E            ; background and sprites, the left column included
 OUT0_MARK      = $01
 BACKGROUND     = $02            ; the colour until the nesp32's palette comes (term.c's)
-SPRITE_BEHIND  = $20
+HIT_ATTRIBUTES = $01            ; sprite 0 in front of the mark, in palette 1: the background's colour
 SPRITE_NONE    = $FF
 BLINK          = $10            ; the cursor is on for 16 frames and off for 16
 
@@ -57,9 +59,11 @@ BLINK          = $10            ; the cursor is on for 16 frames and off for 16
 ROOM       = 36                 ; bytes a batch may have: its exchange fits after the split, with the nesp32 answering in up to 1 ms (simulated)
 .endif
 .ifndef WORK
-WORK       = 4                  ; groups' writes a vblank takes after the sprites' DMA (TERM_WORK_*): 5 ended 87 cycles before its end (simulated)
+WORK       = 8                  ; tiles' writes a vblank takes after the sprites' DMA (TERM_WORK_*)
 .endif
-GROUP_BYTES = 36                ; a group drawn: its kind, three tiles' addresses and 8 bytes, its names' address and 3 names
+TILE_PAGE  = 19                 ; a tile drawn, in the page: its kind, its address, its 16 bytes
+NAMES_PAGE = 6                  ; a group's names: a copy of 3
+CODES      = 4                  ; a group's characters
 ROOM_SHORT = 20                 ; with no split, the exchange starts later: less
 HELLO_EVERY = 30                ; frames between hellos until one is answered
 SPLIT_TRIES = 6                 ; loops of 256 looks, 11 cycles each, for sprite 0's hit
@@ -80,7 +84,7 @@ NESP_APP_VERSION = 1
 .include "nesp.inc"
 
 .assert ROOM + 1 <= NESP_RX_MASK, error, "a batch fits the reply buffer"
-.assert WORK * GROUP_BYTES + ROOM + 1 <= 256, error, "a batch drawn fits its page"
+.assert WORK * TILE_PAGE + ROOM + 1 <= 256, error, "a batch drawn fits its page"
 .assert ROOM <= NESP_TERM_ROOM_MAX, error, "a batch is no longer than TERM sends"
 .assert NESP_TX_MAX >= NESP_HELLO_FIXED + 2, error, "the hello fits"
 
@@ -104,21 +108,30 @@ kind:         .res 1
 out:          .res 1            ; where in the page drawn the next run goes
 from:         .res 1            ; where in nesp_reply the next code is
 count:        .res 1            ; groups left in the run
-layout:       .res 1            ; the group's place in the layout's tables
-first_tile:   .res 1            ; the ring row's first tile number
-tiles:        .res 2            ; its first tile's address in the run's pattern table
-names:        .res 2            ; its first name's address: the nametable's column 1
+where:        .res 1            ; the run's ring row, TERM_SECOND and TERM_TILES_ONLY
+table_hi:     .res 1            ; $10 for the second pattern table, or 0
+names:        .res 2            ; the group's first name's address
 glyph:        .res 8            ; the four characters' rows in the font, as pointers
-tile:         .res 6            ; the three tiles' 8 bytes in the page drawn, as pointers
+tile:         .res 6            ; the three tiles' plane 0 in the page drawn, as pointers
+plane1:       .res 6            ; and their plane 1
+mask0:        .res 3            ; the bits of each tile's row in plane 0: its characters' (TERM_HOW_*)
+mask1:        .res 3            ; and in plane 1
+name:         .res 3            ; the group's tiles' numbers
+how:          .res 3            ; and how each is drawn
 joined:       .res 1
+row_bits:     .res 1
 
 oam = $0200                     ; sprites, copied to the PPU every NMI
 HIT_SPRITE = oam                ; sprite 0, which the split waits on
 CURSOR_SPRITE = oam + 4
 
 .segment "DRAWN"
-page:         .res 256          ; a batch drawn: runs as WRITES has them, a group as GROUP_BYTES, then END
+page:         .res 256          ; a batch drawn: runs as WRITES has them, a group as its tiles and names, then END
 END = $FF
+
+.segment "BSS"
+nowhere:      .res 16           ; where a tile not drawn is drawn: a group draws all three
+ahead:        .res 30           ; the names of the row crossing the split, for the next step
 
 .segment "CODE"
 
@@ -227,6 +240,13 @@ main_wait:
     lda #BACKGROUND
     sta PPUDATA
 
+    lda #0
+    ldx #29                     ; no names kept for a step: the nesp32 takes them to be 0
+@ahead:
+    sta ahead,x
+    dex
+    bpl @ahead
+    inx
     lda #SPRITE_NONE
 @hide:
     sta oam,x
@@ -236,7 +256,7 @@ main_wait:
     sta HIT_SPRITE
     lda #NESP_TERM_HIT_TILE
     sta HIT_SPRITE + 1
-    lda #SPRITE_BEHIND          ; behind the mark it hits, which is lit
+    lda #HIT_ATTRIBUTES         ; over the mark it hits, which is lit, in the background's colour
     sta HIT_SPRITE + 2
     lda #NESP_TERM_HIT_X
     sta HIT_SPRITE + 3
@@ -249,10 +269,6 @@ main_wait:
     sta drawn
     sta scroll_y
     sta font_page               ; TERM_FONT_UPPER, as the nesp32 takes a blank console to have
-    lda #>page
-    sta tile + 1
-    sta tile + 3
-    sta tile + 5
     lda #SPRITE_NONE
     sta cursor_y
     lda #PPUMASK_ON
@@ -443,7 +459,11 @@ main_wait:
     bne @run
 @special:
     cmp #NESP_TERM_RUN_GROUP
-    beq @group
+    beq @tile
+    cmp #NESP_TERM_RUN_STEP
+    bne :+
+    jmp @step                   ; too far to branch
+:
     cmp #NESP_TERM_RUN_CURSOR
     beq @cursor
     bcs @done                   ; END
@@ -467,38 +487,69 @@ main_wait:
 @done:
     rts
 
-; A group: three tiles of 8 bytes, each at its own address, then the
-; three names, unrolled.
-@group:
+; A tile a group drew: its 16 bytes at its address, unrolled. (The
+; group's names are a copy.)
+@tile:
     lda #PPUCTRL_TOP
     sta PPUCTRL
-.repeat 3, t
-    lda page + 1 + 10 * t,x
+    lda page + 1,x
     sta PPUADDR
-    lda page + 2 + 10 * t,x
+    lda page + 2,x
     sta PPUADDR
-  .repeat 8, i
-    lda page + 3 + 10 * t + i,x
-    sta PPUDATA
-  .endrepeat
-.endrepeat
-    lda page + 31,x
-    sta PPUADDR
-    lda page + 32,x
-    sta PPUADDR
-.repeat 3, n
-    lda page + 33 + n,x
+.repeat 16, i
+    lda page + 3 + i,x
     sta PPUDATA
 .endrepeat
     txa
     clc
-    adc #GROUP_BYTES
+    adc #TILE_PAGE
     tax
+    jmp @run
+
+; One line on: the row leaving the top has its names cleared, the mark
+; leaves the row that was the split's for the one that is, and the scroll
+; moves, all by the new scroll's tables.
+@step:
+    lda #PPUCTRL_TOP
+    sta PPUCTRL
+    ldy page + 1,x
+    lda leaving_hi,y
+    sta PPUADDR
+    lda leaving_lo,y
+    sta PPUADDR
+    lda #0
+.repeat 30
+    sta PPUDATA
+.endrepeat
+    lda old_mark_hi,y
+    sta PPUADDR
+    lda old_mark_lo,y
+    sta PPUADDR
+    lda #0
+    sta PPUDATA
+    lda crossing_hi,y           ; the row crossing the split, and its mark after
+    sta PPUADDR
+    lda crossing_lo,y
+    sta PPUADDR
+.repeat 30, i
+    lda ahead + i
+    sta PPUDATA
+.endrepeat
+    lda #NESP_TERM_MARK_TILE
+    sta PPUDATA
+    tya
+    asl a
+    asl a
+    asl a
+    sta scroll_y
+    inx
+    inx
     jmp @run
 .endproc
 .assert NESP_TERM_RUN_DOWN = $40 && NESP_TERM_RUN_FILL = $80, error, "apply tests bits 6 and 7"
 .assert NESP_TERM_RUN_SCROLL = $C0 && NESP_TERM_RUN_CURSOR = $C1 && NESP_TERM_RUN_GROUP = $C2, error, "apply's specials"
-.assert END > NESP_TERM_RUN_GROUP, error, "END is none of them"
+.assert NESP_TERM_RUN_STEP = $C4, error, "apply's step"
+.assert END > NESP_TERM_RUN_STEP, error, "END is none of them"
 
 ; The batch in nesp_reply, after its number, into the page for the NMI:
 ; each group drawn, the other runs as they are. Before the split, with
@@ -506,7 +557,9 @@ main_wait:
 ; (measured) cycles of it.
 .proc draw
     lda staged
-    beq @none
+    bne :+
+    rts                         ; nothing staged
+:
     ldx #1
     stx from
     dex
@@ -520,12 +573,17 @@ main_wait:
     beq @group
     cmp #NESP_TERM_RUN_FONT
     beq @font
+    cmp #NESP_TERM_RUN_AHEAD
+    beq @ahead
     ; Any other run, as it is: its length from its kind.
     ldy #2
     cmp #NESP_TERM_RUN_SCROLL
     beq @copy
+    cmp #NESP_TERM_RUN_STEP
+    beq @copy
     iny
-    bcs @copy                   ; the cursor
+    cmp #NESP_TERM_RUN_CURSOR
+    beq @copy
     cmp #NESP_TERM_RUN_FILL
     bcc @counted
     iny                         ; a fill: its byte
@@ -550,6 +608,23 @@ main_wait:
 @group:
     jsr draw_groups
     jmp @run
+@ahead:                         ; names for the next step, kept: drawing's alone
+    lda nesp_reply + 2,x
+    sta count
+    lda nesp_reply + 1,x
+    tay
+@ahead_name:
+    lda nesp_reply + 3,x
+    sta ahead,y
+    inx
+    iny
+    dec count
+    bne @ahead_name
+    inx
+    inx
+    inx
+    stx from
+    jmp @run
 @font:                          ; the font, for the groups after it: drawing's alone
     lda nesp_reply + 1,x
     asl a
@@ -572,38 +647,36 @@ main_wait:
     rts
 .endproc
 
-; A run of groups at nesp_reply + from: each drawn into GROUP_BYTES of the
-; page at out. A group's three tiles are its four characters' rows joined:
+; A run of groups at nesp_reply + from, into the page at out. A group is
+; its 4 codes, then each of its 3 tiles' number and how it is drawn
+; (TERM_HOW_*). Its three tiles are its characters' rows joined:
 ;   tile 0: a | b >> 6    tile 1: b << 2 | c >> 4    tile 2: c << 4 | d >> 2
-; each character's 6 pixels in bits 7 to 2 (the font's). The tiles go to
-; their numbers and planes in the run's pattern table (layout's tables).
+; each character's 6 pixels in bits 7 to 2 (the font's), and each plane of
+; a tile is the joined row with only the bits of the characters in it
+; (mask0, mask1). All three are drawn; a tile with TERM_HOW_DRAW goes to
+; the page, a tile of 16 bytes at its number in the run's pattern table,
+; and the rest to nowhere. Then the group's names, a copy of 3, unless the
+; run is TERM_TILES_ONLY.
 .proc draw_groups
-    lda nesp_reply + 1,x        ; the ring row, and the table in bit 7
-    and #$7F
+    lda nesp_reply + 1,x        ; the ring row, TERM_SECOND, TERM_TILES_ONLY
+    sta where
+    and #$3F
     tay
-    lda row_tile,y
-    sta first_tile
-    lda row_tiles_lo,y
-    sta tiles
-    lda nesp_reply + 1,x
-    and #$80
-    lsr a
-    lsr a
-    lsr a                       ; >$1000 for the second table
-    ora row_tiles_hi,y
-    sta tiles + 1
-    lda row_names_lo,y
+    lda nesp_reply + 2,x        ; the first group: its names 3 a group on
+    sta joined
+    asl a
+    adc joined                  ; carry clear: under 30
+    adc row_names_lo,y
     sta names
     lda row_names_hi,y
+    adc #0
     sta names + 1
-    tya                         ; the layout by bit 1 of the row: its squares' palettes
-    and #2
-    beq @layout
-    lda #NESP_TERM_GROUPS
-@layout:
-    clc
-    adc nesp_reply + 2,x        ; the first group
-    sta layout
+    lda where
+    and #NESP_TERM_SECOND
+    lsr a
+    lsr a
+    lsr a                       ; $10: the second table, at $1000
+    sta table_hi
     lda nesp_reply + 3,x
     sta count
     txa
@@ -611,48 +684,6 @@ main_wait:
     adc #4
     sta from
 @group:
-    ldy out
-    ldx layout
-    lda #NESP_TERM_RUN_GROUP
-    sta page,y
-.repeat 3, t
-    lda tiles + 1
-    sta page + 1 + 10 * t,y
-    lda .ident(.sprintf("tile_offset_%d", t)),x
-    clc
-    adc tiles
-    sta page + 2 + 10 * t,y
-    bcc :+
-    lda tiles + 1
-    adc #0                      ; carry set: one more
-    sta page + 1 + 10 * t,y
-:
-.endrepeat
-    lda names + 1
-    sta page + 31,y
-    lda group_column,x
-    clc
-    adc names
-    sta page + 32,y
-    bcc :+
-    lda names + 1
-    adc #0
-    sta page + 31,y
-:
-.repeat 3, t
-    lda .ident(.sprintf("tile_rank_%d", t)),x
-    clc
-    adc first_tile
-    sta page + 33 + t,y
-.endrepeat
-    tya
-    clc
-    adc #3
-    sta tile
-    adc #10
-    sta tile + 2
-    adc #10
-    sta tile + 4
     ldx from
 .repeat 4, c
     ldy nesp_reply + c,x
@@ -663,44 +694,137 @@ main_wait:
     adc font_page
     sta glyph + 2 * c + 1
 .endrepeat
+.repeat 3, t
+    lda nesp_reply + CODES + 2 * t,x
+    sta name + t
+    lda nesp_reply + CODES + 1 + 2 * t,x
+    sta how + t
+.endrepeat
+.repeat 3, t
+    lda how + t
+    and #$0F
+    tay
+    lda .ident(.sprintf("plane0_%d", t)),y
+    sta mask0 + t
+    lda .ident(.sprintf("plane1_%d", t)),y
+    sta mask1 + t
+    lda how + t
+    bmi :+
+    lda #<nowhere
+    sta tile + 2 * t
+    lda #<(nowhere + 8)
+    sta plane1 + 2 * t
+    lda #>nowhere
+    sta tile + 2 * t + 1
+    sta plane1 + 2 * t + 1
+    jmp :++
+:
+    ldy out
+    lda #NESP_TERM_RUN_GROUP    ; in the page, a tile
+    sta page,y
+    lda name + t
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    ora table_hi
+    sta page + 1,y
+    lda name + t
+    asl a
+    asl a
+    asl a
+    asl a
+    sta page + 2,y
+    tya
+    clc
+    adc #3
+    sta tile + 2 * t
+    adc #8
+    sta plane1 + 2 * t
+    adc #8
+    sta out
+    lda #>page
+    sta tile + 2 * t + 1
+    sta plane1 + 2 * t + 1
+:
+.endrepeat
     ldy #7
 @row:
     lda (glyph + 2),y           ; b
     tax
     lda (glyph),y               ; a
     ora right_6,x
+    sta row_bits
+    and mask0
     sta (tile),y
+    lda row_bits
+    and mask1
+    sta (plane1),y
     lda left_2,x
     sta joined
     lda (glyph + 4),y           ; c
     tax
     lda right_4,x
     ora joined
+    sta row_bits
+    and mask0 + 1
     sta (tile + 2),y
+    lda row_bits
+    and mask1 + 1
+    sta (plane1 + 2),y
     lda left_4,x
     sta joined
     lda (glyph + 6),y           ; d
     lsr a
     lsr a
     ora joined
+    sta row_bits
+    and mask0 + 2
     sta (tile + 4),y
+    lda row_bits
+    and mask1 + 2
+    sta (plane1 + 4),y
     dey
     bpl @row
+    bit where                   ; TERM_TILES_ONLY: no names
+    bvs @named
+    ldy out
+    lda names + 1
+    sta page,y
+    lda names
+    sta page + 1,y
+    lda #3
+    sta page + 2,y
+    lda name
+    sta page + 3,y
+    lda name + 1
+    sta page + 4,y
+    lda name + 2
+    sta page + 5,y
+    tya
+    clc
+    adc #NAMES_PAGE
+    sta out
+@named:
+    lda names
+    clc
+    adc #3
+    sta names
+    bcc :+
+    inc names + 1
+:
     lda from
     clc
-    adc #4
+    adc #NESP_TERM_GROUP_BYTES
     sta from
-    lda out
-    clc
-    adc #GROUP_BYTES
-    sta out
-    inc layout
     dec count
     beq @end
     jmp @group
 @end:
     rts
 .endproc
+.assert NESP_TERM_TILES_ONLY = $40, error, "draw_groups tests it with bit"
+.assert NESP_TERM_HOW_DRAW = $80, error, "draw_groups tests it with bmi"
 
 ; The split: the rows below it from the second pattern table. Wait for the
 ; last frame's hit to clear at the pre-render line, then for this frame's,
@@ -746,21 +870,6 @@ main_wait:
 
 .segment "RODATA"
 
-; The layout (term.c's, and term_ppu.py's): ring row r's first tile is
-; TERM_FIRST + 15 * (r % 15), and column c (0 to 29) of it is tile c / 2
-; after that, in plane (r / 2 + (c + 1) / 2) % 2.
-row_tile:
-.repeat NESP_TERM_RING, r
-    .byte NESP_TERM_FIRST + NESP_TERM_ROW_TILES * (r .mod NESP_TERM_ROW_TILES)
-.endrepeat
-row_tiles_lo:
-.repeat NESP_TERM_RING, r
-    .byte <(16 * (NESP_TERM_FIRST + NESP_TERM_ROW_TILES * (r .mod NESP_TERM_ROW_TILES)))
-.endrepeat
-row_tiles_hi:
-.repeat NESP_TERM_RING, r
-    .byte >(16 * (NESP_TERM_FIRST + NESP_TERM_ROW_TILES * (r .mod NESP_TERM_ROW_TILES)))
-.endrepeat
 row_names_lo:
 .repeat NESP_TERM_RING, r
     .byte <($2000 + 32 * r + 1)
@@ -770,33 +879,40 @@ row_names_hi:
     .byte >($2000 + 32 * r + 1)
 .endrepeat
 
-; By the layout (bit 1 of the row: the first NESP_TERM_GROUPS for 0, the
-; next for 1) and the group: each of its tiles' place in the row's block,
-; 16 a tile and 8 for plane 1, and its number after the row's first.
-.macro by_group name, t, what
+; A step's, by the new scroll s (the ring's row at the top): the row
+; leaving the top, s + 1, has its names cleared; the mark leaves the row
+; that was the split's, s + 10, for s + 11 (TERM_TOP + TERM_SPLIT - 1), the
+; row crossing the split, which has the names kept written first.
+.macro row_address name, part, plus, column
 name:
-  .repeat 2, q
-    .repeat NESP_TERM_GROUPS, g
-      .if what
-        .byte (3 * g + t) / 2
-      .else
-        .byte 16 * ((3 * g + t) / 2) + 8 * ((q + (3 * g + t + 1) / 2) .mod 2)
-      .endif
-    .endrepeat
+  .repeat NESP_TERM_RING, s
+    .byte part($2000 + 32 * ((s + plus) .mod NESP_TERM_RING) + column)
   .endrepeat
 .endmacro
-by_group tile_offset_0, 0, 0
-by_group tile_offset_1, 1, 0
-by_group tile_offset_2, 2, 0
-by_group tile_rank_0, 0, 1
-by_group tile_rank_1, 1, 1
-by_group tile_rank_2, 2, 1
-group_column:
-.repeat 2, q
-  .repeat NESP_TERM_GROUPS, g
-    .byte 3 * g
+row_address leaving_lo, <, NESP_TERM_TOP - 1, 1
+row_address leaving_hi, >, NESP_TERM_TOP - 1, 1
+row_address old_mark_lo, <, NESP_TERM_TOP + NESP_TERM_SPLIT - 2, 31
+row_address old_mark_hi, >, NESP_TERM_TOP + NESP_TERM_SPLIT - 2, 31
+row_address crossing_lo, <, NESP_TERM_TOP + NESP_TERM_SPLIT - 1, 1
+row_address crossing_hi, >, NESP_TERM_TOP + NESP_TERM_SPLIT - 1, 1
+
+; Each tile's bits of its two characters in each plane, by how it is drawn
+; (TERM_HOW_*, its low 4 bits): tile 0 has the left character in bits 7 to
+; 2 and the right in 1 and 0; tile 1, 7 to 4 and 3 to 0; tile 2, 7 and 6
+; and 5 to 0.
+.macro plane_masks name, plane, left, right
+name:
+  .repeat 16, h
+    .byte (((h >> plane) & 1) * left) | (((h >> (plane + 2)) & 1) * right)
   .endrepeat
-.endrepeat
+.endmacro
+plane_masks plane0_0, 0, $FC, $03
+plane_masks plane1_0, 1, $FC, $03
+plane_masks plane0_1, 0, $F0, $0F
+plane_masks plane1_1, 1, $F0, $0F
+plane_masks plane0_2, 0, $C0, $3F
+plane_masks plane1_2, 1, $C0, $3F
+.assert NESP_TERM_HOW_LEFT_0 = 1 && NESP_TERM_HOW_LEFT_1 = 2 && NESP_TERM_HOW_RIGHT_0 = 4 && NESP_TERM_HOW_RIGHT_1 = 8, error, "plane_masks' bits"
 
 font_lo:
 .repeat 256, code

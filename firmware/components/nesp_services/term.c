@@ -16,28 +16,25 @@
  *   scrolled is the scroll one row on. Border rows are blank in the
  *   nametable, always: a row's names are cleared as it leaves the text.
  * - Columns 1 to 30 are the text. Column 0 is blank, and column 31 has
- *   the mark that sprite 0 hits, in every row.
+ *   the mark that sprite 0 hits, in the split's row alone.
  * - A line is 10 groups of 4 characters, and a group is 3 tiles: the
- *   console's unit of drawing. Given its 4 codes it draws its 3 tiles and
- *   writes their 3 names in one vblank.
+ *   console's unit of drawing. Given its 4 codes, and for each tile its
+ *   number and its two characters' colours, it draws the tiles that are
+ *   new and writes the 3 names, in one vblank.
  * - The top TERM_SPLIT rows of text are drawn from the first pattern
  *   table, the rest from the second: the console changes table at sprite
  *   0's hit, on the last line of the top rows, a place on the screen that
  *   does not move.
- * - Each tile holds two pictures of one bit a pixel, one in each plane.
- *   A square of 16 by 16 pixels has a palette that shows one plane: the
- *   squares alternate, as a chessboard, and so the attributes never
- *   change.
- * - Each ring row has its own TERM_ROW_TILES tile numbers, the same in
- *   both pattern tables, and a tile of the row is always the same number
- *   and plane. So a group's names are its tiles' numbers, or 0 (the blank
- *   tile) where it is blank. Rows n and n + 15 share numbers, and are
- *   never in the same table on the screen.
+ * - Each tile is a picture of its own in both planes, each pixel its
+ *   character's colour as its square's palette has it (colour, below).
+ *   The tiles are the nesp32's to hand out, each table's for the rows it
+ *   shows; places with the same picture share a tile (tiles, below).
  *
- * So a line scrolled moves no row's names. The one row that crosses the
- * split, from the bottom table to the top, has its groups drawn in the
- * top table first, where its numbers are free; then one batch clears the
- * names of the row leaving the top and moves the scroll, in one vblank.
+ * So a line scrolled moves no row's names but the one row that crosses
+ * the split, from the bottom table to the top: it has its tiles drawn in
+ * the top table first, without its names, and the console is given the
+ * names to keep; then a step, in one vblank, has the console write them,
+ * clear the names of the row leaving the top and move the mark.
  *
  * A batch is runs, each a byte saying what it is (TERM_RUN_*) and what it
  * takes: groups to draw, a copy to the PPU, a copy down a nametable
@@ -49,13 +46,8 @@
 #include <string.h>
 
 #include "nesp_services.h"
+#include "term_font.h"
 
-/* Rows n and n + 15 of the ring share their tile numbers, so no table may
- * show more than 15 rows of text, nor the top one the row crossing into it
- * beside its own: */
-_Static_assert(NESP_TERM_SPLIT >= NESP_TERM_ROWS - NESP_TERM_ROW_TILES
-               && NESP_TERM_SPLIT <= NESP_TERM_ROW_TILES - 1,
-               "a pattern table would show two rows that share tiles");
 _Static_assert(NESP_TERM_HIT_Y == 8 * (NESP_TERM_TOP + NESP_TERM_SPLIT) - 2,
                "sprite 0's dot is on the last line of the top table's rows");
 _Static_assert(NESP_TERM_GROUPS * NESP_TERM_CODES == NESP_TERM_COLUMNS, "a line is its groups");
@@ -68,13 +60,11 @@ _Static_assert(NESP_TERM_CODES == 4, "4 characters of 6 are 3 tiles of 8");
 #define PALETTE 0x3F00
 #define HEAD 3                      /* a run's first byte, the address's low byte, the count */
 #define GROUP_HEAD 4                /* a group run's: its kind, the row, the first group, the count */
-#define STEP (HEAD + 1 + 2)         /* a step's fill of the names, and its scroll */
-#define ROOM_LEAST (GROUP_HEAD + NESP_TERM_CODES + STEP)
+#define ROOM_LEAST (GROUP_HEAD + NESP_TERM_GROUP_BYTES + 2)
 #define BLANK 0x20                  /* the code of a space, ASCII's and a C64's screen code alike */
 #define NO_CURSOR 0xFF
 #define BACKGROUND 0x02             /* dark blue, and the text light blue, as a C64's */
 #define TEXT 0x21
-#define SQUARES 0x14                /* an attribute byte: the chessboard of palettes 0 and 1 */
 #define LIGHT_BLUE 14               /* a C64's colour as it starts: TEXT */
 #define WATCH_MS 2000
 
@@ -105,15 +95,13 @@ static const uint16_t demo_rates[] = {120, 240, 480, 960};
 #define DEMO_RATE 240               /* 2400 baud */
 #define DEMO_AHEAD 256              /* the most it keeps waiting for the terminal */
 
-static const uint8_t spaces[NESP_TERM_CODES] = {BLANK, BLANK, BLANK, BLANK};
-
 /* --- the batch being made ------------------------------------------------------ */
 
 typedef struct {
     uint8_t *out;
     size_t len;
     size_t room;
-    size_t work;                    /* what is left of the console's vblank, in groups */
+    size_t work;                    /* what is left of the console's vblank, in tiles */
 } batch_t;
 
 static bool fits(const batch_t *batch, size_t bytes, size_t work)
@@ -191,35 +179,31 @@ static unsigned ring_row(uint32_t line)
     return (unsigned)((line + NESP_TERM_TOP) % NESP_TERM_RING);
 }
 
-/* The plane a tile of the text shows, by its ring row and its column of
- * the text (0 to 29: the nametable's 1 to 30). The console has the rest of
- * the layout, which tile each column is. */
-static unsigned plane_of(unsigned row, unsigned column)
+/* The ring row with the mark sprite 0 hits: the top table's last row of
+ * text, with this line at the top of the screen. */
+static unsigned mark_row(uint32_t shown)
 {
-    return ((row >> 1) + ((column + 1) >> 1)) & 1;
+    return ring_row(shown + NESP_TERM_SPLIT - 1);
 }
 
 /* --- the fixed part, sent first ------------------------------------------------ */
 
 static const uint8_t palette[32] = {
-    BACKGROUND, TEXT, BACKGROUND, TEXT,         /* palette 0 shows plane 0 */
-    BACKGROUND, BACKGROUND, TEXT, TEXT,         /* palette 1 shows plane 1 */
+    BACKGROUND, TEXT, BACKGROUND, BACKGROUND,   /* palette 0: light blue, as a C64 starts */
     BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND,
     BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND,
-    BACKGROUND, TEXT, TEXT, TEXT,               /* the sprites: the cursor */
-    BACKGROUND, TEXT, TEXT, TEXT,
+    BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND,
+    BACKGROUND, TEXT, TEXT, TEXT,               /* the sprites': the cursor */
+    BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND, /* sprite 0, over the mark */
     BACKGROUND, TEXT, TEXT, TEXT,
     BACKGROUND, TEXT, TEXT, TEXT,
 };
 
-/* Tiles 1 and 2, the marks: a dot at the bottom left, in plane 0 and in
- * plane 1. A mark is in the right border column, in the square with the
- * text's column 29, and is the one with the dot in the plane its palette
- * does not show: lit for sprite 0's hit, and the background's colour. */
-static const uint8_t marks[32] = {
-    0, 0, 0, 0, 0, 0, 0, 0x80, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80,
-};
+/* Tile 1 of each table, the mark: a dot at the bottom left, in plane 0. It
+ * is in the right border column of the split's row alone, and is lit in
+ * its square's first colour; sprite 0, in front of it, hides it under a
+ * dot of the background's. */
+static const uint8_t mark[16] = {0, 0, 0, 0, 0, 0, 0, 0x80};
 
 /* Tiles $FE and $FF of the second table, the sprites': sprite 0's dot at
  * its top left, and the cursor, a block as wide as a character. */
@@ -227,12 +211,6 @@ static const uint8_t sprites[32] = {
     0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0, 0, 0, 0, 0, 0, 0, 0,
 };
-
-static uint8_t mark_of(unsigned row)
-{
-    unsigned shown = plane_of(row, TILES - 1);
-    return (uint8_t)(NESP_TERM_MARK_TILE + 1 - shown);
-}
 
 typedef struct {
     uint8_t kind;
@@ -242,23 +220,21 @@ typedef struct {
     uint8_t value;
 } part_t;
 
-enum { PART_PALETTE, PART_ATTRIBUTES, PART_MARKS_0, PART_MARKS_1, PART_SPRITES, PART_COLUMN,
+enum { PART_PALETTE, PART_ATTRIBUTES, PART_MARK_0, PART_MARK_1, PART_SPRITES, PART_MARK_NAME,
        PART_SCROLL, PARTS };
 
 /* Send what is left of the fixed part. True once all of it has gone. */
 static bool send_setup(nesp_term_console_t *console, batch_t *batch)
 {
-    uint8_t column[NESP_TERM_RING];
-    for (unsigned row = 0; row < NESP_TERM_RING; row++) {
-        column[row] = mark_of(row);
-    }
+    static const uint8_t mark_name = NESP_TERM_MARK_TILE;
     const part_t parts[PARTS] = {
         {NESP_TERM_RUN_COPY, PALETTE, 32, palette, 0},
-        {NESP_TERM_RUN_FILL, ATTRIBUTES, 64, NULL, SQUARES},
-        {NESP_TERM_RUN_COPY, 16 * NESP_TERM_MARK_TILE, 32, marks, 0},
-        {NESP_TERM_RUN_COPY, TABLE + 16 * NESP_TERM_MARK_TILE, 32, marks, 0},
+        {NESP_TERM_RUN_FILL, ATTRIBUTES, 64, NULL, 0},
+        {NESP_TERM_RUN_COPY, 16 * NESP_TERM_MARK_TILE, 16, mark, 0},
+        {NESP_TERM_RUN_COPY, TABLE + 16 * NESP_TERM_MARK_TILE, 16, mark, 0},
         {NESP_TERM_RUN_COPY, TABLE + 16 * NESP_TERM_HIT_TILE, 32, sprites, 0},
-        {NESP_TERM_RUN_DOWN, NAMES + 31, NESP_TERM_RING, column, 0},
+        {NESP_TERM_RUN_COPY, (uint16_t)(NAMES + 32 * mark_row(console->at.shown) + 31), 1,
+         &mark_name, 0},
         {NESP_TERM_RUN_SCROLL, 0, 1, NULL, 0},
     };
     uint16_t at = 0;
@@ -278,8 +254,7 @@ static bool send_setup(nesp_term_console_t *console, batch_t *batch)
                 return false;
             }
         } else {
-            size_t step = part->kind == NESP_TERM_RUN_DOWN ? 32 : 1;
-            size_t sent = copy(batch, part->kind, (uint16_t)(part->address + done * step),
+            size_t sent = copy(batch, part->kind, (uint16_t)(part->address + done),
                                part->data + done, part->count - done);
             if (sent < part->count - done) {
                 console->at.setup = (uint16_t)(console->at.setup + sent);
@@ -292,117 +267,21 @@ static bool send_setup(nesp_term_console_t *console, batch_t *batch)
     return true;
 }
 
-/* --- groups -------------------------------------------------------------------- */
+/* --- what the text is ------------------------------------------------------------ */
+
+/* A key of some bytes, to know when they change (FNV-1a); never 0. */
+static uint32_t key_of(uint32_t key, const void *data, size_t len)
+{
+    const uint8_t *bytes = data;
+    for (size_t at = 0; at < len; at++) {
+        key = (key ^ bytes[at]) * 16777619u;
+    }
+    return key ? key : 1;
+}
+
+#define KEY_START 2166136261u
 
 typedef uint8_t group_t[NESP_TERM_CODES];
-
-static bool blank(const group_t codes)
-{
-    return memcmp(codes, spaces, NESP_TERM_CODES) == 0;
-}
-
-/* The piece a column of the text (0 to 29) of a ring row is, in a table:
- * its tile is the row's first and column / 2 after, in plane_of. */
-static nesp_term_piece_t *piece_of(nesp_term_console_t *console, unsigned table, unsigned row,
-                                   unsigned column)
-{
-    return &console->pieces[table][row % NESP_TERM_ROW_TILES][column / 2][plane_of(row, column)];
-}
-
-static bool piece_is(const nesp_term_piece_t *piece, const group_t codes, unsigned part)
-{
-    if (piece->part == NESP_TERM_NO_PART) {
-        return blank(codes);
-    }
-    if (piece->part == NESP_TERM_STALE_PART) {
-        return false;
-    }
-    return piece->part == part && memcmp(piece->codes, codes, NESP_TERM_CODES) == 0;
-}
-
-/* Whether a group of a ring row shows these codes in a table: its tiles
- * have drawn them, and its names are there; or they are blank, and its
- * names are not. */
-static bool showing(nesp_term_console_t *console, unsigned row, unsigned table, unsigned group,
-                    const group_t codes)
-{
-    if (!console->named[row][group]) {
-        return blank(codes);
-    }
-    for (unsigned part = 0; part < 3; part++) {
-        if (!piece_is(piece_of(console, table, row, 3 * group + part), codes, part)) {
-            return false;
-        }
-    }
-    return true;
-}
-
-/* Bring the groups of a ring row marked in `need` to `want`, in a table:
- * those to be blank by clearing their names, the rest drawn. Left to
- * right, as far as the batch goes. True if all of them are done. */
-static bool send_row(nesp_term_console_t *console, batch_t *batch, unsigned row, unsigned table,
-                     const group_t want[NESP_TERM_GROUPS], const bool need[NESP_TERM_GROUPS])
-{
-    unsigned group = 0;
-    while (group < NESP_TERM_GROUPS) {
-        if (!need[group]) {
-            group++;
-            continue;
-        }
-        bool clear = blank(want[group]);
-        unsigned end = group + 1;
-        if (clear) {                /* and over blank groups already clear: one fill */
-            while (end < NESP_TERM_GROUPS && blank(want[end])
-                   && (need[end] || !console->named[row][end])) {
-                end++;
-            }
-        } else {
-            while (end < NESP_TERM_GROUPS && need[end] && !blank(want[end])) {
-                end++;
-            }
-        }
-        unsigned count = end - group;
-        if (clear) {
-            if (!fill(batch, (uint16_t)(NAMES + 32 * row + 1 + 3 * group), (uint8_t)(3 * count),
-                      0)) {
-                return false;
-            }
-            memset(&console->named[row][group], false, count);
-        } else {
-            size_t room = batch->room - batch->len;
-            size_t fit = room < GROUP_HEAD ? 0 : (room - GROUP_HEAD) / NESP_TERM_CODES;
-            if (fit > batch->work) {
-                fit = batch->work;
-            }
-            if (fit > count) {
-                fit = count;
-            }
-            if (fit == 0) {
-                return false;
-            }
-            batch->out[batch->len++] = NESP_TERM_RUN_GROUP;
-            batch->out[batch->len++] = (uint8_t)(row | (table ? 0x80 : 0));
-            batch->out[batch->len++] = (uint8_t)group;
-            batch->out[batch->len++] = (uint8_t)fit;
-            for (unsigned at = group; at < group + fit; at++) {
-                memcpy(batch->out + batch->len, want[at], NESP_TERM_CODES);
-                batch->len += NESP_TERM_CODES;
-                for (unsigned part = 0; part < 3; part++) {
-                    nesp_term_piece_t *piece = piece_of(console, table, row, 3 * at + part);
-                    memcpy(piece->codes, want[at], NESP_TERM_CODES);
-                    piece->part = (uint8_t)part;
-                }
-                console->named[row][at] = true;
-            }
-            batch->work -= fit;
-            if (fit < count) {
-                return false;
-            }
-        }
-        group = end;
-    }
-    return true;
-}
 
 /* The font the screen is drawn from: the settings screen's ASCII, or the
  * emulation's; PETSCII's set is the whole screen's, as on a C64. */
@@ -428,64 +307,52 @@ static void line_groups(const nesp_term_screen_t *screen, uint32_t line,
     memcpy(want, screen->cells[line % NESP_TERM_LINES], NESP_TERM_COLUMNS);
 }
 
-/* Bring a line of the text on the console's screen, at row `shown` of the
- * text, to the terminal's. True if it is there. */
-static bool send_line(nesp_term_screen_t *screen, batch_t *batch, unsigned shown)
+/* Each cell's colour, a C64's: the settings screen's are all light blue. */
+static void line_colours(const nesp_term_screen_t *screen, uint32_t line,
+                         uint8_t colours[NESP_TERM_COLUMNS])
 {
-    nesp_term_console_t *console = &screen->console;
-    uint32_t line = console->at.shown + shown;
-    unsigned row = ring_row(line);
-    unsigned table = shown < NESP_TERM_SPLIT ? 0 : 1;
-    group_t want[NESP_TERM_GROUPS];
-    bool need[NESP_TERM_GROUPS];
-    line_groups(screen, line, want);
-    for (unsigned group = 0; group < NESP_TERM_GROUPS; group++) {
-        need[group] = !showing(console, row, table, group, want[group]);
+    for (unsigned column = 0; column < NESP_TERM_COLUMNS; column++) {
+        colours[column] = screen->menu_on ? LIGHT_BLUE
+                                          : screen->colours[line % NESP_TERM_LINES][column] & 15;
     }
-    return send_row(console, batch, row, table, want, need);
 }
 
-/* The console's screen one line on, once the row that crosses the split
- * has its groups in the top table, which may take more than one batch.
- * True if it moved. */
-static bool send_step(nesp_term_screen_t *screen, batch_t *batch)
+static uint8_t glyph_row(uint8_t font, uint8_t code, unsigned y)
 {
-    nesp_term_console_t *console = &screen->console;
-    uint32_t line = console->at.shown + NESP_TERM_SPLIT;
-    unsigned row = ring_row(line);
-    group_t want[NESP_TERM_GROUPS];
-    bool need[NESP_TERM_GROUPS];
-    line_groups(screen, line, want);
-    /* Only the groups with their names: one drawn with its names still 0
-     * would show the bottom table's tiles of it at once, as they are. */
-    for (unsigned group = 0; group < NESP_TERM_GROUPS; group++) {
-        need[group] = console->named[row][group] && !showing(console, row, 0, group, want[group]);
+    uint8_t row = term_font[font][code & 0x7F][y];
+    return (code & NESP_TERM_REVERSED) ? (uint8_t)(row ^ 0xFC) : row;
+}
+
+/* Tile `part` (0 to 2) of a group: its two characters' pixels where the
+ * tile has them, the left one's and the right one's, as the console joins
+ * them (tile 0 is a | b >> 6, tile 1 b << 2 | c >> 4, tile 2 c << 4 | d >> 2). */
+static void halves(uint8_t font, const uint8_t codes[NESP_TERM_CODES], unsigned part,
+                   uint8_t left[8], uint8_t right[8])
+{
+    for (unsigned y = 0; y < 8; y++) {
+        left[y] = (uint8_t)(glyph_row(font, codes[part], y) << (2 * part));
+        right[y] = (uint8_t)(glyph_row(font, codes[part + 1], y) >> (6 - 2 * part));
     }
-    if (!send_row(console, batch, row, 0, want, need) || !fits(batch, STEP, 1)) {
-        return false;
-    }
-    unsigned leaving = ring_row(console->at.shown);
-    fill(batch, (uint16_t)(NAMES + 32 * leaving + 1), TILES, 0);
-    memset(console->named[leaving], false, sizeof(console->named[leaving]));
-    console->at.shown++;
-    scroll(console, batch);
-    return true;
 }
 
 /* --- colour ------------------------------------------------------------------------ */
 
-/* Version 1 of the plan's colour: one text colour a square of 16 by 16.
- * A square's palette must show its plane (the chessboard of plane_of): so
- * two of the four palettes show plane 0 (0 and 2) and two plane 1 (1 and
- * 3), each the background and a text colour. The two colours are the
- * whole screen's, the same for both planes (0 and 1 the first, 2 and 3 the
- * second): a pair for each plane would show one colour of the text in two,
- * square by square, as a chessboard (so it did, on the MiSTer). A square
- * takes the colour most of its characters' pixels have, or the nearer of
- * the two. The pair is held: a colour goes only when it is no longer on
- * the screen, or another has more than twice its pixels, so that what is
- * shown does not change colour line by line as the text comes. */
-#define CHALLENGE_LEAST 32          /* pixels a colour needs, besides twice, to take a place */
+/* Each tile of the text is a picture of its own in both planes, each
+ * pixel its character's colour as its square's palette has it: a square
+ * of 16 by 16 shows up to three colours, and the screen up to twelve.
+ *
+ * The four palettes are the screen's, chosen greedily (each the three
+ * colours that show the most pixels in their own colour) and held: a
+ * palette goes only when no square needs it, or another set of three would
+ * show more than twice the pixels it does, so that what is shown does not
+ * change colour line by line as the text comes. A square takes the palette
+ * that shows the most of its pixels right; a colour its palette lacks is
+ * shown as the nearest it has. */
+#define CHALLENGE_LEAST 32          /* pixels a set needs, besides twice, to take a palette */
+#define CANDIDATE_COLOURS 10        /* the most-used colours palettes are made of */
+_Static_assert(CANDIDATE_COLOURS * (CANDIDATE_COLOURS - 1) * (CANDIDATE_COLOURS - 2) / 6 <= 120,
+               "best_set's candidates");
+_Static_assert(NESP_TERM_SQUARES <= 256, "best_set lists squares in bytes");
 
 /* A C64's 16 colours, as the NES's nearest: black, white, red, cyan,
  * purple, green, blue, yellow, orange, brown, light red, dark grey, grey,
@@ -504,7 +371,7 @@ static const uint8_t c64_rgb[16][3] = {
 };
 
 #define SQUARES_ACROSS 16
-#define SQUARES_DOWN (NESP_TERM_RING / 2)
+#define NO_COLOUR 16
 
 static unsigned distance(unsigned a, unsigned b)
 {
@@ -516,121 +383,296 @@ static unsigned distance(unsigned a, unsigned b)
     return sum;
 }
 
-/* Whether a cell lights any pixel: a space, and PETSCII's shifted space,
- * do not, reversed they do. */
-static bool lit(const nesp_term_screen_t *screen, uint8_t cell)
+/* The square a tile of the text is in: by ring row, and its column (0 to
+ * 29, the nametable's 1 to 30). */
+static unsigned square_of(unsigned row, unsigned column)
 {
-    if (screen->emulation == NESP_TERM_PETSCII && !screen->menu_on) {
-        return cell != BLANK && cell != 0x60;
-    }
-    return cell != BLANK;
+    return (row / 2) * SQUARES_ACROSS + (column + 1) / 2;
 }
 
-/* The colours the console's screen is to have: each square's palette, by
- * the attributes' bytes, and the four palettes' colours. */
-static void colours_wanted(const nesp_term_screen_t *screen, uint8_t palettes[4],
-                           uint8_t attributes[64], uint8_t pair[2])
+static unsigned palette_of(const uint8_t attributes[64], unsigned square)
 {
-    memcpy(pair, screen->console.at.pair, 2);
+    unsigned down = square / SQUARES_ACROSS, across = square % SQUARES_ACROSS;
+    unsigned shift = 2 * (2 * (down & 1) + (across & 1));
+    return (attributes[(down / 2) * 8 + across / 2] >> shift) & 3;
+}
+
+static void set_palette(uint8_t attributes[64], unsigned square, unsigned pick)
+{
+    unsigned down = square / SQUARES_ACROSS, across = square % SQUARES_ACROSS;
+    unsigned shift = 2 * (2 * (down & 1) + (across & 1));
+    unsigned index = (down / 2) * 8 + across / 2;
+    attributes[index] = (uint8_t)((attributes[index] & ~(3u << shift)) | (pick << shift));
+}
+
+/* A colour's index in a palette (1 to 3): its own, or the nearest's. */
+static unsigned index_in(const uint8_t colours[3], unsigned colour)
+{
+    unsigned best = 0, far = ~0u;
+    for (unsigned at = 0; at < 3; at++) {
+        if (colours[at] == colour) {
+            return at + 1;
+        }
+    }
+    for (unsigned at = 0; at < 3; at++) {
+        if (colours[at] != NO_COLOUR && distance(colour, colours[at]) < far) {
+            best = at;
+            far = distance(colour, colours[at]);
+        }
+    }
+    return best + 1;
+}
+
+/* Each square's lit pixels by colour, on the screen the console is to show. */
+static void tally_squares(nesp_term_screen_t *screen)
+{
     const nesp_term_console_t *console = &screen->console;
-    /* Each square's colour, the one most of its pixels lit have (16: none
-     * lit); and each plane's pixels by colour, over its squares. A row of
-     * squares at a time: its two lines, if the console shows them. */
-    uint8_t mine[SQUARES_DOWN][SQUARES_ACROSS];
-    uint32_t used[16] = {0};            /* the screen's lit pixels, by colour */
-    for (unsigned down = 0; down < SQUARES_DOWN; down++) {
-        uint8_t tally[SQUARES_ACROSS][16];          /* at most 32 pixels a square */
-        memset(tally, 0, sizeof(tally));
-        for (unsigned half = 0; half < 2; half++) {
-            /* The line in ring row 2 * down + half, if the console shows one. */
-            unsigned shown = (2 * down + half + NESP_TERM_RING - ring_row(console->at.shown))
-                             % NESP_TERM_RING;
-            if (shown >= NESP_TERM_ROWS) {
-                continue;
+    uint8_t font = screen_font(screen);
+    memset(screen->tally, 0, sizeof(screen->tally));
+    memset(screen->present, 0, sizeof(screen->present));
+    for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
+        uint32_t line = console->at.shown + shown;
+        unsigned row = ring_row(line);
+        group_t codes[NESP_TERM_GROUPS];
+        uint8_t colours[NESP_TERM_COLUMNS];
+        line_groups(screen, line, codes);
+        line_colours(screen, line, colours);
+        for (unsigned column = 0; column < TILES; column++) {
+            unsigned group = column / 3, part = column % 3;
+            uint8_t left[8], right[8];
+            halves(font, codes[group], part, left, right);
+            unsigned square = square_of(row, column);
+            unsigned counts[2] = {0, 0};
+            for (unsigned y = 0; y < 8; y++) {
+                counts[0] += (unsigned)__builtin_popcount(left[y]);
+                counts[1] += (unsigned)__builtin_popcount(right[y]);
             }
-            uint32_t line = console->at.shown + shown;
-            const uint8_t *cells = screen->menu_on ? screen->menu_cells[shown]
-                                                   : screen->cells[line % NESP_TERM_LINES];
-            const uint8_t *colours = screen->colours[line % NESP_TERM_LINES];
-            for (unsigned column = 0; column < NESP_TERM_COLUMNS; column++) {
-                if (!lit(screen, cells[column])) {
+            for (unsigned side = 0; side < 2; side++) {
+                if (counts[side] == 0) {
                     continue;
                 }
-                unsigned colour = screen->menu_on ? LIGHT_BLUE : colours[column] & 15;
-                unsigned left = 6 * column + 8;     /* its pixels in the nametable's */
-                for (unsigned x = left; x < left + 6; x++) {
-                    tally[x / 16][colour]++;
-                }
-            }
-        }
-        for (unsigned across = 0; across < SQUARES_ACROSS; across++) {
-            unsigned best = 16;
-            for (unsigned colour = 0; colour < 16; colour++) {
-                if (tally[across][colour] > 0
-                    && (best == 16 || tally[across][colour] > tally[across][best])) {
-                    best = colour;
-                }
-            }
-            mine[down][across] = (uint8_t)best;
-            for (unsigned colour = 0; colour < 16; colour++) {
-                used[colour] += tally[across][colour];
+                unsigned colour = colours[4 * group + part + side];
+                unsigned sum = screen->tally[square][colour] + counts[side];
+                screen->tally[square][colour] = (uint8_t)(sum > 255 ? 255 : sum);
+                screen->present[square] |= (uint16_t)(1u << colour);
             }
         }
     }
-    /* The pair: those it has that are still on the screen, a free place to
-     * the most used, and the least of the two given up to a colour with
-     * more than twice its pixels. */
-    for (unsigned at = 0; at < 2; at++) {
-        if (pair[at] < 16 && used[pair[at]] == 0) {
-            pair[at] = 16;
+}
+
+/* A square's pixels a set of colours shows in their own colour. */
+static unsigned right_of(const nesp_term_screen_t *screen, unsigned square, uint16_t set)
+{
+    unsigned sum = 0;
+    for (unsigned bits = set & screen->present[square]; bits; bits &= bits - 1) {
+        sum += screen->tally[square][__builtin_ctz(bits)];
+    }
+    return sum;
+}
+
+/* Over the screen, the pixels shown right with these sets, each square
+ * taking its best: all four but `skip` (4: none), and `extra` (0: none). */
+static uint32_t shown_right(const nesp_term_screen_t *screen, const uint16_t sets[4],
+                            unsigned skip, uint16_t extra)
+{
+    uint32_t sum = 0;
+    for (unsigned square = 0; square < NESP_TERM_SQUARES; square++) {
+        if (screen->present[square] == 0) {
+            continue;
+        }
+        unsigned best = extra ? right_of(screen, square, extra) : 0;
+        for (unsigned at = 0; at < 4; at++) {
+            if (at != skip && sets[at]) {
+                unsigned right = right_of(screen, square, sets[at]);
+                best = right > best ? right : best;
+            }
+        }
+        sum += best;
+    }
+    return sum;
+}
+
+/* The best set of three to have beside the sets but `skip`: the most
+ * pixels shown right with it, into *best. 0 if none adds any. */
+static uint16_t best_set(const nesp_term_screen_t *screen, const uint16_t sets[4], unsigned skip,
+                         uint32_t *best)
+{
+    uint32_t used[16] = {0};
+    for (unsigned square = 0; square < NESP_TERM_SQUARES; square++) {
+        for (unsigned bits = screen->present[square]; bits; bits &= bits - 1) {
+            unsigned colour = (unsigned)__builtin_ctz(bits);
+            used[colour] += screen->tally[square][colour];
         }
     }
-    for (;;) {
-        unsigned best = 16;
+    uint8_t top[CANDIDATE_COLOURS];
+    unsigned count = 0;
+    while (count < CANDIDATE_COLOURS) {
+        unsigned most = NO_COLOUR;
         for (unsigned colour = 0; colour < 16; colour++) {
-            if (used[colour] > 0 && colour != pair[0] && colour != pair[1]
-                && (best == 16 || used[colour] > used[best])) {
-                best = colour;
+            if (used[colour] > 0 && (most == NO_COLOUR || used[colour] > used[most])) {
+                most = colour;
             }
         }
-        if (best == 16) {
+        if (most == NO_COLOUR) {
             break;
         }
-        unsigned place = pair[0] == 16 ? 0 : pair[1] == 16 ? 1
-                         : used[pair[0]] <= used[pair[1]] ? 0 : 1;
-        if (pair[place] < 16 && used[best] <= 2 * used[pair[place]] + CHALLENGE_LEAST) {
+        top[count++] = (uint8_t)most;
+        used[most] = 0;
+    }
+    /* Each square's best of the other sets, once; and the squares with
+     * anything lit, in a list. */
+    uint8_t lit[NESP_TERM_SQUARES];
+    uint16_t base[NESP_TERM_SQUARES];
+    unsigned squares = 0;
+    uint32_t without = 0;
+    for (unsigned square = 0; square < NESP_TERM_SQUARES; square++) {
+        if (screen->present[square] == 0) {
+            continue;
+        }
+        unsigned most = 0;
+        for (unsigned at = 0; at < 4; at++) {
+            if (at != skip && sets[at]) {
+                unsigned right = right_of(screen, square, sets[at]);
+                most = right > most ? right : most;
+            }
+        }
+        lit[squares] = (uint8_t)square;
+        base[squares++] = (uint16_t)most;
+        without += most;
+    }
+    uint16_t chosen = 0;
+    *best = without;
+    uint16_t candidates[120];       /* the sets of three of 10, or the one of fewer */
+    unsigned candidate_count = 0;
+    if (count <= 3) {
+        uint16_t all = 0;
+        for (unsigned at = 0; at < count; at++) {
+            all |= (uint16_t)(1u << top[at]);
+        }
+        if (all) {
+            candidates[candidate_count++] = all;
+        }
+    } else {
+        for (unsigned a = 0; a < count; a++) {
+            for (unsigned b = a + 1; b < count; b++) {
+                for (unsigned c = b + 1; c < count; c++) {
+                    candidates[candidate_count++] =
+                        (uint16_t)((1u << top[a]) | (1u << top[b]) | (1u << top[c]));
+                }
+            }
+        }
+    }
+    for (unsigned at = 0; at < candidate_count; at++) {
+        uint32_t right = 0;
+        for (unsigned index = 0; index < squares; index++) {
+            unsigned own = right_of(screen, lit[index], candidates[at]);
+            right += own > base[index] ? own : base[index];
+        }
+        if (right > *best) {
+            *best = right;
+            chosen = candidates[at];
+        }
+    }
+    return chosen;
+}
+
+/* A palette's colours to be a set: those it keeps where they are, so that
+ * squares with them need not be drawn again, and the new in the places
+ * left. */
+static void place_colours(uint8_t colours[3], uint16_t set)
+{
+    for (unsigned at = 0; at < 3; at++) {
+        if (colours[at] != NO_COLOUR && !(set & (1u << colours[at]))) {
+            colours[at] = NO_COLOUR;
+        }
+    }
+    for (unsigned colour = 0; colour < 16; colour++) {
+        if (!(set & (1u << colour)) || colours[0] == colour || colours[1] == colour
+            || colours[2] == colour) {
+            continue;
+        }
+        for (unsigned at = 0; at < 3; at++) {
+            if (colours[at] == NO_COLOUR) {
+                colours[at] = (uint8_t)colour;
+                break;
+            }
+        }
+    }
+}
+
+/* The colours the console's screen is to have: the four palettes, each
+ * three C64 colours (NO_COLOUR: none), and each square's palette, by the
+ * attributes' bytes. */
+static void colours_wanted(nesp_term_screen_t *screen, uint8_t palettes[4][3],
+                           uint8_t attributes[64])
+{
+    const nesp_term_console_t *console = &screen->console;
+    tally_squares(screen);
+    uint32_t key = key_of(KEY_START, screen->tally, sizeof(screen->tally));
+    key = key_of(key, console->at.palettes, sizeof(console->at.palettes));
+    key = key_of(key, console->at.attributes, sizeof(console->at.attributes));
+    if (key == screen->colour_key) {
+        memcpy(palettes, screen->colour_palettes, sizeof(screen->colour_palettes));
+        memcpy(attributes, screen->colour_attributes, sizeof(screen->colour_attributes));
+        return;
+    }
+    memcpy(palettes, console->at.palettes, sizeof(console->at.palettes));
+    uint16_t sets[4] = {0};
+    for (unsigned at = 0; at < 4; at++) {
+        for (unsigned place = 0; place < 3; place++) {
+            if (palettes[at][place] != NO_COLOUR) {
+                sets[at] |= (uint16_t)(1u << palettes[at][place]);
+            }
+        }
+    }
+    /* The palette that gives least (none, if no square needs it) to the set
+     * that would add the most, if that is more than twice what it gives:
+     * a palette no square needs is kept until another set takes it. */
+    for (unsigned round = 0; round < 4; round++) {
+        uint32_t all = shown_right(screen, sets, 4, 0);
+        unsigned weakest = 0;
+        uint32_t weakest_gives = ~0u;
+        for (unsigned at = 0; at < 4; at++) {
+            uint32_t gives = sets[at] ? all - shown_right(screen, sets, at, 0) : 0;
+            if (gives < weakest_gives) {
+                weakest = at;
+                weakest_gives = gives;
+            }
+        }
+        uint32_t without = all - weakest_gives;
+        uint32_t best;
+        uint16_t set = best_set(screen, sets, weakest, &best);
+        if (!set || set == sets[weakest] || best <= without
+            || (weakest_gives > 0 && best - without <= 2 * weakest_gives + CHALLENGE_LEAST)) {
             break;
         }
-        pair[place] = (uint8_t)best;
+        sets[weakest] = set;
     }
-    memcpy(palettes, console->at.palettes, 4);
-    for (unsigned at = 0; at < 2; at++) {
-        if (pair[at] < 16) {
-            palettes[2 * at] = palettes[2 * at + 1] = nes_colours[pair[at]];
-        }
+    for (unsigned at = 0; at < 4; at++) {
+        place_colours(palettes[at], sets[at]);
     }
-    /* Each square's palette: its colour's, or the nearer; a square with
-     * nothing lit keeps what it has. */
+    /* Each square's palette: the one that shows most of its pixels right,
+     * the one it has if none shows more; a square with nothing lit keeps
+     * what it has. */
     memcpy(attributes, console->at.attributes, 64);
-    for (unsigned down = 0; down < SQUARES_DOWN; down++) {
-        for (unsigned across = 0; across < SQUARES_ACROSS; across++) {
-            unsigned colour = mine[down][across];
-            if (colour == 16 || (pair[0] == 16 && pair[1] == 16)) {
-                continue;
-            }
-            unsigned plane = (down + across) & 1;
-            unsigned place = 0;
-            if (pair[0] == 16 || (pair[1] < 16 && pair[0] != colour
-                                  && (pair[1] == colour
-                                      || distance(colour, pair[1]) < distance(colour, pair[0])))) {
-                place = 1;
-            }
-            unsigned pick = plane + 2 * place;
-            unsigned index = (down / 2) * 8 + across / 2;
-            unsigned shift = 2 * (2 * (down & 1) + (across & 1));
-            attributes[index] = (uint8_t)((attributes[index] & ~(3u << shift)) | (pick << shift));
+    for (unsigned square = 0; square < NESP_TERM_SQUARES; square++) {
+        if (screen->present[square] == 0) {
+            continue;
         }
+        unsigned pick = palette_of(attributes, square);
+        unsigned most = right_of(screen, square, sets[pick]);
+        for (unsigned at = 0; at < 4; at++) {
+            unsigned right = right_of(screen, square, sets[at]);
+            if (right > most) {
+                pick = at;
+                most = right;
+            }
+        }
+        set_palette(attributes, square, pick);
     }
+    screen->colour_key = key;
+    memcpy(screen->colour_palettes, palettes, sizeof(screen->colour_palettes));
+    memcpy(screen->colour_attributes, attributes, sizeof(screen->colour_attributes));
 }
 
 /* The console's colours brought to the screen's: palettes, then the
@@ -638,26 +680,26 @@ static void colours_wanted(const nesp_term_screen_t *screen, uint8_t palettes[4]
 static bool send_colours(nesp_term_screen_t *screen, batch_t *batch)
 {
     nesp_term_console_t *console = &screen->console;
-    uint8_t palettes[4];
+    uint8_t palettes[4][3];
     uint8_t attributes[64];
-    uint8_t pair[2];
-    colours_wanted(screen, palettes, attributes, pair);
-    for (unsigned index = 0; index < 4; index++) {
-        if (palettes[index] == console->at.palettes[index]) {
-            continue;
+    colours_wanted(screen, palettes, attributes);
+    if (memcmp(palettes, console->at.palettes, sizeof(palettes)) != 0) {
+        uint8_t entries[15];
+        for (unsigned at = 0; at < 4; at++) {
+            for (unsigned place = 0; place < 3; place++) {
+                uint8_t colour = palettes[at][place];
+                entries[4 * at + place] = colour == NO_COLOUR ? BACKGROUND : nes_colours[colour];
+            }
+            if (at < 3) {
+                entries[4 * at + 3] = BACKGROUND;
+            }
         }
-        uint8_t colour = palettes[index];
-        uint8_t entries[3] = {colour, BACKGROUND, colour};      /* shows plane 0 */
-        if (index & 1) {
-            entries[0] = BACKGROUND;                            /* shows plane 1 */
-            entries[1] = colour;
-        }
-        if (copy(batch, NESP_TERM_RUN_COPY, (uint16_t)(PALETTE + 4 * index + 1), entries, 3) < 3) {
+        if (copy(batch, NESP_TERM_RUN_COPY, PALETTE + 1, entries, sizeof(entries))
+            < sizeof(entries)) {
             return false;
         }
-        console->at.palettes[index] = colour;
+        memcpy(console->at.palettes, palettes, sizeof(palettes));
     }
-    memcpy(console->at.pair, pair, 2);
     unsigned at = 0;
     while (at < 64) {
         if (attributes[at] == console->at.attributes[at]) {
@@ -679,9 +721,398 @@ static bool send_colours(nesp_term_screen_t *screen, batch_t *batch)
     return true;
 }
 
-/* The console's font, if the screen wants another: every tile drawn is
- * then stale, and drawn again from it as its line comes. True if it has the
- * font. */
+/* --- tiles ------------------------------------------------------------------------ */
+
+/* The text's tiles are the nesp32's to hand out, in each pattern table: a
+ * place on the screen names the tile with its picture, and places alike
+ * share one. Tile 0 is the blank, 1 the mark, and the second table's $FE
+ * and $FF the sprites'. */
+#define FIRST_TILE 2
+#define LAST_TILE 0xFD
+#define TILE_BYTES 16
+
+typedef struct {
+    uint8_t picture[TILE_BYTES];    /* plane 0's 8 rows, then plane 1's */
+    uint8_t how;                    /* TERM_HOW_*: how the console draws it */
+} want_t;
+
+static bool blank_picture(const uint8_t picture[TILE_BYTES])
+{
+    for (unsigned at = 0; at < TILE_BYTES; at++) {
+        if (picture[at]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool shows(const nesp_term_console_t *console, unsigned table, uint8_t name,
+                  const uint8_t picture[TILE_BYTES])
+{
+    if (name < FIRST_TILE) {
+        return blank_picture(picture);
+    }
+    return memcmp(console->tiles[table][name].picture, picture, TILE_BYTES) == 0;
+}
+
+/* The tile with a picture in a table, whether any place names it or not
+ * (one none names still has its picture): 0 for the blank, -1 for none. */
+static int find_tile(const nesp_term_console_t *console, unsigned table,
+                     const uint8_t picture[TILE_BYTES])
+{
+    if (blank_picture(picture)) {
+        return 0;
+    }
+    for (unsigned name = FIRST_TILE; name <= LAST_TILE; name++) {
+        if (memcmp(console->tiles[table][name].picture, picture, TILE_BYTES) == 0) {
+            return (int)name;
+        }
+    }
+    return -1;
+}
+
+static int free_tile(const nesp_term_console_t *console, unsigned table)
+{
+    for (unsigned name = FIRST_TILE; name <= LAST_TILE; name++) {
+        if (console->tiles[table][name].uses == 0) {
+            return (int)name;
+        }
+    }
+    return -1;
+}
+
+/* Whether a place naming `name` can be brought to a picture: the table
+ * has it, or has a tile free, or the place's own is its alone to draw
+ * again. */
+static bool can_show(const nesp_term_console_t *console, unsigned table, uint8_t name,
+                     const uint8_t picture[TILE_BYTES])
+{
+    return find_tile(console, table, picture) >= 0 || free_tile(console, table) >= 0
+           || (name >= FIRST_TILE && console->tiles[table][name].uses == 1);
+}
+
+static void use(nesp_term_console_t *console, unsigned table, uint8_t name)
+{
+    if (name >= FIRST_TILE) {
+        console->tiles[table][name].uses++;
+    }
+}
+
+static void unuse(nesp_term_console_t *console, unsigned table, uint8_t name)
+{
+    if (name >= FIRST_TILE && console->tiles[table][name].uses > 0) {
+        console->tiles[table][name].uses--;
+    }
+}
+
+/* Each tile of a line, as the console's palettes and attributes would
+ * have it in its ring row. */
+static void line_wants(const nesp_term_screen_t *screen, uint32_t line,
+                       group_t codes[NESP_TERM_GROUPS], want_t want[TILES])
+{
+    const nesp_term_console_t *console = &screen->console;
+    unsigned row = ring_row(line);
+    uint8_t colours[NESP_TERM_COLUMNS];
+    line_groups(screen, line, codes);
+    line_colours(screen, line, colours);
+    for (unsigned column = 0; column < TILES; column++) {
+        unsigned group = column / 3, part = column % 3;
+        unsigned character = 4 * group + part;
+        uint8_t left[8], right[8];
+        halves(console->at.font, codes[group], part, left, right);
+        const uint8_t *palette_colours =
+            console->at.palettes[palette_of(console->at.attributes, square_of(row, column))];
+        unsigned on_left = index_in(palette_colours, colours[character]);
+        unsigned on_right = index_in(palette_colours, colours[character + 1]);
+        want_t *tile = &want[column];
+        for (unsigned y = 0; y < 8; y++) {
+            tile->picture[y] = (uint8_t)(((on_left & 1) ? left[y] : 0)
+                                         | ((on_right & 1) ? right[y] : 0));
+            tile->picture[8 + y] = (uint8_t)(((on_left & 2) ? left[y] : 0)
+                                             | ((on_right & 2) ? right[y] : 0));
+        }
+        tile->how = (uint8_t)(((on_left & 1) ? NESP_TERM_HOW_LEFT_0 : 0)
+                              | ((on_left & 2) ? NESP_TERM_HOW_LEFT_1 : 0)
+                              | ((on_right & 1) ? NESP_TERM_HOW_RIGHT_0 : 0)
+                              | ((on_right & 2) ? NESP_TERM_HOW_RIGHT_1 : 0));
+    }
+}
+
+/* A group's places to show their pictures: the tiles the table has with
+ * them are held (used) at once, so that none is drawn over for another of
+ * its places; into found[] (-1: none, it is drawn, or -2: it shows its
+ * picture already). The work it takes: 1 for its names and 1 for each tile
+ * it may draw. */
+static unsigned hold_group(nesp_term_console_t *console, unsigned table, const uint8_t names[TILES],
+                           const want_t want[TILES], unsigned group, int found[3])
+{
+    unsigned work = 1;
+    for (unsigned part = 0; part < 3; part++) {
+        unsigned column = 3 * group + part;
+        if (shows(console, table, names[column], want[column].picture)) {
+            found[part] = -2;
+            continue;
+        }
+        found[part] = find_tile(console, table, want[column].picture);
+        if (found[part] < 0) {
+            work++;
+        } else {
+            use(console, table, (uint8_t)found[part]);
+        }
+    }
+    return work;
+}
+
+static void let_go(nesp_term_console_t *console, unsigned table, const int found[3])
+{
+    for (unsigned part = 0; part < 3; part++) {
+        if (found[part] >= 0) {
+            unuse(console, table, (uint8_t)found[part]);
+        }
+    }
+}
+
+/* A place to show its picture, as hold_group found: its name, and how the
+ * console draws it (0: not at all). */
+static void name_place(nesp_term_screen_t *screen, unsigned table, uint8_t *name,
+                       const want_t *want, int found, uint8_t *how)
+{
+    nesp_term_console_t *console = &screen->console;
+    *how = 0;
+    if (found == -2) {
+        return;
+    }
+    if (found < 0) {
+        /* Another place of the group may have drawn it just now. */
+        found = find_tile(console, table, want->picture);
+        if (found >= 0) {
+            use(console, table, (uint8_t)found);
+        }
+    }
+    unuse(console, table, *name);
+    if (found < 0) {
+        found = free_tile(console, table);
+        if (found < 0) {
+            /* No tile left: it shows what it did (the plan's fallback is
+             * to come). */
+            use(console, table, *name);
+            screen->tiles_short++;
+            return;
+        }
+        use(console, table, (uint8_t)found);
+        memcpy(console->tiles[table][found].picture, want->picture, TILE_BYTES);
+        *how = (uint8_t)(want->how | NESP_TERM_HOW_DRAW);
+    }
+    *name = (uint8_t)found;
+}
+
+/* A key of what a line's tiles are drawn from, in its ring row and a table. */
+static uint32_t line_key(const nesp_term_screen_t *screen, uint32_t line, unsigned table)
+{
+    const nesp_term_console_t *console = &screen->console;
+    group_t codes[NESP_TERM_GROUPS];
+    uint8_t colours[NESP_TERM_COLUMNS];
+    line_groups(screen, line, codes);
+    line_colours(screen, line, colours);
+    unsigned down = ring_row(line) / 2;
+    uint8_t more[4] = {console->at.font, (uint8_t)table, (uint8_t)down, 0};
+    uint32_t key = key_of(KEY_START, codes, sizeof(codes));
+    key = key_of(key, colours, sizeof(colours));
+    key = key_of(key, more, sizeof(more));
+    key = key_of(key, console->at.palettes, sizeof(console->at.palettes));
+    return key_of(key, console->at.attributes + (down / 2) * 8, 8);
+}
+
+/* Bring a line's tiles in a table to what it wants, as `names` has them
+ * (its ring row's, or the row crossing the split's in the top table,
+ * drawn and not yet named: tiles_only). Groups left to right, as far as
+ * the batch goes. True if all of them are done. */
+static bool send_tiles(nesp_term_screen_t *screen, batch_t *batch, uint32_t line, unsigned table,
+                       uint8_t names[TILES], bool tiles_only, uint32_t *done)
+{
+    nesp_term_console_t *console = &screen->console;
+    uint32_t key = line_key(screen, line, table);
+    if (*done == key) {
+        return true;
+    }
+    uint32_t short_before = screen->tiles_short;
+    group_t codes[NESP_TERM_GROUPS];
+    want_t want[TILES];
+    line_wants(screen, line, codes, want);
+    bool need[NESP_TERM_GROUPS];
+    for (unsigned group = 0; group < NESP_TERM_GROUPS; group++) {
+        need[group] = false;
+        for (unsigned column = 3 * group; column < 3 * group + 3; column++) {
+            need[group] |= !shows(console, table, names[column], want[column].picture)
+                           && can_show(console, table, names[column], want[column].picture);
+        }
+    }
+    bool clear[NESP_TERM_GROUPS];   /* all its places want the blank */
+    for (unsigned group = 0; group < NESP_TERM_GROUPS; group++) {
+        clear[group] = true;
+        for (unsigned column = 3 * group; column < 3 * group + 3; column++) {
+            clear[group] &= blank_picture(want[column].picture);
+        }
+    }
+    unsigned group = 0;
+    while (group < NESP_TERM_GROUPS) {
+        if (!need[group]) {
+            group++;
+            continue;
+        }
+        if (clear[group] && !tiles_only) {
+            unsigned end = group + 1;
+            while (end < NESP_TERM_GROUPS && clear[end]) {
+                end++;
+            }
+            while (end > group + 1 && !need[end - 1]) {
+                end--;
+            }
+            unsigned count = 3 * (end - group);
+            if (!fill(batch, (uint16_t)(NAMES + 32 * ring_row(line) + 1 + 3 * group),
+                      (uint8_t)count, 0)) {
+                return false;
+            }
+            for (unsigned column = 3 * group; column < 3 * end; column++) {
+                unuse(console, table, names[column]);
+                names[column] = 0;
+            }
+            group = end;
+            continue;
+        }
+        if (!fits(batch, GROUP_HEAD + NESP_TERM_GROUP_BYTES, 1)) {
+            return false;
+        }
+        uint8_t *count = batch->out + batch->len + 3;
+        batch->out[batch->len++] = NESP_TERM_RUN_GROUP;
+        batch->out[batch->len++] = (uint8_t)(ring_row(line) | (table ? NESP_TERM_SECOND : 0)
+                                             | (tiles_only ? NESP_TERM_TILES_ONLY : 0));
+        batch->out[batch->len++] = (uint8_t)group;
+        batch->out[batch->len++] = 0;
+        while (group < NESP_TERM_GROUPS && need[group] && !(clear[group] && !tiles_only)) {
+            int found[3];
+            unsigned work = hold_group(console, table, names, want, group, found);
+            if (!fits(batch, NESP_TERM_GROUP_BYTES, work)) {
+                let_go(console, table, found);
+                if (*count == 0) {
+                    batch->len -= GROUP_HEAD;   /* not even one: no run */
+                }
+                return false;
+            }
+            memcpy(batch->out + batch->len, codes[group], NESP_TERM_CODES);
+            batch->len += NESP_TERM_CODES;
+            for (unsigned part = 0; part < 3; part++) {
+                unsigned column = 3 * group + part;
+                uint8_t how;
+                name_place(screen, table, &names[column], &want[column], found[part], &how);
+                batch->out[batch->len++] = names[column];
+                batch->out[batch->len++] = how;
+            }
+            batch->work -= work;
+            (*count)++;
+            group++;
+        }
+    }
+    /* Whole, unless some place found no tile: then it is looked at again. */
+    *done = screen->tiles_short == short_before ? key : 0;
+    return true;
+}
+
+/* Bring a line of the text on the console's screen, at row `shown` of the
+ * text, to the terminal's. True if it is there. */
+static bool send_line(nesp_term_screen_t *screen, batch_t *batch, unsigned shown)
+{
+    nesp_term_console_t *console = &screen->console;
+    uint32_t line = console->at.shown + shown;
+    unsigned row = ring_row(line);
+    return send_tiles(screen, batch, line, shown < NESP_TERM_SPLIT ? 0 : 1, console->names[row],
+                      false, &console->done[row]);
+}
+
+static void forget_ahead(nesp_term_console_t *console)
+{
+    for (unsigned column = 0; column < TILES; column++) {
+        unuse(console, 0, console->ahead[column]);
+    }
+    memset(console->ahead, 0, sizeof(console->ahead));
+    console->ahead_on = false;
+    console->ahead_done = 0;
+}
+
+/* The console's screen one line on. The row crossing the split, from the
+ * bottom table to the top, has its tiles drawn in the top table first,
+ * without its names, and the console is given the names to keep (AHEAD
+ * runs), which may take more than one batch; then a step, in which the
+ * console writes them, clears the names of the row leaving the top and
+ * moves the mark. True if it moved. */
+static bool send_step(nesp_term_screen_t *screen, batch_t *batch)
+{
+    nesp_term_console_t *console = &screen->console;
+    uint32_t line = console->at.shown + NESP_TERM_SPLIT;
+    unsigned row = ring_row(line);
+    if (console->ahead_on && console->ahead_line != line) {
+        forget_ahead(console);
+    }
+    if (!console->ahead_on) {
+        console->ahead_on = true;
+        console->ahead_line = line;
+    }
+    if (!send_tiles(screen, batch, line, 0, console->ahead, true, &console->ahead_done)) {
+        return false;
+    }
+    unsigned first = 0;
+    while (first < TILES) {
+        if (console->ahead[first] == console->ahead_kept[first]) {
+            first++;
+            continue;
+        }
+        unsigned end = first + 1;
+        while (end < TILES && console->ahead[end] != console->ahead_kept[end]) {
+            end++;
+        }
+        if (!fits(batch, HEAD + 1, 0)) {
+            return false;
+        }
+        size_t count = end - first;
+        if (count > batch->room - batch->len - HEAD) {
+            count = batch->room - batch->len - HEAD;
+        }
+        batch->out[batch->len++] = NESP_TERM_RUN_AHEAD;
+        batch->out[batch->len++] = (uint8_t)first;
+        batch->out[batch->len++] = (uint8_t)count;
+        memcpy(batch->out + batch->len, console->ahead + first, count);
+        memcpy(console->ahead_kept + first, console->ahead + first, count);
+        batch->len += count;
+        first += (unsigned)count;
+    }
+    if (!fits(batch, 2, NESP_TERM_WORK_STEP)) {
+        return false;
+    }
+    for (unsigned column = 0; column < TILES; column++) {
+        unuse(console, 1, console->names[row][column]);
+    }
+    memcpy(console->names[row], console->ahead, TILES);    /* their uses are the names' now */
+    console->done[row] = console->ahead_done;   /* the same key: the top table's, as it is */
+    memset(console->ahead, 0, sizeof(console->ahead));
+    console->ahead_on = false;
+    console->ahead_done = 0;
+    unsigned leaving = ring_row(console->at.shown);
+    for (unsigned column = 0; column < TILES; column++) {
+        unuse(console, 0, console->names[leaving][column]);
+    }
+    memset(console->names[leaving], 0, TILES);
+    console->done[leaving] = 0;
+    console->at.shown++;
+    console->at.scroll = (uint8_t)(console->at.shown % NESP_TERM_RING);
+    batch->out[batch->len++] = NESP_TERM_RUN_STEP;
+    batch->out[batch->len++] = console->at.scroll;
+    batch->work -= NESP_TERM_WORK_STEP;
+    return true;
+}
+
+/* The console's font, if the screen wants another: tiles drawn from the
+ * one before no longer show what their places want, and are drawn again
+ * as their lines come. True if it has the font. */
 static bool send_font(nesp_term_screen_t *screen, batch_t *batch)
 {
     nesp_term_console_t *console = &screen->console;
@@ -695,12 +1126,6 @@ static bool send_font(nesp_term_screen_t *screen, batch_t *batch)
     batch->out[batch->len++] = NESP_TERM_RUN_FONT;
     batch->out[batch->len++] = font;
     console->at.font = font;
-    nesp_term_piece_t *pieces = &console->pieces[0][0][0][0];
-    for (size_t at = 0; at < sizeof(console->pieces) / sizeof(*pieces); at++) {
-        if (pieces[at].part != NESP_TERM_NO_PART) {
-            pieces[at].part = NESP_TERM_STALE_PART;
-        }
-    }
     return true;
 }
 
@@ -1100,18 +1525,13 @@ size_t nesp_term_feed(nesp_term_t *term, const uint8_t *data, size_t len)
 static void forget_console(nesp_term_screen_t *screen)
 {
     nesp_term_console_t *console = &screen->console;
+    /* Blank: its tiles' pictures are, its names 0, every square palette 0,
+     * which is light blue (the setup's). */
     memset(console, 0, sizeof(*console));
-    nesp_term_piece_t *pieces = &console->pieces[0][0][0][0];
-    for (size_t at = 0; at < sizeof(console->pieces) / sizeof(*pieces); at++) {
-        pieces[at].part = NESP_TERM_NO_PART;
-    }
     console->at.cursor_y = NO_CURSOR;
     console->at.shown = screen->top;
-    console->at.palettes[0] = console->at.palettes[1] = TEXT;
-    console->at.palettes[2] = console->at.palettes[3] = BACKGROUND;
-    console->at.pair[0] = LIGHT_BLUE;
-    console->at.pair[1] = 16;              /* none yet */
-    memset(console->at.attributes, SQUARES, sizeof(console->at.attributes));
+    memset(console->at.palettes, NO_COLOUR, sizeof(console->at.palettes));
+    console->at.palettes[0][0] = LIGHT_BLUE;
     screen->before = *console;
 }
 

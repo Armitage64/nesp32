@@ -14,7 +14,9 @@ PETSCII art right (graphics, both character sets, the cursor's
 positioning), Select to the settings screen and back with the session
 going on, and the demo shown whole and in order at up to 960 characters
 a second. Since: colour's first version, a colour a square (phase 6),
-on the computer and in Mesen. Not yet: ANSI and VT100 (phase 7), the
+tried on the MiSTer and not good enough; then colour proper, each tile a
+picture in both planes (its steps 1 and 2, below), on the computer and
+py65 only. Not yet: ANSI and VT100 (phase 7), the
 cartridge (phase 8), 80 columns and SSH (the stretch goals), and the
 messages the ROM shows before the nesp32 answers.
 
@@ -24,7 +26,8 @@ messages the ROM shows before the nesp32 answers.
 | 1b | The console draws the characters, four at a time | the computer, py65, Mesen, the MiSTer |
 | 2 | The terminal in PETSCII, telnet and raw TCP, the settings screen and phone book | the computer, Mesen (the bridge has a real socket), the MiSTer with a real BBS |
 | 3 | PETSCII's two character sets, drawn for 6 by 8 | py65 (every code of each font), Mesen, the MiSTer with a BBS's art |
-| 6 | Colour, version 1: a colour a square of 16 by 16 | the computer, Mesen |
+| 6 | Colour, version 1: a colour a square of 16 by 16 | the computer, Mesen, the MiSTer (not good enough) |
+| 6 | Colour proper, steps 1 and 2: up to 3 colours a square and 12 a screen | the computer, py65 |
 
 ## What has been learned
 
@@ -803,6 +806,54 @@ dense screen needed 279 and 360). So:
 **Decided** (Armitage64, 2026-12-10): half the speed for text in colour
 is fine; the fallback is for screens over the tiles only, not for speed.
 A second BBS's screens (RapidFire, above) were measured before building.
+
+**Steps 1 and 2 built** (2026-12-10; the computer and py65 only, not yet
+Mesen or hardware):
+
+- **The nesp32 draws each tile too**, from the console's fonts (as C,
+  `term_font.h`, made by `tools/font.py --c`), to know which places are
+  alike: tiles are shared by picture, a table's tiles found or free
+  handed out, and a tile no place names still found by its picture.
+- **The row crossing the split** has its tiles drawn in the top table
+  without names; its names go to the console in pieces, which it keeps
+  (`$C5`), and a step (`$C4`) writes them, clears the row leaving the
+  top and moves the mark. Sending the names with the step instead took a
+  whole batch of 36 bytes, so after a lost exchange, when the console
+  asks for 20, the screen never scrolled again (the slow nesp32's test).
+- **The mark sprite 0 hits** can no longer be lit in a plane its square
+  does not show: every plane shows. It is in the split's row alone, moved
+  by each step, and sprite 0 is in front of it in palette 1, the
+  background's colour.
+- **A palette no square needs is kept** until another set takes its
+  place, rather than emptied: emptied, a blank screen lost its light blue.
+- **Speed**, on py65, the line simulated: 240 characters a second of a
+  BBS's lines kept up (4 frames behind at the end, as at 120); 360 did
+  not (95 frames behind after 2205 characters), where before colour it
+  did. A screen of all different characters drew in 162 frames, where
+  it took 66. Text in one colour shares tiles well, so this is nearer two
+  thirds of the speed before than the half estimated.
+- **The vblank**: `WORK` is now in tiles drawn, 8 a batch; the NMI's
+  writes ended at most 2009 cycles into the vblank's 2273 (1920 before).
+  Drawing a batch took at most 4640 cycles of the 13,000 before the split.
+- **RapidFire's thirteen screens**, replayed through the firmware and the
+  tests' model of the console (which the ROM matches byte for byte): 87
+  to 99% of lit pixels in their own colour, as the measuring tool said
+  (89 to 99%).
+- **The nesp32's time to make a batch**, which the console waits for
+  in its exchange: on this computer (the firmware's C, through Python,
+  some 31 µs of it Python's), RapidFire's capture took 62 µs a batch at
+  the median and 186 µs at most, once lines not changed since they were
+  drawn are passed over and the palettes' search scores each candidate
+  once a square. An ESP32-S3 is many times slower, and the screen's copy
+  (38 KB) is in its PSRAM: to be measured on the board. A slow answer
+  costs frames, not the picture (the slow nesp32's test, at 3 ms).
+- **The Plus2 has no PSRAM**: its 38 KB come from internal RAM, if it
+  has them; not tried.
+- **Not yet: the fallback.** A screen over a table's tiles leaves the
+  places that found none showing what they had. Text in one colour fits
+  (a screen of the plan's words, every line full: 193 and 232 tiles), but
+  text in many colours a line does not, and NESterm's own demo, with its
+  lines in four colours, is such a screen.
 
 ## ANSI, later
 
