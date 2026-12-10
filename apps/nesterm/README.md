@@ -13,21 +13,22 @@ share.
 
 ## Status
 
-Phases 1b to 3 of the plan: the screen drawn by the console, the
+Phases 1 to 3 of the plan: the screen drawn by the console, the
 terminal in PETSCII over telnet with its settings screen and phone book,
 and PETSCII's two character sets, graphics and all, drawn for 6 by 8
-(`fonts/`; `make fonts` draws them to `build/fonts.png`). Not yet: colour
-(phase 6), and the cursor's positioning on a BBS is to be looked into
-again.
+(`fonts/`; `make fonts` draws them to `build/fonts.png`). A C64 BBS's
+art shows right on the MiSTer with SNAC, in one colour: colour is phase
+6. What the building and trying taught is in `PLAN.md`, "What has been
+learned".
 
 | Part | State |
 |---|---|
 | TERM's screen in the firmware | tested on the computer (`tests/test_term.py` at the top of nesp32) |
 | The ROM against it | tested on py65 over the simulated line: its drawing byte for byte against the model of it, and the screen against the text; run in Mesen through the bridge at 240 to 960 characters a second, where the text is drawn right and whole |
 | A real NES | phase 1 ran there, too slow and out of order (`PLAN.md`, "How fast"); phase 1b, the console drawing, not tried yet |
-| The MiSTer with SNAC | phase 1b, with a StickS3: drawn and scrolled smoothly, whole and in order at 120 to 960 characters a second (2026-12-10) |
-| PETSCII | the interpreter and the keyboard's codes, tested on the computer (`tests/test_term_petscii.py`); a 40-column PETSCII BBS over telnet on the MiSTer with SNAC and a StickS3 (2026-12-10): drawn smoothly and fast, but with the placeholder font then (its graphics and colours not shown) and its cursor's positioning not right, to be looked into |
-| The PETSCII fonts | both sets drawn (`fonts/petscii-upper.txt`, `petscii-lower.txt`), the ROM's drawing of every code of each font byte for byte as the model's (py65), the demo's box of graphics in Mesen; not yet on hardware |
+| The MiSTer with SNAC | with a StickS3 (2026-12-10): the demo drawn and scrolled smoothly, whole and in order at 120 to 960 characters a second; a C64 BBS over telnet, its art right in one colour |
+| PETSCII | the interpreter and the keyboard's codes, tested on the computer (`tests/test_term_petscii.py`); a 40-column PETSCII BBS on the MiSTer: its text, its art and the cursor's positioning right, once the BBS's change of character set was taken as a C64 takes it |
+| The PETSCII fonts | both sets drawn (`fonts/petscii-upper.txt`, `petscii-lower.txt`), the ROM's drawing of every code of each font byte for byte as the model's (py65), the demo's box of graphics in Mesen, a BBS's art on the MiSTer |
 | Telnet and raw TCP | tested on the computer against a stand-in BBS (`tests/test_term_telnet.py`); a real BBS on the MiSTer with SNAC and a StickS3 (2026-12-10); in Mesen through the bridge, on a socket of the computer's |
 | The settings screen and phone book | tested on the computer (`tests/test_term_menu.py`) and in Mesen; on the MiSTer with SNAC, Select opened it and the session went on after it (2026-12-10) |
 
@@ -103,4 +104,9 @@ line of it, and the demo waits for it (`PLAN.md`, "How fast").
 - Messages before the nesp32 answers (`NO ANSWER FROM THE NESP32`, `THE
   NESP32 NEEDS AN UPDATE`, `NESTERM NEEDS A BLUETOOTH KEYBOARD`): the
   screen stays blank.
-- The rest of the plan's phases.
+- Colour: PETSCII's colour codes are kept and not shown (`PLAN.md`,
+  phase 6).
+- A real NES since phase 1; and the bridge with a real BBS in Mesen.
+- The settings screen's colours and Backspace's code.
+- ANSI and VT100, the cartridge, 80 columns and SSH: the plan's later
+  phases.
