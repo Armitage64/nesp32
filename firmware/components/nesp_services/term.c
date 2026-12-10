@@ -71,7 +71,6 @@ _Static_assert(NESP_TERM_CODES == 4, "4 characters of 6 are 3 tiles of 8");
 #define STEP (HEAD + 1 + 2)         /* a step's fill of the names, and its scroll */
 #define ROOM_LEAST (GROUP_HEAD + NESP_TERM_CODES + STEP)
 #define BLANK 0x20                  /* the code of a space, ASCII's and a C64's screen code alike */
-#define GRAPHIC 0x7F                /* the placeholder font's sign for PETSCII's graphics */
 #define NO_CURSOR 0xFF
 #define BACKGROUND 0x02             /* dark blue, and the text light blue, as a C64's */
 #define TEXT 0x21
@@ -90,6 +89,12 @@ static const char demo_text[] =
     "\r\n"
     "The quick brown fox jumps over the lazy dog. 0123456789\r\n"
     "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG! @#$%&*()[]<>\r\n"
+    "\r\n"
+    /* Some of PETSCII's graphics, in a box (bytes past $7F go as they are;
+     * the ASCII terminal has none of them). */
+    "\xB0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xAE\r\n"
+    "\xDD" "\xA1" "\xA2" "\xAC" "\xBB" "\xBC" "\xBE" "\xBF" "\xA6" "\xA3" "\xA4" "\xA5" "\xA7" "\xDD\r\n"
+    "\xAD" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xBD\r\n"
     "\r\n";
 
 static const uint16_t demo_rates[] = {120, 240, 480, 960};
@@ -305,6 +310,9 @@ static bool piece_is(const nesp_term_piece_t *piece, const group_t codes, unsign
     if (piece->part == NESP_TERM_NO_PART) {
         return blank(codes);
     }
+    if (piece->part == NESP_TERM_STALE_PART) {
+        return false;
+    }
     return piece->part == part && memcmp(piece->codes, codes, NESP_TERM_CODES) == 0;
 }
 
@@ -392,29 +400,14 @@ static bool send_row(nesp_term_console_t *console, batch_t *batch, unsigned row,
     return true;
 }
 
-/* The code of the console's font for a cell. Until the PETSCII fonts
- * (the plan's phase 3) the console has only the placeholder ASCII one, so a
- * screen code is shown as its ASCII, and PETSCII's graphics as one sign. */
-static uint8_t font_code(const nesp_term_screen_t *screen, uint8_t cell)
+/* The font the screen is drawn from: the settings screen's ASCII, or the
+ * emulation's; PETSCII's set is the whole screen's, as on a C64. */
+static uint8_t screen_font(const nesp_term_screen_t *screen)
 {
-    if (screen->emulation != NESP_TERM_PETSCII) {
-        return cell;
+    if (screen->menu_on || screen->emulation != NESP_TERM_PETSCII) {
+        return NESP_TERM_FONT_ASCII;
     }
-    uint8_t code = cell & 0x7F;
-    uint8_t reversed = cell & NESP_TERM_REVERSED;
-    uint8_t ascii = GRAPHIC;
-    if (code == 0x00) {
-        ascii = '@';
-    } else if (code <= 26) {
-        ascii = (uint8_t)((screen->lower ? 'a' : 'A') + code - 1);
-    } else if (code < 0x20) {
-        ascii = (uint8_t)"[\\]^_"[code - 27];          /* [ £ ] ↑ ← */
-    } else if (code < 0x40) {
-        ascii = code;
-    } else if (screen->lower && code >= 0x41 && code <= 0x5A) {
-        ascii = (uint8_t)('A' + code - 0x41);
-    }
-    return (uint8_t)(ascii | reversed);
+    return screen->lower ? NESP_TERM_FONT_LOWER : NESP_TERM_FONT_UPPER;
 }
 
 static void line_groups(const nesp_term_screen_t *screen, uint32_t line,
@@ -427,10 +420,8 @@ static void line_groups(const nesp_term_screen_t *screen, uint32_t line,
         memcpy(want, cells, NESP_TERM_COLUMNS);
         return;
     }
-    const uint8_t *cells = screen->cells[line % NESP_TERM_LINES];
-    for (unsigned column = 0; column < NESP_TERM_COLUMNS; column++) {
-        want[column / NESP_TERM_CODES][column % NESP_TERM_CODES] = font_code(screen, cells[column]);
-    }
+    /* A cell is the font's code: a screen code in PETSCII's, ASCII in ASCII's. */
+    memcpy(want, screen->cells[line % NESP_TERM_LINES], NESP_TERM_COLUMNS);
 }
 
 /* Bring a line of the text on the console's screen, at row `shown` of the
@@ -477,6 +468,31 @@ static bool send_step(nesp_term_screen_t *screen, batch_t *batch)
     return true;
 }
 
+/* The console's font, if the screen wants another: every tile drawn is
+ * then stale, and drawn again from it as its line comes. True if it has the
+ * font. */
+static bool send_font(nesp_term_screen_t *screen, batch_t *batch)
+{
+    nesp_term_console_t *console = &screen->console;
+    uint8_t font = screen_font(screen);
+    if (font == console->at.font) {
+        return true;
+    }
+    if (!fits(batch, 2, 0)) {
+        return false;
+    }
+    batch->out[batch->len++] = NESP_TERM_RUN_FONT;
+    batch->out[batch->len++] = font;
+    console->at.font = font;
+    nesp_term_piece_t *pieces = &console->pieces[0][0][0][0];
+    for (size_t at = 0; at < sizeof(console->pieces) / sizeof(*pieces); at++) {
+        if (pieces[at].part != NESP_TERM_NO_PART) {
+            pieces[at].part = NESP_TERM_STALE_PART;
+        }
+    }
+    return true;
+}
+
 static bool send_cursor(nesp_term_screen_t *screen, batch_t *batch)
 {
     nesp_term_console_t *console = &screen->console;
@@ -516,7 +532,7 @@ static bool send_cursor(nesp_term_screen_t *screen, batch_t *batch)
 static bool make_runs(nesp_term_screen_t *screen, batch_t *batch)
 {
     nesp_term_console_t *console = &screen->console;
-    if (!send_setup(console, batch)) {
+    if (!send_setup(console, batch) || !send_font(screen, batch)) {
         return false;
     }
     for (;;) {
@@ -987,6 +1003,8 @@ static void demo(nesp_term_t *term, uint32_t now_ms)
         }
         if (code == '\r') {
             text[len++] = 0x0D;
+        } else if (code >= 0x80) {
+            text[len++] = code;                     /* PETSCII as it is */
         } else if (code != '\n') {
             text[len++] = nesp_term_petscii_key(code, false, false);
         }

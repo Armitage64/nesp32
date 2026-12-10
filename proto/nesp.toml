@@ -606,6 +606,10 @@ TERM_RUN_SCROLL = 0xC0  # then the ring's row at the top of the screen
 TERM_RUN_CURSOR = 0xC1  # then the cursor sprite's X and Y (Y $FF: none)
 TERM_RUN_GROUP = 0xC2   # then the ring row (| $80: the second table), the first group, COUNT,
                         # then 4 codes a group: the console draws them from its font
+TERM_RUN_FONT = 0xC3    # then the font the groups after it are drawn from (TERM_FONT_*)
+TERM_FONT_UPPER = 0     # PETSCII's upper case and graphics, by C64 screen code
+TERM_FONT_LOWER = 1     # PETSCII's lower and upper case
+TERM_FONT_ASCII = 2     # ASCII: the settings screen's, and the ASCII terminal's
 TERM_REVERSED = 0x80    # a code's bit: the character reversed
 TERM_MARK_TILE = 0x01   # a dot in plane 0 at its bottom left; 0x02 has it in plane 1
 TERM_HIT_TILE = 0xFE    # sprite 0: a dot at its top left

@@ -96,6 +96,7 @@ drawn:        .res 1            ; a batch is in the page drawn, for the NMI to m
 room:         .res 1            ; what this frame's exchange asks for
 missed:       .res 1            ; the last exchange brought no reply: perhaps too long a one
 pad:          .res 1            ; controller 1's buttons, read in the NMI: for the settings screen
+font_page:    .res 1            ; the font groups are drawn from (TERM_FONT_*), times its 8 pages
 scroll_y:     .res 1            ; PPUSCROLL's Y: the ring's row at the top, times 8
 cursor_y:     .res 1            ; the cursor sprite's Y when it shows
 kind:         .res 1
@@ -247,6 +248,7 @@ main_wait:
     sta staged
     sta drawn
     sta scroll_y
+    sta font_page               ; TERM_FONT_UPPER, as the nesp32 takes a blank console to have
     lda #>page
     sta tile + 1
     sta tile + 3
@@ -516,6 +518,8 @@ main_wait:
     lda nesp_reply,x
     cmp #NESP_TERM_RUN_GROUP
     beq @group
+    cmp #NESP_TERM_RUN_FONT
+    beq @font
     ; Any other run, as it is: its length from its kind.
     ldy #2
     cmp #NESP_TERM_RUN_SCROLL
@@ -545,6 +549,16 @@ main_wait:
     jmp @run
 @group:
     jsr draw_groups
+    jmp @run
+@font:                          ; the font, for the groups after it: drawing's alone
+    lda nesp_reply + 1,x
+    asl a
+    asl a
+    asl a                       ; 2 KB, 8 pages, a font
+    sta font_page
+    inx
+    inx
+    stx from
     jmp @run
 @done:
     ldy out
@@ -645,6 +659,8 @@ main_wait:
     lda font_lo,y
     sta glyph + 2 * c
     lda font_hi,y
+    clc
+    adc font_page
     sta glyph + 2 * c + 1
 .endrepeat
     ldy #7
@@ -810,7 +826,8 @@ left_4:
 .repeat 256, b
     .byte (b << 4) & $FF
 .endrepeat
-; 256 characters of 8 rows (tools/font.py): no character's 8 cross a page.
+; The fonts (tools/font.py, TERM_FONT_*): each 256 characters of 8 rows, 2
+; KB, so that no character's 8 cross a page.
 font:
     .incbin "font.bin"
 

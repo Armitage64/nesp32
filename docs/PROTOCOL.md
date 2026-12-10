@@ -1773,11 +1773,12 @@ font, and makes the writes in its vblank. How the screen is laid out is in
 | `$C0` | the scroll: the row of the nametable's ring at the top of the screen, 0 to 29 |
 | `$C1` | the cursor sprite: its X and Y, as OAM has them; Y `$FF` for none |
 | `$C2` | groups: the ring's row, with `$80` for the second pattern table; the first group, 0 to 9; `COUNT`; then 4 codes for each group |
+| `$C3` | the font: the groups after it are drawn from it, `TERM_FONT_UPPER` (PETSCII's upper case and graphics), `_LOWER` (its lower and upper case) or `_ASCII`. The console starts with `_UPPER` |
 
   `COUNT` is 1 to 255, and for groups 1 to 10. A group is four
   characters of a row, which share three tiles: the console draws them
   from its font into the tiles' places in that row and table, and writes
-  the three tiles' names. A code is a character of the console's font,
+  the three tiles' names. A code is a character of the font the last `$C3` named,
   with `TERM_REVERSED` (bit 7) for the character reversed.
 - **The console draws a batch in the frame after it comes**, before its
   split, and makes it in the vblank after that, all in one vblank. With

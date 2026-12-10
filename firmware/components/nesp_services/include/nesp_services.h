@@ -569,6 +569,7 @@ typedef struct {
     uint8_t cursor_y;
     uint16_t setup;                 /* bytes of the screen's fixed part sent so far */
     uint32_t shown;                 /* the line at the top of the console's screen */
+    uint8_t font;                   /* the font it draws groups from (TERM_FONT_*) */
     bool settled;                   /* it has the whole screen; nothing changed since */
 } nesp_term_place_t;
 
@@ -580,6 +581,7 @@ typedef struct {
 } nesp_term_piece_t;
 
 #define NESP_TERM_NO_PART 0xFF
+#define NESP_TERM_STALE_PART 0xFE   /* drawn from another font: not what any group wants */
 
 /* The console's screen, as the batches sent leave it. */
 typedef struct {

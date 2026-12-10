@@ -16,7 +16,7 @@ ROM_SIZE := 16400   # 16-byte header + 16 KB PRG, and CHR RAM
 NESP := $(NESP_BUILD)/nesp.stamp
 SOURCES := nes/nesterm.s
 
-.PHONY: all verify test clean FORCE
+.PHONY: all verify test clean fonts FORCE
 
 all: $(ROM)
 
@@ -35,8 +35,14 @@ NESP_LIB := $(NESP32)/nes/lib/nesp.inc $(NESP32)/nes/lib/gen_link.py
 $(BUILD)/link.inc: $(NESP_LIB) $(NESP)
 	$(PYTHON) $(NESP32)/nes/lib/gen_link.py $(NESP_BUILD) $@
 
-$(BUILD)/font.bin: fonts/ascii.txt tools/font.py | $(BUILD)
+$(BUILD)/font.bin: $(wildcard fonts/*.txt) tools/font.py | $(BUILD)
 	$(PYTHON) tools/font.py $@
+
+# The fonts drawn, to look at: build/fonts.png.
+fonts: $(BUILD)/fonts.png
+
+$(BUILD)/fonts.png: $(wildcard fonts/*.txt) tools/font.py | $(BUILD)
+	$(PYTHON) tools/font.py --png $@
 
 $(BUILD)/nesterm.o: $(SOURCES) $(NESP_LIB) $(BUILD)/link.inc $(NESP) $(BUILD)/font.bin
 	ca65 -g $(if $(ROOM),-D ROOM=$(ROOM)) $(if $(WORK),-D WORK=$(WORK)) -I $(BUILD) --bin-include-dir $(BUILD) -I $(NESP_BUILD) -I nes -I $(NESP32)/nes/lib -o $@ $<
