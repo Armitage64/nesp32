@@ -721,28 +721,31 @@ palettes of three). What it costs is tiles: no longer two pictures to a
 tile, so 750 places on the screen for 2 x 253 tiles. What pays for it is
 that places alike share a tile.
 
-**Measured** (`tools/colour_budget.py`, on what a BBS sent, kept by the
-bridge as `term-in.bin`: TheOldNet.com's art, ten screens, 2026-12-10;
+**Measured** (`tools/colour_budget.py`, on what two BBSes sent,
+2026-12-10: TheOldNet.com's art, ten screens, kept by the bridge as
+`term-in.bin`; RapidFire, a C*Base BBS on an Ultimate 64, logged in as a
+guest by a script on this computer: its logon art, graffiti wall, main
+menu, system information, statistics and top users, thirteen screens;
 and a screen made up of the plan's own words, every line a colour of its
 own, the worst case for text):
 
-| | Art, ten screens | Dense text, every line its colour |
-|---|---|---|
-| Colours on a screen | 6 to 10 | 8 |
-| Squares of two or more colours | 6 to 69 of 208 | 188 of 208 |
-| Lit pixels in their own colour: four palettes of three, chosen greedily | 93 to 100% | 89% |
-| The same, one colour a square at best (version 1 had two to a screen) | 75 to 92% | 56% |
-| Tiles, split after text row 10 (top table, bottom; 253 and 251 to have) | at most 202 and 178 | 239 and 315 |
-| The same, split after row 13 | at most 223 and 148 | 301 and 249 |
+| | TheOldNet, ten screens | RapidFire, thirteen | Dense text, every line its colour |
+|---|---|---|---|
+| Colours on a screen | 6 to 10 | 5 to 15 | 8 |
+| Squares of two or more colours | 6 to 69 of 208 | 4 to 85 of 208 | 188 of 208 |
+| Lit pixels in their own colour: four palettes of three, chosen greedily | 93 to 100% | 89 to 99% | 89% |
+| The same, one colour a square at best (version 1 had two to a screen) | 75 to 92% | 61 to 85% | 56% |
+| Tiles, split after text row 10 (top table, bottom; 253 and 251 to have) | at most 202 and 178 | at most 199 and 204 | 239 and 315 |
+| The same, split after row 13 | at most 223 and 148 | at most 212 and 143 | 301 and 249 |
 
 The tiles are counted as the PPU holds them: by each pixel's index in its
 square's palette, not its colour, so that the same letters in two colours
 are one tile when each is its palette's colour 1 (counted by colour, the
 dense screen needed 279 and 360). So:
 
-- **Art fits, with room**: at most 202 of the top table's 253 and 178 of
-  the bottom's 251, at the split as it is. More BBSes' art should be
-  measured (the bridge keeps the last connection's; the tool takes many).
+- **Art and menus fit, with room**: on both BBSes, at most 202 of the
+  top table's 253 and 204 of the bottom's 251, at the split as it is.
+  RapidFire's menus, in many colours a line, fit as its art does.
 - **Dense text in many colours does not**: some 550 tiles where there are
   504, at whatever split. It needs the fallback below. Text in one colour
   a region, as most BBS menus are, falls between the two.
@@ -797,10 +800,9 @@ dense screen needed 279 and 360). So:
 4. The MiSTer and a real NES, with the BBS whose art version 1 showed
    wrong.
 
-**For Armitage64 to decide before it is built**: whether half the speed
-for text in colour is right (the fallback could be used for speed too:
-text in one colour drawn as now), and whether the art measured here is
-like the BBSes NESterm is for (a capture or two of others would say).
+**Decided** (Armitage64, 2026-12-10): half the speed for text in colour
+is fine; the fallback is for screens over the tiles only, not for speed.
+A second BBS's screens (RapidFire, above) were measured before building.
 
 ## ANSI, later
 
