@@ -6,8 +6,8 @@ screen is 40 columns by 25 rows, as a Commodore 64's is, drawn in CHR RAM
 with a font of its own, and the first BBSes it is for are the Commodore
 ones, which speak PETSCII. ANSI comes later.
 
-**Status: phase 1b built, with the console drawing; not yet tried on a
-real NES.** Phase 1's screen, every tile drawn by the nesp32, worked on a
+**Status: phase 1b built, with the console drawing; tried on the MiSTer
+with SNAC, not yet on a real NES.** Phase 1's screen, every tile drawn by the nesp32, worked on a
 real NES (2026-12-09) but was too slow: 1200 baud kept up, 2400 did not,
 a row's characters came out of order, and at the demo's faster speeds the
 lines were cut to their first 5 to 7 characters (below, "How fast").
@@ -15,7 +15,10 @@ Phase 1b has the console draw the characters from codes the nesp32 sends
 (below, "The console draws the characters"). On the simulated console it
 keeps up with 360 characters a second of text that fills its lines,
 against phase 1's 120, and in Mesen it shows the demo's text whole and in
-order at 240 to 960 a second.
+order at 240 to 960 a second. On the MiSTer with SNAC (2026-12-10) it
+drew and scrolled smoothly, and 480 a second was plenty fast; at 960 the
+console, a screen behind, jumped ahead, which it no longer does: text
+waits on the nesp32 for it instead.
 
 ## What it needs
 
@@ -89,8 +92,9 @@ for a character, where its code is about one.
 happened.** The nesp32 compares the screen it has with its copy of what
 the console shows, and sends what closes the gap. When text comes faster
 than the console can draw it, the console shows it in its order, as a
-slower terminal would, up to a screen behind; further behind, it jumps to
-the newest screen (below, "How fast"). A lost reply is
+slower terminal would, every line of it, never skipping ahead: the text
+waits on the nesp32 until the console is ready for it (below, "How
+fast"). A lost reply is
 asked for again and changes nothing. A console that drops out and comes
 back is sent the whole screen. This is how NESpedia's lines already work.
 
@@ -244,10 +248,17 @@ real NES:
   were never finished while the text came. Now the console shows the text
   in its order: its screen's lines top to bottom, and one line on only
   once all are drawn; the nesp32 keeps a screen's worth of lines that
-  have left its own screen for it, and when the console is further behind
-  than that it clears its screen and jumps to the newest. In Mesen at 960
-  a second the screen was some 12 lines behind, every line whole but the
-  one being drawn.
+  have left its own screen for it. At first, further behind than that,
+  the console cleared its screen and jumped to the newest; on the MiSTer
+  with SNAC at 960 a second that was the screen going blank at the
+  bottom of each page and starting again at the top. Now it never skips:
+  text goes into the terminal only as far as the lines kept for the
+  console reach, and waits on the nesp32 before it (8 KB; a connection
+  will read no more than there is room for, and leave the rest to TCP).
+  In Mesen at 960 a second, a minute of it, the console stayed some 25
+  lines behind with some 260 bytes waiting (the demo types no further
+  ahead), and scrolled a line at a time, every line whole but the one
+  being drawn.
 - **Faster still, if wanted**, in the order I would try them: the
   sprites' DMA only when a sprite changes (some 500 cycles, a group and a
   half, in a frame where the cursor has not moved); the bottom border's
@@ -322,6 +333,11 @@ comes with phase 2.
 - **The order of a batch is the nesp32's care**: the console's lines top
   to bottom, the row crossing the split drawn in the top table before the
   scroll moves, and the scroll with the clearing of the row that leaves.
+- **The console never skips ahead.** What comes waits on the nesp32 (8
+  KB) and goes into the terminal only while the console is no more than
+  the screen's worth of lines kept for it behind. The connection reads
+  from its socket only as much as there is room for, so a BBS faster than
+  the console is held back by TCP, as by a slow modem.
 - **The phone book is drawn by the nesp32 too.** Before a connection, and
   when Ctrl and Escape is pressed during one, the nesp32 draws its own
   screen in the same 40 by 25: the list of BBSes, a line to add one
@@ -413,10 +429,13 @@ Every screen past those is the nesp32's.
      tested on the computer and py65 (the ROM's drawing byte for byte
      against the model, for every code, in both tables and both layouts
      of planes; a line's characters only ever its start; text faster than
-     the console, whole and in order) and in Mesen at 240 to 960 a
-     second. Left: a real NES, for the order of a row's characters and
-     the speed. Done when 2400 baud keeps up on hardware. Left from phase 1 for it too: the MiSTer
-     with SNAC, the nesp32's real time to answer, the messages before the
+     the console, whole and in order, never skipping) and in Mesen at
+     240 to 960 a second. Tried on the MiSTer with SNAC and a StickS3
+     (2026-12-10): it drew and scrolled smoothly, 480 a second plenty
+     fast; at 960 the screen went blank at each page's bottom and started
+     at the top (the jump, since taken out: not yet tried again on
+     hardware). Left: a real NES, and 960 a second again. Left from phase
+     1 for it too: the nesp32's real time to answer, the messages before the
      nesp32 answers, and the screen at 80 columns, for the stretch goal
      below.
 2. **TERM's terminal**, tested on the computer: telnet and the PETSCII
@@ -602,8 +621,3 @@ people use, on the MiSTer and in Mesen.
   Select) in this plan.
 - Which BBSes the phone book starts with, if any.
 - Whether colour or ANSI comes first after the proof of concept.
-- Whether the speed phase 1b gives is enough, once measured on hardware,
-  or one of the ways to more ("How fast") is wanted too: the sprites' DMA
-  only when they change, the bottom border, a second exchange.
-- Whether a console behind the text should show it all in its order, up
-  to a screen behind, as now, or skip sooner to the newest screen.

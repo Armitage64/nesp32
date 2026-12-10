@@ -454,6 +454,7 @@ typedef struct {
 #define NESP_TERM_DEMO_TEXT_MAX 32
 #define NESP_TERM_CODES 4           /* characters in a group */
 #define NESP_TERM_LINES (2 * NESP_TERM_ROWS)    /* the terminal's lines kept */
+#define NESP_TERM_WAITING 8192      /* bytes of text waiting for the terminal */
 
 /* Where the console's screen stands, besides its tiles and names. */
 typedef struct {
@@ -496,6 +497,12 @@ typedef struct {
     uint32_t top;
     uint8_t row;                    /* the cursor */
     uint8_t column;
+    /* Text that has come and not yet gone to the terminal: it goes only
+     * as far as the lines kept for the console reach, so that the console
+     * shows every line, however far behind. */
+    uint8_t waiting[NESP_TERM_WAITING];
+    uint16_t waiting_from;
+    uint16_t waiting_count;
 } nesp_term_screen_t;
 
 typedef struct {
@@ -518,8 +525,12 @@ typedef struct {
     uint32_t watched_ms;
 } nesp_term_t;
 
-/* Characters for the terminal, as a connection would bring them. */
-void nesp_term_feed(nesp_term_t *term, const uint8_t *data, size_t len);
+/* Characters for the terminal, as a connection would bring them: how many
+ * it took, all of them unless more than nesp_term_room. */
+size_t nesp_term_feed(nesp_term_t *term, const uint8_t *data, size_t len);
+
+/* How many characters nesp_term_feed takes now: what a connection reads. */
+size_t nesp_term_room(const nesp_term_t *term);
 
 /* WIKI: an article from Wikipedia, as lines the console asks for by number
  * (wiki.c). */

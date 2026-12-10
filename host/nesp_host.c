@@ -1187,9 +1187,9 @@ size_t host_kbd_unread(const host_t *host) { return host->kbd_typed_len; }
 
 /* TERM: characters for the terminal, as a connection would bring them, and
  * the rate its demo types at from the next hello (0: none). */
-void host_term_feed(host_t *host, const uint8_t *data, size_t len)
+size_t host_term_feed(host_t *host, const uint8_t *data, size_t len)
 {
-    nesp_term_feed(&host->stick.term, data, len);
+    return nesp_term_feed(&host->stick.term, data, len);
 }
 
 void host_term_demo(host_t *host, uint16_t rate)

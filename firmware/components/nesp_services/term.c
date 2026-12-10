@@ -93,6 +93,7 @@ static const char demo_text[] =
 
 static const uint16_t demo_rates[] = {120, 240, 480, 960};
 #define DEMO_RATE 240               /* 2400 baud */
+#define DEMO_AHEAD 256              /* the most it keeps waiting for the terminal */
 
 static const uint8_t spaces[NESP_TERM_CODES] = {BLANK, BLANK, BLANK, BLANK};
 
@@ -440,32 +441,6 @@ static bool send_step(nesp_term_screen_t *screen, batch_t *batch)
     return true;
 }
 
-/* So far behind that every line is new: clear the console's text and move
- * the scroll to the terminal's in one go. True once it has. */
-static bool send_jump(nesp_term_screen_t *screen, batch_t *batch)
-{
-    nesp_term_console_t *console = &screen->console;
-    for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
-        unsigned row = ring_row(console->at.shown + shown);
-        bool named = false;
-        for (unsigned group = 0; group < NESP_TERM_GROUPS; group++) {
-            named = named || console->named[row][group];
-        }
-        if (!named) {
-            continue;
-        }
-        if (!fill(batch, (uint16_t)(NAMES + 32 * row + 1), TILES, 0)) {
-            return false;
-        }
-        memset(console->named[row], false, sizeof(console->named[row]));
-    }
-    if (!fits(batch, 2, 0)) {
-        return false;
-    }
-    console->at.shown = screen->top;
-    return scroll(console, batch);
-}
-
 static bool send_cursor(nesp_term_screen_t *screen, batch_t *batch)
 {
     nesp_term_console_t *console = &screen->console;
@@ -495,16 +470,12 @@ static bool send_cursor(nesp_term_screen_t *screen, batch_t *batch)
  * The console shows the text in its order, as a slow terminal would: its
  * screen's lines top to bottom, and one line on only once they are all
  * drawn. So behind the text, it shows lines that have left the
- * terminal's screen, kept for it; more than those behind, it jumps to the
- * terminal's screen. */
+ * terminal's screen, kept for it; the text goes no further ahead of it
+ * than those (pump). */
 static bool make_runs(nesp_term_screen_t *screen, batch_t *batch)
 {
     nesp_term_console_t *console = &screen->console;
     if (!send_setup(console, batch)) {
-        return false;
-    }
-    if (screen->top > console->at.shown + (NESP_TERM_LINES - NESP_TERM_ROWS)
-        && !send_jump(screen, batch)) {
         return false;
     }
     for (;;) {
@@ -591,18 +562,48 @@ static void put(nesp_term_screen_t *screen, uint8_t code)
     }
 }
 
-void nesp_term_feed(nesp_term_t *term, const uint8_t *data, size_t len)
+/* The text waiting to the terminal, as far as the lines kept for the
+ * console reach: a line more on its screen only while the console has
+ * them all from where it stands. Where it stands is before the last
+ * batch, which may yet be made again from there. */
+static void pump(nesp_term_screen_t *screen)
 {
-    nesp_term_screen_t *screen = term->screen;
-    if (screen == NULL) {
-        return;
+    uint32_t shown = screen->before.at.shown;
+    bool put_any = false;
+    while (screen->waiting_count > 0
+           && screen->top < shown + (NESP_TERM_LINES - NESP_TERM_ROWS)) {
+        put(screen, screen->waiting[screen->waiting_from]);
+        screen->waiting_from = (uint16_t)((screen->waiting_from + 1) % NESP_TERM_WAITING);
+        screen->waiting_count--;
+        put_any = true;
     }
-    for (size_t at = 0; at < len; at++) {
-        put(screen, data[at]);
-    }
-    if (len > 0) {
+    if (put_any) {
         screen->console.at.settled = false;
     }
+}
+
+size_t nesp_term_room(const nesp_term_t *term)
+{
+    const nesp_term_screen_t *screen = term->screen;
+    return screen == NULL ? 0 : NESP_TERM_WAITING - screen->waiting_count;
+}
+
+size_t nesp_term_feed(nesp_term_t *term, const uint8_t *data, size_t len)
+{
+    nesp_term_screen_t *screen = term->screen;
+    size_t room = nesp_term_room(term);
+    if (len > room) {
+        len = room;
+    }
+    for (size_t at = 0; at < len; at++) {
+        size_t to = (screen->waiting_from + screen->waiting_count) % NESP_TERM_WAITING;
+        screen->waiting[to] = data[at];
+        screen->waiting_count++;
+    }
+    if (len > 0) {
+        pump(screen);
+    }
+    return len;
 }
 
 /* --- the service --------------------------------------------------------------- */
@@ -659,6 +660,7 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
         /* The last batch did not reach the console: the same again. */
     } else if (applied == term->sent) {
         screen->before = screen->console;
+        pump(screen);
         size_t left = work;
         size_t len = make_batch(screen, term->batch + 1, room, &left);
         if (len == 0) {
@@ -705,6 +707,10 @@ static void demo(nesp_term_t *term, uint32_t now_ms)
     }
     uint32_t due = (now_ms - term->demo_ms) * term->demo_rate / 1000;
     if (due == 0) {
+        return;
+    }
+    if (term->screen->waiting_count >= DEMO_AHEAD) {
+        term->demo_ms = now_ms;     /* held back, as a connection's sender is */
         return;
     }
     if (due > 64) {
@@ -774,10 +780,12 @@ static void watch(nesp_term_t *term, uint32_t now_ms)
     }
     term->watched_ms = now_ms;
     nesp_term_screen_t *screen = term->screen;
-    char line[96];
-    snprintf(line, sizeof(line), "term: %lu batches, %lu bytes; %lu lines behind; demo %u a second",
+    char line[112];
+    snprintf(line, sizeof(line),
+             "term: %lu batches, %lu bytes; %lu lines behind, %u bytes waiting; demo %u a second",
              (unsigned long)term->batches, (unsigned long)term->bytes,
-             (unsigned long)(screen->top - screen->console.at.shown), (unsigned)term->demo_rate);
+             (unsigned long)(screen->top - screen->console.at.shown),
+             (unsigned)screen->waiting_count, (unsigned)term->demo_rate);
     hal->watch(hal->ctx, line);
     term->batches = 0;
     term->bytes = 0;
