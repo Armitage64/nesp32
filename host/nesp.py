@@ -80,6 +80,11 @@ def library():
         lib.host_term_feed.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
         lib.host_term_feed.restype = ctypes.c_size_t
         lib.host_term_demo.argtypes = [ctypes.c_void_p, ctypes.c_uint16]
+        lib.host_term_emulation.argtypes = [ctypes.c_void_p, ctypes.c_uint8]
+        lib.host_term_screen.restype = ctypes.c_bool
+        lib.host_term_screen.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+        lib.host_term_petscii_key.restype = ctypes.c_uint8
+        lib.host_term_petscii_key.argtypes = [ctypes.c_uint8, ctypes.c_bool, ctypes.c_bool]
         for name in ("host_kbd_state", "host_kbd_pair_index"):
             getattr(lib, name).restype = ctypes.c_uint8
             getattr(lib, name).argtypes = [ctypes.c_void_p]
@@ -693,6 +698,24 @@ class Stick:
         how many it took (all, unless its waiting text is full)."""
         data = bytes(data)
         return self._lib.host_term_feed(self._host, data, len(data))
+
+    def term_emulation(self, emulation):
+        """What TERM's terminal makes of what comes: 0 PETSCII, 1 ASCII."""
+        self._lib.host_term_emulation(self._host, emulation)
+
+    def term_screen(self):
+        """TERM's terminal: (25 rows of 40 cells, row, column, lower case,
+        reversed), or None before its first hello."""
+        cells = ctypes.create_string_buffer(40 * 25)
+        state = ctypes.create_string_buffer(4)
+        if not self._lib.host_term_screen(self._host, cells, state):
+            return None
+        rows = [list(cells.raw[at:at + 40]) for at in range(0, 40 * 25, 40)]
+        return rows, state.raw[0], state.raw[1], bool(state.raw[2]), bool(state.raw[3])
+
+    def term_petscii_key(self, key, ctrl=False, alt=False):
+        """What a key sends in PETSCII: 0 for nothing."""
+        return self._lib.host_term_petscii_key(key, ctrl, alt)
 
     def term_demo(self, rate):
         """The rate TERM's demo types at from the next hello, in characters a

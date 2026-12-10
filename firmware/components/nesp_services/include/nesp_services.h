@@ -456,6 +456,10 @@ typedef struct {
 #define NESP_TERM_LINES (2 * NESP_TERM_ROWS)    /* the terminal's lines kept */
 #define NESP_TERM_WAITING 8192      /* bytes of text waiting for the terminal */
 
+/* What the terminal makes of the bytes that come (nesp_term_t's emulation). */
+#define NESP_TERM_PETSCII 0         /* a C64's: its cells are screen codes */
+#define NESP_TERM_ASCII 1           /* CR, LF, BS and FF, and printable ASCII */
+
 /* Where the console's screen stands, besides its tiles and names. */
 typedef struct {
     uint8_t scroll;                 /* the ring's row at the top of the screen */
@@ -497,6 +501,14 @@ typedef struct {
     uint32_t top;
     uint8_t row;                    /* the cursor */
     uint8_t column;
+    uint8_t emulation;              /* NESP_TERM_*: what the cells' codes are */
+    /* PETSCII's: the character set (on a C64, the whole screen's), and
+     * whether it may be changed; what comes is reversed; the colour of
+     * what comes, 0 to 15, kept for when there is colour. */
+    bool lower;
+    bool locked;
+    bool reversed;
+    uint8_t colour;
     /* Text that has come and not yet gone to the terminal: it goes only
      * as far as the lines kept for the console reach, so that the console
      * shows every line, however far behind. */
@@ -516,6 +528,7 @@ typedef struct {
      * so many characters a second, 0 for none. */
     uint16_t demo_rate;
     uint16_t demo_first;            /* the rate a hello starts it at */
+    uint8_t emulation;              /* NESP_TERM_*, for the screen made at a hello */
     uint32_t demo_at;               /* characters of the demo typed */
     uint32_t demo_ms;               /* when it last typed */
     bool demo_started;
@@ -531,6 +544,10 @@ size_t nesp_term_feed(nesp_term_t *term, const uint8_t *data, size_t len);
 
 /* How many characters nesp_term_feed takes now: what a connection reads. */
 size_t nesp_term_room(const nesp_term_t *term);
+
+/* A key from KBD (printable ASCII or NESP_KEY_*), with Ctrl or Alt, as a
+ * C64's keyboard would send it in PETSCII: 0 for none. */
+uint8_t nesp_term_petscii_key(uint8_t key, bool ctrl, bool alt);
 
 /* WIKI: an article from Wikipedia, as lines the console asks for by number
  * (wiki.c). */

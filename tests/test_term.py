@@ -59,9 +59,13 @@ class Console:
         raise AssertionError("still sending after %d frames" % most)
 
 
+ASCII = 1                           # the emulation: the tests' Terminal is a plain one
+
+
 @pytest.fixture
 def term(stick):
     stick.term_demo(0)
+    stick.term_emulation(ASCII)
     assert stick.hello(services=[TERM]).ok
     return stick
 

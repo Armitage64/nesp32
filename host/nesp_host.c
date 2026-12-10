@@ -1192,6 +1192,39 @@ size_t host_term_feed(host_t *host, const uint8_t *data, size_t len)
     return nesp_term_feed(&host->stick.term, data, len);
 }
 
+void host_term_emulation(host_t *host, uint8_t emulation)
+{
+    host->stick.term.emulation = emulation;
+    if (host->stick.term.screen != NULL) {
+        host->stick.term.screen->emulation = emulation;
+    }
+}
+
+/* The terminal's screen: its 25 lines of cells, and the cursor's row and
+ * column, the character set (1 lower case) and whether reversed. False: no
+ * screen yet. */
+bool host_term_screen(host_t *host, uint8_t *cells, uint8_t *state)
+{
+    const nesp_term_screen_t *screen = host->stick.term.screen;
+    if (screen == NULL) {
+        return false;
+    }
+    for (unsigned row = 0; row < NESP_TERM_ROWS; row++) {
+        memcpy(cells + row * NESP_TERM_COLUMNS,
+               screen->cells[(screen->top + row) % NESP_TERM_LINES], NESP_TERM_COLUMNS);
+    }
+    state[0] = screen->row;
+    state[1] = screen->column;
+    state[2] = screen->lower;
+    state[3] = screen->reversed;
+    return true;
+}
+
+uint8_t host_term_petscii_key(uint8_t key, bool ctrl, bool alt)
+{
+    return nesp_term_petscii_key(key, ctrl, alt);
+}
+
 void host_term_demo(host_t *host, uint16_t rate)
 {
     host->stick.term.demo_first = rate;

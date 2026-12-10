@@ -13,18 +13,22 @@ share.
 
 ## Status
 
-Phase 1b of the plan: the screen, drawn by the console, with nothing
-behind it. The nesp32 types a demo text into the terminal, 240 characters
-a second, and what is typed on its Bluetooth keyboard comes to the screen
-too. There is no connection to a BBS yet.
+Phase 1b of the plan, the screen drawn by the console, and the first step
+of phase 2, the terminal in PETSCII. The nesp32 types a demo text into the
+terminal in PETSCII, 240 characters a second, and what is typed on its
+Bluetooth keyboard comes to the screen too, as a C64's keys send it. There
+is no connection to a BBS yet, and the console's font is still the
+placeholder ASCII one: PETSCII's graphics show as one checked sign until
+the PETSCII fonts (phase 3).
 
 | Part | State |
 |---|---|
 | TERM's screen in the firmware | tested on the computer (`tests/test_term.py` at the top of nesp32) |
 | The ROM against it | tested on py65 over the simulated line: its drawing byte for byte against the model of it, and the screen against the text; run in Mesen through the bridge at 240 to 960 characters a second, where the text is drawn right and whole |
 | A real NES | phase 1 ran there, too slow and out of order (`PLAN.md`, "How fast"); phase 1b, the console drawing, not tried yet |
-| The MiSTer with SNAC | not tried |
-| Telnet, PETSCII, the settings screen and phone book | not begun (phase 2) |
+| The MiSTer with SNAC | phase 1b, with a StickS3: drawn and scrolled smoothly, whole and in order at 120 to 960 characters a second (2026-12-10) |
+| PETSCII | the interpreter and the keyboard's codes, tested on the computer (`tests/test_term_petscii.py`); the demo in Mesen |
+| Telnet, the settings screen and phone book | not begun (phase 2's next steps) |
 
 ## Building
 
