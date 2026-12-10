@@ -6,20 +6,74 @@ screen is 40 columns by 25 rows, as a Commodore 64's is, drawn in CHR RAM
 with a font of its own, and the first BBSes it is for are the Commodore
 ones, which speak PETSCII. ANSI comes later.
 
-**Status: phase 1b built, with the console drawing; tried on the MiSTer
-with SNAC, not yet on a real NES.** Phase 1's screen, every tile drawn by the nesp32, worked on a
-real NES (2026-12-09) but was too slow: 1200 baud kept up, 2400 did not,
-a row's characters came out of order, and at the demo's faster speeds the
-lines were cut to their first 5 to 7 characters (below, "How fast").
-Phase 1b has the console draw the characters from codes the nesp32 sends
-(below, "The console draws the characters"). On the simulated console it
-keeps up with 360 characters a second of text that fills its lines,
-against phase 1's 120, and in Mesen it shows the demo's text whole and in
-order at 240 to 960 a second. On the MiSTer with SNAC (2026-12-10) it
-drew and scrolled smoothly, and 480 a second was plenty fast; at 960 the
-console, a screen behind, jumped ahead. Now text waits on the nesp32 for
-it instead, and 960 a second showed right on the MiSTer the same day.
-Phase 2 is begun: its first step, the terminal in PETSCII, is built.
+**Status: phases 1 to 3 built; a PETSCII BBS used over telnet on the
+MiSTer with SNAC; not yet tried on a real NES past phase 1.** On the
+MiSTer with SNAC and a StickS3 (2026-12-10): a 40-column C64 BBS called
+from the settings screen, its text drawn smoothly and quickly, its
+PETSCII art right (graphics, both character sets, the cursor's
+positioning), Select to the settings screen and back with the session
+going on, and the demo shown whole and in order at up to 960 characters
+a second. Not yet: colour (phase 6), ANSI and VT100 (phase 7), the
+cartridge (phase 8), 80 columns and SSH (the stretch goals), and the
+messages the ROM shows before the nesp32 answers.
+
+| Phase | What | Where it has run |
+|---|---|---|
+| 1 | The nesp32 drew every tile | the computer, py65, Mesen, a real NES (too slow, out of order) |
+| 1b | The console draws the characters, four at a time | the computer, py65, Mesen, the MiSTer |
+| 2 | The terminal in PETSCII, telnet and raw TCP, the settings screen and phone book | the computer, Mesen (the bridge has a real socket), the MiSTer with a real BBS |
+| 3 | PETSCII's two character sets, drawn for 6 by 8 | py65 (every code of each font), Mesen, the MiSTer with a BBS's art |
+
+## What has been learned
+
+What the building and the trying showed, that the plan did not foresee or
+had wrong. Each is in its place below too.
+
+- **The link cannot carry tiles** (phase 1, on a real NES): about 11
+  bytes a character kept up with 1200 baud and no more. The console
+  drawing the characters from codes, 1 byte each, is what makes it fast
+  (phase 1b, "How fast").
+- **Draw in the text's order, or not at all.** A batch that put the
+  cursor's line first starved the lines above it: on hardware they were
+  cut to their first characters. One that jumped to the newest screen
+  when the console was a screen behind showed, on the MiSTer, a blank
+  screen at each page's bottom. Now the console draws its lines top to
+  bottom and scrolls only once they are drawn, and what it cannot yet
+  show waits on the nesp32 (8 KB), and past that at the BBS, held back by
+  TCP's own window, as a slow modem would hold it: nothing is skipped.
+- **Full lines cost twice**: a line that scrolls past the split is drawn
+  again in the top pattern table, so text full to the 40th column tops out
+  at some 450 characters a second. Short lines cost less. That is plenty:
+  480 a second looked good on the MiSTer.
+- **My cycle estimates ran high by half or more**: a group drawn took 990
+  cycles where I said 450. Measured on py65 and in Mesen before trusting
+  any.
+- **Rows n and n + 15 share tile numbers, in crossed planes**: the
+  nesp32's copy of the console must follow each tile and plane, not each
+  group, or a character comes out wrong (the ROM's tests found it).
+- **The sprites' DMA goes first in the NMI**, then the batch's writes: 4
+  groups end some 350 cycles before the vblank does; 5 end too near it.
+- **Reading controller 1 pulses the line to the nesp32**, which its UART
+  takes for a noise byte, as Weather's ROM already does: harmless, done at
+  the NMI's end, long before the exchange.
+- **PETSCII's character set is the BBS's to choose.** A C64 starts in
+  upper case and graphics, and the BBS sends `$0E` or `$8E`; `$08` locks
+  only the keyboard's own change of set, not those codes. Taken as a lock
+  of both, with a setting to start in lower case, it put a BBS's art in
+  the wrong set on the MiSTer: letters where its graphics should be. A
+  C64 terminal has no such setting, and NESterm now has none either.
+- **The positioning that looked wrong** on the MiSTer before the PETSCII
+  fonts looked right once they were in: art read with one sign for every
+  graphic, and in the wrong set, is hard to read for where things are.
+  Its cause was not otherwise found; the bridge keeps what a BBS sends
+  (`term-in.bin`) for if it comes back.
+- **The C64's graphics fit 6 pixels**, at a cost: halves are 3, quarters
+  and three eighths 2, and two pairs of its thin lines are the same column
+  here. A BBS's art drawn with them looked right on the MiSTer.
+- **A change of font redraws the screen**, about a second, where a C64
+  changes at once: the tiles hold the characters drawn, not their codes.
+- **lwIP has its own `tcp_close` and `tcp_recv`**: the board's TCP code is
+  `client.c`, its functions `client_*`, or the firmware does not link.
 
 ## What it needs
 
@@ -405,11 +459,16 @@ sends, which is what a C64 BBS expects. The table is the nesp32's own,
 made from KBD's codes inside the firmware (KEYS_ALL's: F1 to F7 are
 `$01`-`$07` there and F8 `$0E`), not from characters sent to the console.
 
-## The settings screen (a later phase)
+## The settings screen (phase 2, and growing)
 
 Before NESterm enters the terminal it shows its settings, and they can be
 changed during a connection without ending it: from 40 columns to 80
-while connected to a BBS, say, and back to the BBS's screen.
+while connected to a BBS, say, and back to the BBS's screen. Built in
+phase 2: host, port, protocol (telnet, raw TCP), terminal (PETSCII, and
+plain ASCII until VT100), the display speed, echo, what Enter sends, the
+phone book, and Select or Ctrl and Escape to it and back. The rest of the
+lines below come with their phases. There is no character set line: a
+BBS chooses PETSCII's set ("What has been learned").
 
 - **How it is reached**: it is the first screen after the hello; and from
   the terminal, Select on the controller or Ctrl and Escape on the
@@ -518,13 +577,9 @@ Every screen past those is the nesp32's.
      the same day. Not yet tried on a real NES. Left from phase 1 for it too: the nesp32's real time to answer, the messages before the
      nesp32 answers, and the screen at 80 columns, for the stretch goal
      below.
-2. **TERM's terminal**, tested on the computer: telnet and the PETSCII
-   interpreter, for streams of PETSCII made up for the tests. A stand-in
-   BBS in Python (`host/bbs_stub.py`) answers telnet with those streams.
-   With it, the settings screen (above) and its phone book, with the
-   lines there is something for: host, port, telnet, PETSCII, the display
-   speed, the character set, echo, keys and colours; Select and Ctrl and
-   Escape to it and back during a connection. In three steps:
+2. **TERM's terminal**: telnet and the PETSCII interpreter, tested on
+   the computer against a stand-in BBS (`tests/term_bbs.py`), with the
+   settings screen (above) and its phone book. Built, in three steps:
    - **The terminal in PETSCII**: built. What a C64's screen editor does
      with each byte (the two sets and their lock, RVS, the cursor's
      moves, HOME, CLR, DEL, INST, RETURN; the colours kept, not yet
@@ -568,9 +623,9 @@ Every screen past those is the nesp32's.
    - **Tried on the MiSTer with SNAC and a StickS3** (2026-12-10): a
      40-column PETSCII BBS over telnet, drawn smoothly and quickly; Select
      opened the settings screen and the session went on after it. Its
-     art showed with no colour and no graphics (phases 3 and 6), and its
-     cursor's positioning was not right: to be looked into, from what the
-     BBS sent (the bridge's `term-in.bin`).
+     art showed with no colour and no graphics then (phases 3 and 6), and
+     its positioning looked wrong, until the fonts ("What has been
+     learned").
 3. **The fonts**: both sets of 6 by 8 PETSCII, drawn and looked at.
    Built (2026-12-10): `fonts/petscii-upper.txt` and `petscii-lower.txt`,
    by screen code. The letters, digits and signs are the ASCII font's;
@@ -581,16 +636,21 @@ Every screen past those is the nesp32's.
    eight rows and six columns, so two pairs of its across are the same
    here. The console draws from the font a `$C3` run names; the ROM's
    tests draw every code of each font byte for byte as the model does,
-   and the demo has a box of graphics, looked at in Mesen. Not yet on
-   hardware, and not yet looked at against real BBS art.
+   and the demo has a box of graphics, looked at in Mesen. On the
+   MiSTer with SNAC (2026-12-10) a BBS's art first showed letters in
+   places, from the character set's lock taken wrongly ("What has been
+   learned"); with that put right, its art looked right.
 4. **Together in Mesen**, through the bridge, which runs the firmware's
    services on the computer and uses its keyboard as the Bluetooth one:
-   the settings screen, and a real C64 BBS over telnet (the bridge's
-   socket for it built, 2026-12-10: what the BBS sent is kept as
-   `term-in.bin` in its data folder), which needs the hal's
-   socket on the computer too.
+   the settings screen, and a real C64 BBS over telnet. The bridge's
+   socket for it is built (2026-12-10), tested against a socket of the
+   tests' own; what a BBS sent on the last connection is kept as
+   `term-in.bin` in the bridge's data folder. Not yet used with a real
+   BBS in Mesen.
 5. **On hardware**: a StickS3 and a Bluetooth keyboard, on a real NES and
-   on the MiSTer, with a flash cartridge that has CHR RAM.
+   on the MiSTer, with a flash cartridge that has CHR RAM. The MiSTer with
+   SNAC done for phases 1b to 3 (2026-12-10); a real NES only for phase
+   1.
 6. **Colour** (below).
 7. **ANSI and VT100** (below), each a line of the settings screen's
    Emulation.
