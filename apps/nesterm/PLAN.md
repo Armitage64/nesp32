@@ -847,6 +847,24 @@ Mesen or hardware):
   once a square. An ESP32-S3 is many times slower, and the screen's copy
   (38 KB) is in its PSRAM: to be measured on the board. A slow answer
   costs frames, not the picture (the slow nesp32's test, at 3 ms).
+- **On the MiSTer** (2026-12-10, a StickS3), three faults, fixed on the
+  computer and not yet tried again there:
+  - **A clear drew the new text over the old**, a line at a time from
+    the top, and the old changed colour first (the palettes went to the
+    new screen's colours). Now a clear is shown first: once the console
+    shows the line that was at the top at the clear, every row's names
+    are cleared, before the colours change and before what came after it
+    is drawn.
+  - **Ctrl-Escape's settings screen did not show**, though it was open.
+    It draws right on the computer; the likeliest cause is the nesp32
+    too slow to make a batch with the whole screen changed, missing its
+    reply each time, and the smaller batch asked for again no quicker to
+    make. Now the next batch is made ahead, in the tick a board gives
+    the services after each reply (the console asks for no more until its
+    next frame), and WRITES only sends it; made again only if the console
+    asks for less than it was made for.
+  - **The background is black**, not a C64's blue, as asked. A C64's
+    black text, on it, does not show, as its blue does not on a C64.
 - **The Plus2 has no PSRAM**: its 38 KB come from internal RAM, if it
   has them; not tried.
 - **Not yet: the fallback.** A screen over a table's tiles leaves the

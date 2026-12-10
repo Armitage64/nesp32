@@ -42,7 +42,7 @@ def test_it_says_hello_and_shows_an_empty_screen(nesterm):
     assert s.differences() == []
     ppu = s.ppu()
     assert ppu.border_clear()
-    assert ppu.background == 0x02
+    assert ppu.background == 0x0F            # black
     assert s.c.oam[0:4] == bytearray((p.NESP_TERM_HIT_Y, p.NESP_TERM_HIT_TILE, 0x01,
                                       p.NESP_TERM_HIT_X))   # in front, palette 1
 

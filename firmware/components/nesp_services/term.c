@@ -63,7 +63,7 @@ _Static_assert(NESP_TERM_CODES == 4, "4 characters of 6 are 3 tiles of 8");
 #define ROOM_LEAST (GROUP_HEAD + NESP_TERM_GROUP_BYTES + 2)
 #define BLANK 0x20                  /* the code of a space, ASCII's and a C64's screen code alike */
 #define NO_CURSOR 0xFF
-#define BACKGROUND 0x02             /* dark blue, and the text light blue, as a C64's */
+#define BACKGROUND 0x0F             /* black; the text starts light blue, as a C64's */
 #define TEXT 0x21
 #define LIGHT_BLUE 14               /* a C64's colour as it starts: TEXT */
 #define WATCH_MS 2000
@@ -1110,6 +1110,42 @@ static bool send_step(nesp_term_screen_t *screen, batch_t *batch)
     return true;
 }
 
+/* A clear of the terminal's screen, on the console's: once it shows the
+ * line that was at the top then, every row's names cleared, before any of
+ * what came after is drawn (which would otherwise come a line at a time
+ * over what was there). True once it has had it, or need not yet. */
+static bool send_clear(nesp_term_screen_t *screen, batch_t *batch)
+{
+    nesp_term_console_t *console = &screen->console;
+    if (console->at.cleared == screen->clears || console->at.shown < screen->clear_top
+        || screen->menu_on) {
+        return true;
+    }
+    if (console->at.shown == screen->clear_top) {
+        for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
+            unsigned row = ring_row(console->at.shown + shown);
+            unsigned table = shown < NESP_TERM_SPLIT ? 0 : 1;
+            bool named = false;
+            for (unsigned column = 0; column < TILES; column++) {
+                named |= console->names[row][column] != 0;
+            }
+            if (!named) {
+                continue;
+            }
+            if (!fill(batch, (uint16_t)(NAMES + 32 * row + 1), TILES, 0)) {
+                return false;
+            }
+            for (unsigned column = 0; column < TILES; column++) {
+                unuse(console, table, console->names[row][column]);
+            }
+            memset(console->names[row], 0, TILES);
+            console->done[row] = 0;
+        }
+    }
+    console->at.cleared = screen->clears;
+    return true;
+}
+
 /* The console's font, if the screen wants another: tiles drawn from the
  * one before no longer show what their places want, and are drawn again
  * as their lines come. True if it has the font. */
@@ -1168,11 +1204,15 @@ static bool send_cursor(nesp_term_screen_t *screen, batch_t *batch)
 static bool make_runs(nesp_term_screen_t *screen, batch_t *batch)
 {
     nesp_term_console_t *console = &screen->console;
-    if (!send_setup(console, batch) || !send_font(screen, batch)
+    /* A clear before the colours: the old text would change colour first. */
+    if (!send_setup(console, batch) || !send_clear(screen, batch) || !send_font(screen, batch)
         || !send_colours(screen, batch)) {
         return false;
     }
     for (;;) {
+        if (!send_clear(screen, batch)) {
+            return false;
+        }
         for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
             if (!send_line(screen, batch, shown)) {
                 return false;
@@ -1231,6 +1271,8 @@ static void clear_screen(nesp_term_screen_t *screen)
     for (unsigned row = 0; row < NESP_TERM_ROWS; row++) {
         clear_line(screen, screen->top + row);
     }
+    screen->clears++;
+    screen->clear_top = screen->top;
     screen->row = 0;
     screen->column = 0;
 }
@@ -1535,6 +1577,44 @@ static void forget_console(nesp_term_screen_t *screen)
     screen->before = *console;
 }
 
+/* A batch made, in term->batch after its number, as the next sent. */
+static void send_made(nesp_term_t *term, size_t len, size_t work)
+{
+    term->sent++;
+    term->batch[0] = term->sent;
+    term->batch_len = (uint8_t)(1 + len);
+    term->batch_work = (uint8_t)work;
+    term->batches++;
+    term->bytes += (uint32_t)len;
+}
+
+/* The next batch made ahead, for what the last WRITES asked for, while the
+ * console is between its exchanges: the screen as it will be when it has
+ * taken the last one sent. */
+static void prepare(nesp_term_t *term)
+{
+    nesp_term_screen_t *screen = term->screen;
+    if (term->prepared || term->asked_work == 0 || term->asked_room < ROOM_LEAST
+        || screen->console.at.settled) {
+        return;
+    }
+    size_t room = term->asked_room;
+    if (room > NESP_TERM_ROOM_MAX) {
+        room = NESP_TERM_ROOM_MAX;
+    }
+    screen->unprepared = screen->console;
+    pump(term);
+    size_t left = term->asked_work;
+    size_t len = make_batch(screen, term->prepared_batch, room, &left);
+    if (len == 0) {
+        return;
+    }
+    term->prepared = true;
+    term->prepared_len = (uint8_t)len;
+    term->prepared_room = (uint8_t)room;
+    term->prepared_work = (uint8_t)(term->asked_work - left);
+}
+
 static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_t *reply)
 {
     if (request->len != 3 && request->len != 4) {
@@ -1552,6 +1632,8 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
     uint8_t applied = request->data[0];
     size_t room = request->data[1];
     size_t work = request->data[2];
+    term->asked_room = request->data[1];
+    term->asked_work = request->data[2];
     if (room > NESP_TERM_ROOM_MAX) {
         room = NESP_TERM_ROOM_MAX;
     }
@@ -1568,27 +1650,35 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
          * the console as it was before it, and a smaller one in its place.
          * Its reply was too long for the frame, or so the console guesses. */
         screen->console = screen->before;
+        term->prepared = false;     /* it was made after the batch taken back */
         term->sent--;
         again = false;
     }
     if (again) {
         /* The last batch did not reach the console: the same again. */
     } else if (applied == term->sent) {
-        screen->before = screen->console;
-        pump(term);
-        size_t left = work;
-        size_t len = make_batch(screen, term->batch + 1, room, &left);
-        if (len == 0) {
-            reply->data[0] = applied;   /* nothing new */
-            reply->len = 1;
-            return;
+        if (term->prepared && term->prepared_room <= room && term->prepared_work <= work) {
+            /* Made ahead: it is only sent. */
+            screen->before = screen->unprepared;
+            memcpy(term->batch + 1, term->prepared_batch, term->prepared_len);
+            term->prepared = false;
+            send_made(term, term->prepared_len, term->prepared_work);
+        } else {
+            if (term->prepared) {
+                screen->console = screen->unprepared;   /* made for more than it asks */
+                term->prepared = false;
+            }
+            screen->before = screen->console;
+            pump(term);
+            size_t left = work;
+            size_t len = make_batch(screen, term->batch + 1, room, &left);
+            if (len == 0) {
+                reply->data[0] = applied;   /* nothing new */
+                reply->len = 1;
+                return;
+            }
+            send_made(term, len, work - left);
         }
-        term->sent++;
-        term->batch[0] = term->sent;
-        term->batch_len = (uint8_t)(1 + len);
-        term->batch_work = (uint8_t)(work - left);
-        term->batches++;
-        term->bytes += (uint32_t)len;
     } else {
         reply->status = NESP_ST_FAILED;     /* the console is not where this left it: hello */
         return;
@@ -2391,6 +2481,7 @@ static bool tick(void *ctx, uint32_t now_ms)
         menu_draw(term);
     }
     watch(term, now_ms);
+    prepare(term);
     return term->demo_rate != 0 || term->link != NESP_TERM_IDLE;
 }
 
@@ -2411,6 +2502,8 @@ static void activate(void *ctx)
     forget_console(term->screen);
     term->sent = 0;
     term->batch_len = 0;
+    term->prepared = false;
+    term->asked_room = term->asked_work = 0;
     term->demo_rate = term->demo_first;
     term->demo_started = false;
     /* The settings screen first, unless a connection is up: drawn at the

@@ -576,6 +576,7 @@ typedef struct {
     uint8_t palettes[4][3];
     uint8_t attributes[64];
     bool settled;                   /* it has the whole screen; nothing changed since */
+    uint32_t cleared;               /* the terminal's clears it has had (nesp_term_screen_t's) */
 } nesp_term_place_t;
 
 #define NESP_TERM_TILE_COLUMNS 30   /* a row of text's tiles: 240 pixels */
@@ -608,6 +609,7 @@ typedef struct {
 typedef struct {
     nesp_term_console_t console;
     nesp_term_console_t before;     /* as it was before the last batch: to make it again smaller */
+    nesp_term_console_t unprepared; /* as it was before the batch made ahead, if there is one */
     /* The terminal. A line is a row of codes: a character, with
      * NESP_TERM_REVERSED for reversed. The lines on the screen are top to
      * top + 24, and the screen's worth before them is kept too, for a
@@ -615,6 +617,11 @@ typedef struct {
     uint8_t cells[NESP_TERM_LINES][NESP_TERM_COLUMNS];
     uint8_t colours[NESP_TERM_LINES][NESP_TERM_COLUMNS];    /* each cell's, a C64's 0 to 15 */
     uint32_t top;
+    /* Clears of the screen so far, and the line at the top at the last: the
+     * console's screen is cleared when it shows that line, before what
+     * came after the clear is drawn. */
+    uint32_t clears;
+    uint32_t clear_top;
     uint8_t row;                    /* the cursor */
     uint8_t column;
     uint8_t emulation;              /* NESP_TERM_*: what the cells' codes are */
@@ -657,6 +664,16 @@ typedef struct {
     uint8_t batch_len;
     uint8_t batch_work;             /* of the console's vblank it takes, in tiles */
     uint8_t batch[1 + NESP_TERM_ROOM_MAX];
+    /* The next batch, made ahead in a tick (after a reply, the console asks
+     * for no more until its next frame), for the room and work the last
+     * WRITES asked for: so that WRITES has only to send it. */
+    bool prepared;
+    uint8_t prepared_len;
+    uint8_t prepared_room;
+    uint8_t prepared_work;          /* what it takes */
+    uint8_t prepared_batch[NESP_TERM_ROOM_MAX];
+    uint8_t asked_room;             /* the last WRITES's */
+    uint8_t asked_work;
     /* Text that types itself, for trying the screen with nothing behind it:
      * so many characters a second, 0 for none. */
     uint16_t demo_rate;
