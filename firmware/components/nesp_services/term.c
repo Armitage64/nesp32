@@ -71,6 +71,7 @@ _Static_assert(NESP_TERM_CODES == 4, "4 characters of 6 are 3 tiles of 8");
 #define STEP (HEAD + 1 + 2)         /* a step's fill of the names, and its scroll */
 #define ROOM_LEAST (GROUP_HEAD + NESP_TERM_CODES + STEP)
 #define BLANK 0x20                  /* the code of a space, ASCII's and a C64's screen code alike */
+#define GRAPHIC 0x7F                /* the placeholder font's sign for PETSCII's graphics */
 #define NO_CURSOR 0xFF
 #define BACKGROUND 0x02             /* dark blue, and the text light blue, as a C64's */
 #define TEXT 0x21
@@ -88,7 +89,7 @@ static const char demo_text[] =
     "to the screen too.\r\n"
     "\r\n"
     "The quick brown fox jumps over the lazy dog. 0123456789\r\n"
-    "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG! @#$%&*()[]{}<>\r\n"
+    "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG! @#$%&*()[]<>\r\n"
     "\r\n";
 
 static const uint16_t demo_rates[] = {120, 240, 480, 960};
@@ -391,10 +392,38 @@ static bool send_row(nesp_term_console_t *console, batch_t *batch, unsigned row,
     return true;
 }
 
+/* The code of the console's font for a cell. Until the PETSCII fonts
+ * (the plan's phase 3) the console has only the placeholder ASCII one, so a
+ * screen code is shown as its ASCII, and PETSCII's graphics as one sign. */
+static uint8_t font_code(const nesp_term_screen_t *screen, uint8_t cell)
+{
+    if (screen->emulation != NESP_TERM_PETSCII) {
+        return cell;
+    }
+    uint8_t code = cell & 0x7F;
+    uint8_t reversed = cell & NESP_TERM_REVERSED;
+    uint8_t ascii = GRAPHIC;
+    if (code == 0x00) {
+        ascii = '@';
+    } else if (code <= 26) {
+        ascii = (uint8_t)((screen->lower ? 'a' : 'A') + code - 1);
+    } else if (code < 0x20) {
+        ascii = (uint8_t)"[\\]^_"[code - 27];          /* [ £ ] ↑ ← */
+    } else if (code < 0x40) {
+        ascii = code;
+    } else if (screen->lower && code >= 0x41 && code <= 0x5A) {
+        ascii = (uint8_t)('A' + code - 0x41);
+    }
+    return (uint8_t)(ascii | reversed);
+}
+
 static void line_groups(const nesp_term_screen_t *screen, uint32_t line,
                         group_t want[NESP_TERM_GROUPS])
 {
-    memcpy(want, screen->cells[line % NESP_TERM_LINES], NESP_TERM_COLUMNS);
+    const uint8_t *cells = screen->cells[line % NESP_TERM_LINES];
+    for (unsigned column = 0; column < NESP_TERM_COLUMNS; column++) {
+        want[column / NESP_TERM_CODES][column % NESP_TERM_CODES] = font_code(screen, cells[column]);
+    }
 }
 
 /* Bring a line of the text on the console's screen, at row `shown` of the
@@ -517,6 +546,11 @@ static void clear_line(nesp_term_screen_t *screen, uint32_t line)
     memset(screen->cells[line % NESP_TERM_LINES], BLANK, NESP_TERM_COLUMNS);
 }
 
+static uint8_t *cursor_line(nesp_term_screen_t *screen)
+{
+    return screen->cells[(screen->top + screen->row) % NESP_TERM_LINES];
+}
+
 static void new_line(nesp_term_screen_t *screen)
 {
     if (screen->row + 1 < NESP_TERM_ROWS) {
@@ -527,8 +561,148 @@ static void new_line(nesp_term_screen_t *screen)
     clear_line(screen, screen->top + NESP_TERM_ROWS - 1);
 }
 
+static void clear_screen(nesp_term_screen_t *screen)
+{
+    for (unsigned row = 0; row < NESP_TERM_ROWS; row++) {
+        clear_line(screen, screen->top + row);
+    }
+    screen->row = 0;
+    screen->column = 0;
+}
+
+/* A character at the cursor, and the cursor on, to the next line after the
+ * last column. */
+static void print(nesp_term_screen_t *screen, uint8_t cell)
+{
+    cursor_line(screen)[screen->column] = cell;
+    if (++screen->column == NESP_TERM_COLUMNS) {
+        screen->column = 0;
+        new_line(screen);
+    }
+}
+
+/* PETSCII's colours: the code that sets each of a C64's 16, in its order. */
+static const uint8_t colour_codes[16] = {
+    0x90, 0x05, 0x1C, 0x9F, 0x9C, 0x1E, 0x1F, 0x9E,
+    0x81, 0x95, 0x96, 0x97, 0x98, 0x99, 0x9A, 0x9B,
+};
+
+/* A byte of PETSCII, as a C64's screen editor prints it (CHROUT), but for
+ * its quote mode, which is for what is typed at it. */
+static void put_petscii(nesp_term_screen_t *screen, uint8_t code)
+{
+    for (uint8_t colour = 0; colour < 16; colour++) {
+        if (colour_codes[colour] == code) {
+            screen->colour = colour;
+            return;
+        }
+    }
+    uint8_t *line = cursor_line(screen);
+    switch (code) {
+    case 0x0D:                                  /* RETURN, and Shift and RETURN */
+    case 0x8D:
+        screen->column = 0;
+        screen->reversed = false;
+        new_line(screen);
+        return;
+    case 0x11:                                  /* cursor down */
+        new_line(screen);
+        return;
+    case 0x91:                                  /* up */
+        if (screen->row > 0) {
+            screen->row--;
+        }
+        return;
+    case 0x1D:                                  /* right */
+        if (++screen->column == NESP_TERM_COLUMNS) {
+            screen->column = 0;
+            new_line(screen);
+        }
+        return;
+    case 0x9D:                                  /* left */
+        if (screen->column > 0) {
+            screen->column--;
+        } else if (screen->row > 0) {
+            screen->row--;
+            screen->column = NESP_TERM_COLUMNS - 1;
+        }
+        return;
+    case 0x13:                                  /* HOME */
+        screen->row = 0;
+        screen->column = 0;
+        return;
+    case 0x93:                                  /* CLR */
+        clear_screen(screen);
+        return;
+    case 0x14:                                  /* DEL: the rest of the line closes up */
+        if (screen->column > 0) {
+            screen->column--;
+            memmove(line + screen->column, line + screen->column + 1,
+                    NESP_TERM_COLUMNS - 1u - screen->column);
+            line[NESP_TERM_COLUMNS - 1] = BLANK;
+        } else if (screen->row > 0) {
+            screen->row--;
+            screen->column = NESP_TERM_COLUMNS - 1;
+            cursor_line(screen)[screen->column] = BLANK;
+        }
+        return;
+    case 0x94:                                  /* INST: a space opened at the cursor */
+        memmove(line + screen->column + 1, line + screen->column,
+                NESP_TERM_COLUMNS - 1u - screen->column);
+        line[screen->column] = BLANK;
+        return;
+    case 0x12:                                  /* RVS ON, RVS OFF */
+        screen->reversed = true;
+        return;
+    case 0x92:
+        screen->reversed = false;
+        return;
+    case 0x0E:                                  /* lower and upper case */
+        if (!screen->locked) {
+            screen->lower = true;
+        }
+        return;
+    case 0x8E:                                  /* upper case and graphics */
+        if (!screen->locked) {
+            screen->lower = false;
+        }
+        return;
+    case 0x08:                                  /* the change of set locked, unlocked */
+        screen->locked = true;
+        return;
+    case 0x09:
+        screen->locked = false;
+        return;
+    default:
+        break;
+    }
+    uint8_t cell;
+    if (code >= 0x20 && code < 0x40) {
+        cell = code;
+    } else if (code >= 0x40 && code < 0x60) {
+        cell = code - 0x40;
+    } else if (code >= 0x60 && code < 0x80) {
+        cell = code - 0x20;
+    } else if (code >= 0xA0 && code < 0xC0) {
+        cell = code - 0x40;
+    } else if (code >= 0xC0 && code < 0xE0) {
+        cell = code - 0x80;
+    } else if (code >= 0xE0 && code < 0xFF) {
+        cell = code - 0x80;
+    } else if (code == 0xFF) {
+        cell = 0x5E;                            /* pi */
+    } else {
+        return;                                 /* a control code a C64 does nothing with */
+    }
+    print(screen, (uint8_t)(cell | (screen->reversed ? NESP_TERM_REVERSED : 0)));
+}
+
 static void put(nesp_term_screen_t *screen, uint8_t code)
 {
+    if (screen->emulation == NESP_TERM_PETSCII) {
+        put_petscii(screen, code);
+        return;
+    }
     switch (code) {
     case '\r':
         screen->column = 0;
@@ -539,15 +713,11 @@ static void put(nesp_term_screen_t *screen, uint8_t code)
     case '\b':
         if (screen->column > 0) {
             screen->column--;
-            screen->cells[(screen->top + screen->row) % NESP_TERM_LINES][screen->column] = BLANK;
+            cursor_line(screen)[screen->column] = BLANK;
         }
         return;
     case '\f':
-        for (unsigned row = 0; row < NESP_TERM_ROWS; row++) {
-            clear_line(screen, screen->top + row);
-        }
-        screen->row = 0;
-        screen->column = 0;
+        clear_screen(screen);
         return;
     default:
         break;
@@ -555,10 +725,72 @@ static void put(nesp_term_screen_t *screen, uint8_t code)
     if (code < 0x20 || code > 0x7E) {
         return;
     }
-    screen->cells[(screen->top + screen->row) % NESP_TERM_LINES][screen->column] = code;
-    if (++screen->column == NESP_TERM_COLUMNS) {
-        screen->column = 0;
-        new_line(screen);
+    print(screen, code);
+}
+
+/* --- the keyboard -------------------------------------------------------------- */
+
+/* The graphics on the front left of a C64's letter keys, A to Z, which the
+ * Commodore key (Alt) gives. */
+static const uint8_t commodore_letters[26] = {
+    0xB0, 0xBF, 0xBC, 0xAC, 0xB1, 0xBB, 0xA5, 0xB4, 0xA2, 0xB5, 0xA1, 0xB6, 0xA7,
+    0xAA, 0xB9, 0xAF, 0xAB, 0xB2, 0xAE, 0xA3, 0xB8, 0xBE, 0xB3, 0xBD, 0xB7, 0xAD,
+};
+
+uint8_t nesp_term_petscii_key(uint8_t key, bool ctrl, bool alt)
+{
+    bool letter = (key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z');
+    if (alt) {
+        if (letter) {
+            return commodore_letters[(key | 0x20) - 'a'];
+        }
+        if (key >= '1' && key <= '8') {
+            return colour_codes[8 + key - '1'];
+        }
+        return 0;
+    }
+    if (ctrl) {
+        if (letter) {
+            return (uint8_t)((key | 0x20) - 'a' + 1);      /* $01 to $1A */
+        }
+        if (key >= '1' && key <= '8') {
+            return colour_codes[key - '1'];
+        }
+        return key == '9' ? 0x12 : key == '0' ? 0x92 : 0;   /* RVS ON, RVS OFF */
+    }
+    if (key >= 'a' && key <= 'z') {
+        return (uint8_t)(key - 0x20);                      /* $41 to $5A */
+    }
+    if (key >= 'A' && key <= 'Z') {
+        return (uint8_t)(key + 0x80);                      /* $C1 to $DA */
+    }
+    if ((key >= 0x20 && key <= 0x40) || key == '[' || key == ']') {
+        return key;
+    }
+    switch (key) {
+    case '\\': return 0x5C;              /* the pound sign's place */
+    case '^': return 0x5E;               /* up arrow */
+    case '_': return 0xA4;               /* the low line among the graphics */
+    case NESP_KEY_ENTER: return 0x0D;
+    case NESP_KEY_BACKSPACE:
+    case NESP_KEY_DELETE: return 0x14;
+    case NESP_KEY_INSERT: return 0x94;
+    case NESP_KEY_UP: return 0x91;
+    case NESP_KEY_DOWN: return 0x11;
+    case NESP_KEY_LEFT: return 0x9D;
+    case NESP_KEY_RIGHT: return 0x1D;
+    case NESP_KEY_HOME: return 0x13;
+    case NESP_KEY_SHIFT_HOME: return 0x93;
+    case NESP_KEY_ESCAPE: return 0x03;   /* RUN/STOP */
+    case NESP_KEY_F1: return 0x85;
+    case NESP_KEY_F3: return 0x86;
+    case NESP_KEY_F5: return 0x87;
+    case NESP_KEY_F7: return 0x88;
+    case NESP_KEY_F2: return 0x89;
+    case NESP_KEY_F4: return 0x8A;
+    case NESP_KEY_F6: return 0x8B;
+    case NESP_KEY_F8: return 0x8C;
+    default: return 0;                   /* ` { | } ~ and the rest: not on a C64 */
     }
 }
 
@@ -719,11 +951,26 @@ static void demo(nesp_term_t *term, uint32_t now_ms)
     } else {
         term->demo_ms += due * 1000 / term->demo_rate;
     }
-    uint8_t text[64];
+    uint8_t text[2 * 64];
+    size_t len = 0;
+    bool petscii = term->screen->emulation == NESP_TERM_PETSCII;
     for (uint32_t at = 0; at < due; at++) {
-        text[at] = (uint8_t)demo_text[term->demo_at++ % (sizeof(demo_text) - 1)];
+        uint32_t index = term->demo_at++ % (sizeof(demo_text) - 1);
+        uint8_t code = (uint8_t)demo_text[index];
+        if (!petscii) {
+            text[len++] = code;
+            continue;
+        }
+        if (index == 0) {
+            text[len++] = 0x0E;                     /* in lower and upper case */
+        }
+        if (code == '\r') {
+            text[len++] = 0x0D;
+        } else if (code != '\n') {
+            text[len++] = nesp_term_petscii_key(code, false, false);
+        }
     }
-    nesp_term_feed(term, text, due);
+    nesp_term_feed(term, text, len);
 }
 
 static void keys(nesp_term_t *term)
@@ -734,15 +981,34 @@ static void keys(nesp_term_t *term)
     }
     uint8_t typed[NESP_KBD_KEYS_MAX];
     size_t count = hal->kbd_read(hal->ctx, typed, sizeof(typed));
-    bool chord = false;
+    bool ctrl = false;
+    bool alt = false;
     for (size_t at = 0; at < count; at++) {
         uint8_t key = typed[at];
-        if (key == NESP_KEY_WITH_CTRL || key == NESP_KEY_WITH_ALT) {
-            chord = true;
+        if (key == NESP_KEY_WITH_CTRL) {
+            ctrl = true;
             continue;
         }
-        if (chord) {
-            chord = false;
+        if (key == NESP_KEY_WITH_ALT) {
+            alt = true;
+            continue;
+        }
+        bool with_ctrl = ctrl;
+        bool with_alt = alt;
+        ctrl = false;
+        alt = false;
+        /* Until there is a connection, what is typed comes to the screen,
+         * as a server's echo would bring it; Escape and F1 to F4 are the
+         * demo's. */
+        bool demo_key = key == NESP_KEY_ESCAPE || (key >= NESP_KEY_F1 && key <= NESP_KEY_F4);
+        if (term->screen->emulation == NESP_TERM_PETSCII && (with_ctrl || with_alt || !demo_key)) {
+            uint8_t code = nesp_term_petscii_key(key, with_ctrl, with_alt);
+            if (code != 0) {
+                nesp_term_feed(term, &code, 1);
+            }
+            continue;
+        }
+        if (with_ctrl || with_alt) {
             continue;
         }
         switch (key) {
@@ -813,6 +1079,7 @@ static void activate(void *ctx)
         }
         memset(term->screen, 0, sizeof(*term->screen));
         memset(term->screen->cells, BLANK, sizeof(term->screen->cells));
+        term->screen->emulation = term->emulation;
     }
     forget_console(term->screen);
     term->sent = 0;

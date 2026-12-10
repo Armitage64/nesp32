@@ -18,7 +18,8 @@ against phase 1's 120, and in Mesen it shows the demo's text whole and in
 order at 240 to 960 a second. On the MiSTer with SNAC (2026-12-10) it
 drew and scrolled smoothly, and 480 a second was plenty fast; at 960 the
 console, a screen behind, jumped ahead. Now text waits on the nesp32 for
-it instead, and 960 a second showed right on hardware the same day.
+it instead, and 960 a second showed right on the MiSTer the same day.
+Phase 2 is begun: its first step, the terminal in PETSCII, is built.
 
 ## What it needs
 
@@ -505,8 +506,8 @@ Every screen past those is the nesp32's.
      240 to 960 a second. Tried on the MiSTer with SNAC and a StickS3
      (2026-12-10): it drew and scrolled smoothly, 480 a second plenty
      fast; at 960 the screen went blank at each page's bottom and started
-     at the top. With the jump taken out, 960 showed right on hardware
-     the same day. Left from phase 1 for it too: the nesp32's real time to answer, the messages before the
+     at the top. With the jump taken out, 960 showed right on the MiSTer
+     the same day. Not yet tried on a real NES. Left from phase 1 for it too: the nesp32's real time to answer, the messages before the
      nesp32 answers, and the screen at 80 columns, for the stretch goal
      below.
 2. **TERM's terminal**, tested on the computer: telnet and the PETSCII
@@ -515,7 +516,22 @@ Every screen past those is the nesp32's.
    With it, the settings screen (above) and its phone book, with the
    lines there is something for: host, port, telnet, PETSCII, the display
    speed, the character set, echo, keys and colours; Select and Ctrl and
-   Escape to it and back during a connection.
+   Escape to it and back during a connection. In three steps:
+   - **The terminal in PETSCII**: built. What a C64's screen editor does
+     with each byte (the two sets and their lock, RVS, the cursor's
+     moves, HOME, CLR, DEL, INST, RETURN; the colours kept, not yet
+     shown), the terminal's cells a C64's screen codes, and the
+     keyboard's keys as a C64's (the table above). Until the PETSCII
+     fonts the nesp32 sends each screen code as the placeholder font's
+     ASCII, PETSCII's graphics as one sign. An ASCII emulation (CR, LF,
+     BS, FF) stays, for the tests' plain terminal. Tested on the computer
+     (`tests/test_term_petscii.py`), and the demo, now typed in PETSCII,
+     in Mesen.
+   - **Telnet**: a TCP connection in the hal (lwIP on the board, a
+     socket on the computer), telnet's negotiation, what is read only as
+     much as there is room for, and the stand-in BBS.
+   - **The settings screen and the phone book**, Select in WRITES's
+     request, the display speed, and the settings kept over power-off.
 3. **The fonts**: both sets of 6 by 8 PETSCII, drawn and looked at.
 4. **Together in Mesen**, through the bridge, which runs the firmware's
    services on the computer and uses its keyboard as the Bluetooth one:
