@@ -1,6 +1,7 @@
-"""TERM's colour, version 1 (apps/nesterm/PLAN.md, "Colour"): one text
-colour a square of 16 by 16, from the two its plane's palettes have; the
-two the colours most used in that plane's squares."""
+"""TERM's colour (apps/nesterm/PLAN.md, "Colour proper"): each tile a
+picture of its own in both planes, up to three colours a square of 16 by
+16 and twelve a screen; four palettes of three, chosen greedily and held;
+tiles alike shared."""
 
 import nesp_proto as p
 import pytest
@@ -68,16 +69,49 @@ def test_two_colours_each_show_as_they_are(term):
             assert colours <= {NES[name]}, (row, column, colours)
 
 
-def test_a_third_colour_shows_as_the_nearer_of_its_squares_two(term):
-    """White and yellow are the most used; red, the least, takes yellow,
-    the nearer to it of the two (a C64's colours by their RGB)."""
-    stream = b"".join([full_line(WHITE), bytes([RETURN]), full_line(YELLOW), bytes([RETURN]),
-                       full_line(WHITE), bytes([RETURN]), full_line(YELLOW), bytes([RETURN]),
-                       bytes([RED]) + petscii("red") + bytes([RETURN])])
+def each_as_it_is(term, console, rows=ROWS):
+    """Every character lit shows its own colour, and only that."""
+    colours = term.term_colours()
+    cells = term.term_screen()[0]
+    for row in range(rows):
+        for column, shown in enumerate(shown_colours(console, row)):
+            if cells[row][column] in (0x20, 0x60):
+                continue
+            assert shown == {C64_NES[colours[row][column]]}, (row, column, shown)
+
+
+C64_NES = [0x0F, 0x30, 0x16, 0x2C, 0x14, 0x1A, 0x12, 0x28,
+           0x27, 0x17, 0x26, 0x2D, 0x00, 0x2A, 0x21, 0x10]
+
+
+def test_three_colours_in_one_square_each_show_as_they_are(term):
+    """A line half white and half red, and one in yellow under it: the
+    squares where they meet have all three."""
+    half = COLUMNS // 2
+    stream = (bytes([WHITE]) + petscii("w" * half) + bytes([RED]) + petscii("r" * (half - 1))
+              + bytes([RETURN]) + full_line(YELLOW))
     console = settle(term, stream)
-    assert shown_colours(console, 8)[0] == {NES["yellow"]}
-    for row, name in ((0, "white"), (2, "yellow")):
-        assert shown_colours(console, row)[5] == {NES[name]}
+    each_as_it_is(term, console, rows=2)
+
+
+def test_six_colours_each_show_as_they_are(term):
+    """Six colours in bands of two lines, a square's height: two palettes
+    of three would do, and four are there."""
+    stream = b""
+    for colour in (WHITE, RED, YELLOW, LIGHT_BLUE, 0x1E, 0x9F):     # and green, cyan
+        stream += full_line(colour) * 2
+    console = settle(term, stream)
+    each_as_it_is(term, console, rows=12)
+
+
+def test_places_alike_share_a_tile(term):
+    """The same text in the same colour, twice, in one table: the same
+    tiles, named twice, drawn once."""
+    line = full_line(WHITE)
+    console = settle(term, line + bytes([RETURN]) + line)
+    names = [bytes(console.ppu.vram[0x2000 + 32 * row + 1:0x2000 + 32 * row + 31])
+             for row in (p.NESP_TERM_TOP, p.NESP_TERM_TOP + 2)]
+    assert names[0] == names[1] and any(names[0])
 
 
 def test_colours_follow_the_text_as_it_scrolls(term):

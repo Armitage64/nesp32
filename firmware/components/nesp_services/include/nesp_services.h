@@ -571,32 +571,37 @@ typedef struct {
     uint16_t setup;                 /* bytes of the screen's fixed part sent so far */
     uint32_t shown;                 /* the line at the top of the console's screen */
     uint8_t font;                   /* the font it draws groups from (TERM_FONT_*) */
-    /* Its colours: each background palette's text colour (an NES colour),
-     * and the attribute table's bytes. */
-    uint8_t palettes[4];
+    /* Its colours: each background palette's three, C64 colours (16:
+     * none, the background's), and the attribute table's bytes. */
+    uint8_t palettes[4][3];
     uint8_t attributes[64];
-    uint8_t pair[2];                /* the C64's colours they are: palettes 0 and 1, 2 and 3 */
     bool settled;                   /* it has the whole screen; nothing changed since */
 } nesp_term_place_t;
 
-/* What a tile of the text holds in one plane: a part of a group drawn,
- * the group's codes and which of its three tiles. */
-typedef struct {
-    uint8_t codes[NESP_TERM_CODES];
-    uint8_t part;                   /* 0 to 2; NESP_TERM_NO_PART: blank, as the console starts */
-} nesp_term_piece_t;
+#define NESP_TERM_TILE_COLUMNS 30   /* a row of text's tiles: 240 pixels */
+#define NESP_TERM_SQUARES (NESP_TERM_RING / 2 * 16)     /* the attributes' squares of 16 by 16 */
 
-#define NESP_TERM_NO_PART 0xFF
-#define NESP_TERM_STALE_PART 0xFE   /* drawn from another font: not what any group wants */
+/* A tile of a pattern table, as the console has it. */
+typedef struct {
+    uint8_t picture[16];            /* plane 0's 8 rows, then plane 1's */
+    uint16_t uses;                  /* the places that name it, and the crossing row's */
+} nesp_term_tile_t;
 
 /* The console's screen, as the batches sent leave it. */
 typedef struct {
-    /* Each pattern table's tiles of the text, by the ring row's tiles (its
-     * number % NESP_TERM_ROW_TILES), the tile among them, and the plane.
-     * Rows n and n + 15 share them, not always in the same planes. */
-    nesp_term_piece_t pieces[2][NESP_TERM_ROW_TILES][NESP_TERM_ROW_TILES][2];
-    /* The group's names are its tiles' numbers; if not, 0, and it is blank. */
-    bool named[NESP_TERM_RING][NESP_TERM_GROUPS];
+    nesp_term_tile_t tiles[2][256];
+    uint8_t names[NESP_TERM_RING][NESP_TERM_TILE_COLUMNS];  /* the text's, by ring row */
+    /* The row crossing the split next: its tiles drawn in the top table, not
+     * yet named. */
+    uint8_t ahead[NESP_TERM_TILE_COLUMNS];
+    uint32_t ahead_line;
+    bool ahead_on;
+    uint8_t ahead_kept[NESP_TERM_TILE_COLUMNS];   /* the names the console keeps for its step */
+    /* Each ring row's, and the crossing row's: a key of what it was drawn
+     * from when it was last whole (0: not whole), so that it is not looked
+     * at again until something of it changes. */
+    uint32_t done[NESP_TERM_RING];
+    uint32_t ahead_done;
     nesp_term_place_t at;
 } nesp_term_console_t;
 
@@ -634,6 +639,15 @@ typedef struct {
     uint8_t waiting[NESP_TERM_WAITING];
     uint16_t waiting_from;
     uint16_t waiting_count;
+    /* The colours' working: each square's lit pixels by colour (at most
+     * 255), and which colours it has. */
+    uint8_t tally[NESP_TERM_SQUARES][16];
+    uint16_t present[NESP_TERM_SQUARES];
+    /* The last colours chosen, and a key of what they were chosen from. */
+    uint32_t colour_key;
+    uint8_t colour_palettes[4][3];
+    uint8_t colour_attributes[64];
+    uint32_t tiles_short;           /* places that wanted a tile, and a table had none */
 } nesp_term_screen_t;
 
 typedef struct {
@@ -641,7 +655,7 @@ typedef struct {
     nesp_term_screen_t *screen;     /* allocated at the first hello that asks for TERM */
     uint8_t sent;                   /* the last batch's number */
     uint8_t batch_len;
-    uint8_t batch_work;             /* of the console's vblank it takes, in groups */
+    uint8_t batch_work;             /* of the console's vblank it takes, in tiles */
     uint8_t batch[1 + NESP_TERM_ROOM_MAX];
     /* Text that types itself, for trying the screen with nothing behind it:
      * so many characters a second, 0 for none. */

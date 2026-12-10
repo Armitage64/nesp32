@@ -43,8 +43,8 @@ def test_it_says_hello_and_shows_an_empty_screen(nesterm):
     ppu = s.ppu()
     assert ppu.border_clear()
     assert ppu.background == 0x02
-    assert s.c.oam[0:4] == bytearray((p.NESP_TERM_HIT_Y, p.NESP_TERM_HIT_TILE, 0x20,
-                                      p.NESP_TERM_HIT_X))
+    assert s.c.oam[0:4] == bytearray((p.NESP_TERM_HIT_Y, p.NESP_TERM_HIT_TILE, 0x01,
+                                      p.NESP_TERM_HIT_X))   # in front, palette 1
 
 
 def test_the_split_is_in_the_hblank_every_frame(nesterm):
@@ -70,12 +70,15 @@ def test_text_that_scrolls_as_a_bbs_sends_it(nesterm):
     s.settle()
     stream = lines_of(50)
     start = len(s.c.frames)
-    for at in range(0, len(stream), 6):         # 6 characters a frame: 3600 baud
-        s.feed(stream[at:at + 6])
+    # 4 characters a frame, 2400 baud: in colour, each tile a picture of
+    # its own in both planes, 6 a frame (3600 baud) no longer keeps up
+    # (95 frames behind after 2205 characters; 4 and fewer, 4 or 5).
+    for at in range(0, len(stream), 4):
+        s.feed(stream[at:at + 4])
         s.run(1)
     behind = s.settle()
     assert s.differences() == []
-    print("6 a frame: %d frames behind when it stopped" % behind)
+    print("4 a frame: %d frames behind when it stopped" % behind)
     assert behind < 10
     assert s.ppu().border_clear()
     frames_are_good(s, s.c.frames[start + 1:])
@@ -117,37 +120,57 @@ def test_a_nesp32_that_starts_again_has_the_screen_drawn_again(nesterm):
     assert s.differences() == []
 
 
-def groups(row, table, first, codes):
-    """A group run: codes, four a group."""
+def groups(row, table, first, codes, rng, tiles_only=False, draw=3):
+    """A group run: codes, four a group, and for each of its tiles a number
+    and how to draw it, at random; `draw` of the three drawn."""
     assert len(codes) % 4 == 0
-    return bytes((p.NESP_TERM_RUN_GROUP, row | table << 7, first, len(codes) // 4)) + bytes(codes)
+    where = row | (p.NESP_TERM_SECOND if table else 0) | (p.NESP_TERM_TILES_ONLY if tiles_only
+                                                          else 0)
+    out = bytearray((p.NESP_TERM_RUN_GROUP, where, first, len(codes) // 4))
+    for at in range(0, len(codes), 4):
+        out += bytes(codes[at:at + 4])
+        for tile in range(3):
+            how = rng.randrange(16) | (p.NESP_TERM_HOW_DRAW if tile < draw else 0)
+            out += bytes((rng.randrange(2, 0xFE), how))
+    return bytes(out)
 
 
 def test_the_console_draws_every_code_as_the_model_does(rom):
     """The ROM's drawing, called by itself on batches of groups: the PPU's
     memory it leaves byte for byte the model's (tests/term_ppu.py at the
     top of nesp32), for each of the 256 codes of each of the three fonts,
-    in both tables and in rows of both layouts of planes. And how long the drawing and the NMI's
-    writes take, for WORK groups."""
+    in both tables, each character's pixels in every choice of planes,
+    tiles drawn or only named, names written or not; and steps. And how
+    long the drawing and the NMI's writes take, for WORK tiles."""
     c = Console(*rom)
     c.call("start_screen")
     model = Ppu()
     model.vram[:] = c.vram
     reply = c.labels["nesp_rx"] + p.NESP_HEADER
-    work = c.labels["WORK"] if "WORK" in c.labels else 4
+    work = c.labels.get("WORK", 8)          # nesterm.s's WORK, unless built with another
+    per_batch = work // 4                       # groups of 3 tiles drawn, and their names
+    rng = random.Random(5)
     codes = list(range(256))
-    random.Random(5).shuffle(codes)
+    rng.shuffle(codes)
     batches = []
     at = 0
     for number, (row, table) in enumerate([(2, 0), (5, 1), (11, 0), (16, 1), (17, 0), (29, 1),
-                                           (0, 0), (14, 1), (15, 1)] * 6):
-        first = (3 * number) % (p.NESP_TERM_GROUPS - work + 1)
-        chunk = [codes[(at + index) % 256] for index in range(4 * work)]
-        at += 4 * work
-        font = (number // 16) % 3               # 16 batches: every code, in each font
-        batches.append(bytes((p.NESP_TERM_RUN_FONT, font)) + groups(row, table, first, chunk))
-    batches.append(bytes((p.NESP_TERM_RUN_FILL | 0x20, 0x41, 30, 0, p.NESP_TERM_RUN_SCROLL, 3))
-                   + groups(4, 1, 6, [0x41, 0xC2, 0x20, 0x7E] * 2))
+                                           (0, 0), (14, 1), (15, 1)] * 24):
+        first = (3 * number) % (p.NESP_TERM_GROUPS - per_batch + 1)
+        chunk = [codes[(at + index) % 256] for index in range(4 * per_batch)]
+        at += 4 * per_batch
+        font = (number // 64) % 3               # 64 batches: every code, in each font
+        batches.append(bytes((p.NESP_TERM_RUN_FONT, font))
+                       + groups(row, table, first, chunk, rng, tiles_only=number % 5 == 4))
+    # Groups that draw fewer tiles, and more of them a batch.
+    batches.append(groups(4, 1, 2, [0x41, 0xC2, 0x20, 0x7E] * 3, rng, draw=1))
+    batches.append(groups(7, 0, 0, [0x30, 0x31, 0x32, 0x33] * 3, rng, draw=0))
+    # The mark, where the setup puts it at scroll 0, then steps around the ring.
+    mark = 0x2000 + 32 * (p.NESP_TERM_TOP + p.NESP_TERM_SPLIT - 1) + 31
+    batches.append(bytes((0x20 | mark >> 8, mark & 0xFF, 1, p.NESP_TERM_MARK_TILE)))
+    for scroll in range(1, p.NESP_TERM_RING + 3):
+        batches.append(groups(scroll % p.NESP_TERM_RING, 1, 0, [0x48, 0x49, 0x21, 0x20], rng)
+                       + bytes((p.NESP_TERM_RUN_STEP, scroll % p.NESP_TERM_RING)))
     longest_draw = longest_apply = 0
     for number, runs in enumerate(batches, 1):
         c.memory[reply - 1] = 1 + len(runs)
@@ -161,6 +184,7 @@ def test_the_console_draws_every_code_as_the_model_does(rom):
         longest_apply = max(longest_apply, c.mpu.processorCycles - start)
         model.apply(runs)
         assert c.vram[:0x2800] == model.vram[:0x2800], number
+        assert c.byte("scroll_y") == 8 * model.scroll, number
     print("WORK %d: drawing %d cycles, the NMI's writes %d" % (work, longest_draw, longest_apply))
     # The drawing is done between the NMI and the split, on the line before
     # SPLIT_LINE: from the vblank's start, less the NMI.

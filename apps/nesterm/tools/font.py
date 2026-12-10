@@ -3,6 +3,9 @@
 
     tools/font.py OUT             write the ROM's fonts, 3 of 2 KB, to OUT
     tools/font.py --png OUT.png   draw them, to look at
+    tools/font.py --c OUT.h       the same 128 characters of each, for the
+                                  nesp32 (term_font.h), which draws them too
+                                  to know which tiles are alike
 
 The fonts, by their number (TERM_FONT_*, the $C3 run's): 0 PETSCII's upper
 case and graphics set, 1 its lower and upper case set, both by C64 screen
@@ -119,14 +122,41 @@ def png(fonts, scale=3):
             + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
 
 
+def c_header(fonts):
+    """The fonts for the nesp32's firmware: codes $00 to $7F of each, 8 rows
+    a character (reversed, the firmware turns them over itself)."""
+    lines = [
+        "/* NESterm's fonts, as the console draws them: made by",
+        " * apps/nesterm/tools/font.py --c from apps/nesterm/fonts. Do not edit;",
+        " * tests/test_term_font.py checks it is the fonts' text. By TERM_FONT_*,",
+        " * then the code ($00 to $7F), then the row: 6 pixels in bits 7 to 2. */",
+        "static const uint8_t term_font[%d][128][8] = {" % len(fonts),
+    ]
+    for number, glyphs in enumerate(fonts):
+        lines.append("    {   /* %s */" % NAMES[number])
+        for code in range(128):
+            rows = glyphs.get(code, [0] * HEIGHT)
+            lines.append("        {%s}," % ", ".join("0x%02X" % row for row in rows))
+        lines.append("    },")
+    lines.append("};")
+    return ("\n".join(lines) + "\n").encode()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("out")
     parser.add_argument("--png", action="store_true", help="draw the fonts to look at")
+    parser.add_argument("--c", action="store_true", help="the fonts as C, for the nesp32")
     args = parser.parse_args()
     fonts = load_all()
+    if args.png:
+        data = png(fonts)
+    elif args.c:
+        data = c_header(fonts)
+    else:
+        data = b"".join(rom_font(glyphs) for glyphs in fonts)
     with open(args.out, "wb") as handle:
-        handle.write(png(fonts) if args.png else b"".join(rom_font(glyphs) for glyphs in fonts))
+        handle.write(data)
 
 
 if __name__ == "__main__":

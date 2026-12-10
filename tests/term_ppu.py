@@ -2,11 +2,12 @@
 tests of the service (test_term.py) and of NESterm's ROM (apps/nesterm).
 
 - Ppu applies a WRITES batch's runs to a PPU's memory, as NESterm's ROM
-  does: it draws each group of four characters into its three tiles from
-  the font, and makes the other runs' writes. And it draws the picture
-  from the PPU's memory: the ring scrolled, the top rows of text from the
-  first pattern table and the rest from the second, each tile's colour
-  from its square's palette.
+  does: it draws each group of four characters into the tiles it names
+  from the font, each character's pixels in the planes the run says, and
+  makes the other runs' writes. And it draws the picture from the PPU's
+  memory: the ring scrolled, the top rows of text from the first pattern
+  table and the rest from the second, each pixel's colour from its
+  square's palette, and sprite 0's dot over the mark.
 - Terminal is the terminal as the firmware's is meant to be, to say what
   the screen should be: printable ASCII, CR, LF, backspace and form feed,
   40 by 25, wrapping and scrolling.
@@ -44,18 +45,8 @@ def glyph(code, which=ASCII):
     return [row ^ 0xFC for row in rows] if code & p.NESP_TERM_REVERSED else list(rows)
 
 
-def plane_of(row, column):
-    """The plane a tile of the text shows: by ring row, and column of the
-    text (0 to 29). Squares of 16 by 16 alternate, as a chessboard."""
-    return ((row >> 1) + ((column + 1) >> 1)) & 1
-
-
-def tile_of(row, column):
-    """Its tile number: the ring row's first (rows n and n + 15 share
-    them), then its place among the row's columns of the same plane."""
-    plane = plane_of(row, column)
-    rank = sum(1 for before in range(column) if plane_of(row, before) == plane)
-    return p.NESP_TERM_FIRST + p.NESP_TERM_ROW_TILES * (row % p.NESP_TERM_ROW_TILES) + rank
+GROUP_BYTES = p.NESP_TERM_GROUP_BYTES
+HIT = (p.NESP_TERM_HIT_X, p.NESP_TERM_HIT_Y + 1)   # sprite 0's dot, in front of the mark
 
 
 class Ppu:
@@ -64,6 +55,7 @@ class Ppu:
         self.scroll = 0             # the ring's row at the top of the screen
         self.cursor = (0, 0xFF)     # the cursor sprite's X and Y, as OAM has them
         self.font = p.NESP_TERM_FONT_UPPER  # what groups are drawn from, as the ROM starts
+        self.ahead = bytearray(30)  # the names kept for the row crossing the split
 
     def write(self, address, value):
         address &= 0x3FFF
@@ -94,15 +86,26 @@ class Ppu:
                 self.font = runs[at + 1]
                 at += 2
                 continue
+            if kind == p.NESP_TERM_RUN_STEP:
+                self.step(runs[at + 1])
+                at += 2
+                continue
+            if kind == p.NESP_TERM_RUN_AHEAD:
+                first, count = runs[at + 1:at + 3]
+                assert count > 0 and first + count <= 30
+                self.ahead[first:first + count] = runs[at + 3:at + 3 + count]
+                at += 3 + count
+                continue
             if kind == p.NESP_TERM_RUN_GROUP:
                 where, first, count = runs[at + 1:at + 4]
                 at += 4
                 assert count > 0 and first + count <= p.NESP_TERM_GROUPS
                 for group in range(first, first + count):
-                    codes = runs[at:at + CODES]
-                    assert len(codes) == CODES, "a run cut short"
-                    at += CODES
-                    self.draw(where & 0x7F, where >> 7, group, codes)
+                    data = runs[at:at + GROUP_BYTES]
+                    assert len(data) == GROUP_BYTES, "a run cut short"
+                    at += GROUP_BYTES
+                    self.draw(where & 0x3F, bool(where & p.NESP_TERM_SECOND),
+                              bool(where & p.NESP_TERM_TILES_ONLY), group, data)
                 continue
             assert kind & KIND != KIND, "no such run: $%02X" % kind
             address = (kind & 0x3F) << 8 | runs[at + 1]
@@ -120,23 +123,51 @@ class Ppu:
             for index, value in enumerate(values):
                 self.write(address + index * step, value)
 
-    def draw(self, row, table, group, codes):
-        """A group of a ring row, in a pattern table: its three tiles, each
-        in its plane, and their names."""
+    def draw(self, row, table, tiles_only, group, data):
+        """A group of a ring row, in a pattern table: the tiles it says to
+        draw, each character's pixels in the planes it says, and its three
+        names, unless it is tiles only."""
         assert row < RING
+        codes = data[:CODES]
         glyphs = [glyph(code, self.font) for code in codes]
-        for y in range(8):
-            bits = 0
-            for rows in glyphs:
-                bits = bits << 6 | rows[y] >> 2
-            for index in range(3):
-                column = 3 * group + index
-                tile = tile_of(row, column)
-                address = table * 0x1000 + tile * 16 + plane_of(row, column) * 8 + y
-                self.vram[address] = bits >> (16 - 8 * index) & 0xFF
         for index in range(3):
-            column = 3 * group + index
-            self.write(0x2000 + 32 * row + 1 + column, tile_of(row, column))
+            name, how = data[CODES + 2 * index:CODES + 2 * index + 2]
+            if not how & p.NESP_TERM_HOW_DRAW:
+                continue
+            assert 2 <= name <= 0xFD, "tile $%02X is not the text's" % name
+            for y in range(8):
+                left = glyphs[index][y] << (2 * index) & 0xFF
+                right = glyphs[index + 1][y] >> (6 - 2 * index)
+                low = ((left if how & p.NESP_TERM_HOW_LEFT_0 else 0)
+                       | (right if how & p.NESP_TERM_HOW_RIGHT_0 else 0))
+                high = ((left if how & p.NESP_TERM_HOW_LEFT_1 else 0)
+                        | (right if how & p.NESP_TERM_HOW_RIGHT_1 else 0))
+                self.vram[table * 0x1000 + name * 16 + y] = low
+                self.vram[table * 0x1000 + name * 16 + 8 + y] = high
+        if tiles_only:
+            return
+        for index in range(3):
+            name = data[CODES + 2 * index]
+            self.write(0x2000 + 32 * row + 1 + 3 * group + index, name)
+
+    def mark_row(self):
+        """The ring row with the mark: the top table's last of text."""
+        return (self.scroll + TOP + SPLIT - 1) % RING
+
+    def step(self, scroll):
+        """One line on: the row leaving the top's names cleared, the row
+        crossing the split given the names kept, and the mark moved to the
+        split's row, which it is."""
+        assert scroll == (self.scroll + 1) % RING, "a step is one row"
+        leaving = (self.scroll + TOP) % RING
+        assert self.vram[0x2000 + 32 * self.mark_row() + 31] == p.NESP_TERM_MARK_TILE
+        self.write(0x2000 + 32 * self.mark_row() + 31, 0)
+        for column in range(1, 31):
+            self.write(0x2000 + 32 * leaving + column, 0)
+        self.scroll = scroll
+        self.write(0x2000 + 32 * self.mark_row() + 31, p.NESP_TERM_MARK_TILE)
+        for column in range(30):
+            self.write(0x2000 + 32 * self.mark_row() + 1 + column, self.ahead[column])
 
     def tile_values(self, table, tile, line):
         low = self.vram[table * 0x1000 + tile * 16 + line]
@@ -158,6 +189,8 @@ class Ppu:
                 palette = attribute >> (4 * ((row % 4) // 2) + 2 * ((column % 4) // 2)) & 3
                 for value in self.tile_values(table, tile, fine):
                     colour = self.vram[0x3F00 + (4 * palette + value if value else 0)]
+                    if (len(line), y) == HIT:
+                        colour = self.vram[0x3F15]      # sprite 0, palette 1, in front
                     line.append((colour, value))
             lines.append(line)
         return lines
@@ -264,7 +297,7 @@ def read_screen(ppu):
 
 
 def work_of(runs):
-    """What a batch's runs take of the console's vblank, in groups, as
+    """What a batch's runs take of the console's vblank, in tiles, as
     WRITES counts it (docs/PROTOCOL.md, TERM)."""
     work = at = 0
     while at < len(runs):
@@ -275,9 +308,17 @@ def work_of(runs):
             at += 3
         elif kind == p.NESP_TERM_RUN_FONT:
             at += 2
+        elif kind == p.NESP_TERM_RUN_STEP:
+            work += p.NESP_TERM_WORK_STEP
+            at += 2
+        elif kind == p.NESP_TERM_RUN_AHEAD:
+            at += 3 + runs[at + 2]
         elif kind == p.NESP_TERM_RUN_GROUP:
-            work += runs[at + 3]
-            at += 4 + CODES * runs[at + 3]
+            at += 4
+            for _ in range(runs[at - 1]):
+                hows = runs[at + CODES + 1:at + GROUP_BYTES:2]
+                work += 1 + sum(1 for how in hows if how & p.NESP_TERM_HOW_DRAW)
+                at += GROUP_BYTES
         elif kind & KIND == p.NESP_TERM_RUN_FILL:
             work += -(-runs[at + 2] // p.NESP_TERM_WORK_FILL)
             at += 4

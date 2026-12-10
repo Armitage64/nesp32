@@ -587,32 +587,50 @@ TERM_ROWS = 25
 TERM_RING = 30          # nametable rows in the ring: the text's and the border's
 TERM_TOP = 2            # border rows above the text
 TERM_SPLIT = 10         # rows of text from the first pattern table; the rest from the second.
-                        # 10 to 14 keep rows that share tiles out of one table; 10 leaves the most
-                        # of the frame after the split for the exchange
+                        # 10 leaves the most of the frame after the split for the exchange
 TERM_ROOM_MAX = 64      # the most a WRITES reply carries after its batch's number
 TERM_GROUPS = 10        # groups of 4 characters a line has: each is 3 tiles, 24 pixels
-TERM_ROW_TILES = 15     # tile numbers a ring row has, the same in either table
-TERM_FIRST = 3          # the first ring row's first tile; below it, the blank and the marks
-# WORK: what a batch's writes take of the console's vblank, in groups. A group
-# is 1; a copy or a copy down 1 for every TERM_WORK_COPY bytes or part of them;
-# a fill 1 for every TERM_WORK_FILL; the scroll and the cursor nothing.
-TERM_WORK_COPY = 16
-TERM_WORK_FILL = 32
+# WORK: what a batch's writes take of the console's vblank, in tiles drawn. A
+# group is 1 for its names and 1 for each tile it draws; a copy or a copy down
+# 1 for every TERM_WORK_COPY bytes or part of them; a fill 1 for every
+# TERM_WORK_FILL; a step TERM_WORK_STEP; the scroll, the cursor and the font
+# nothing.
+TERM_WORK_COPY = 10
+TERM_WORK_FILL = 16
+TERM_WORK_STEP = 4
 # A batch's runs, by their first byte (a PPU address's high byte is under $40):
 TERM_RUN_COPY = 0x00    # | high byte; low byte, COUNT, then COUNT bytes, a byte to each address
 TERM_RUN_DOWN = 0x40    # | high byte; the same, a nametable column: each 32 after the last
 TERM_RUN_FILL = 0x80    # | high byte; low byte, COUNT, then one byte for all of them
 TERM_RUN_SCROLL = 0xC0  # then the ring's row at the top of the screen
 TERM_RUN_CURSOR = 0xC1  # then the cursor sprite's X and Y (Y $FF: none)
-TERM_RUN_GROUP = 0xC2   # then the ring row (| $80: the second table), the first group, COUNT,
-                        # then 4 codes a group: the console draws them from its font
+TERM_RUN_GROUP = 0xC2   # then the ring row (| TERM_SECOND, | TERM_TILES_ONLY), the first group,
+                        # COUNT, then TERM_GROUP_BYTES a group: its 4 codes, then for each of its
+                        # 3 tiles a tile number (its name) and how to draw it (TERM_HOW_*)
 TERM_RUN_FONT = 0xC3    # then the font the groups after it are drawn from (TERM_FONT_*)
+TERM_RUN_STEP = 0xC4    # then the ring's row at the top of the screen, one on: the row leaving
+                        # the top has its names cleared, the row crossing the split the names
+                        # AHEAD runs gave, and the mark moves to the split's row
+TERM_RUN_AHEAD = 0xC5   # then the first column (0 to 29), COUNT, and COUNT names: kept by the
+                        # console for the row crossing the split, which its next step writes
+TERM_SECOND = 0x80      # a group run's row: its tiles are the second pattern table's
+TERM_TILES_ONLY = 0x40  # and: only its tiles drawn, its names not written (the row crossing the split)
+TERM_GROUP_BYTES = 10
+# How a group's tile is drawn: its left character's pixels and its right one's,
+# each in plane 0, plane 1, both (palette colour 3) or neither; and whether to
+# draw it at all (a tile the table has already is only named).
+TERM_HOW_LEFT_0 = 0x01
+TERM_HOW_LEFT_1 = 0x02
+TERM_HOW_RIGHT_0 = 0x04
+TERM_HOW_RIGHT_1 = 0x08
+TERM_HOW_DRAW = 0x80
 TERM_FONT_UPPER = 0     # PETSCII's upper case and graphics, by C64 screen code
 TERM_FONT_LOWER = 1     # PETSCII's lower and upper case
 TERM_FONT_ASCII = 2     # ASCII: the settings screen's, and the ASCII terminal's
 TERM_REVERSED = 0x80    # a code's bit: the character reversed
-TERM_MARK_TILE = 0x01   # a dot in plane 0 at its bottom left; 0x02 has it in plane 1
-TERM_HIT_TILE = 0xFE    # sprite 0: a dot at its top left
+TERM_MARK_TILE = 0x01   # a dot in plane 0 at its bottom left, in both tables: in the right border
+                        # column of the split's row alone, hidden under sprite 0
+TERM_HIT_TILE = 0xFE    # sprite 0: a dot at its top left, in the background's colour, in front
 TERM_CURSOR_TILE = 0xFF
 TERM_HIT_Y = 94         # sprite 0's Y as OAM has it: its dot is on the last line of the top table's rows
 TERM_HIT_X = 248        # in the right border column
