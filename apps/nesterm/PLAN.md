@@ -286,12 +286,15 @@ real NES:
   the other plane is not touched. The group's three names are written
   too: its tiles' numbers.
 - **The fonts are the console's**, in its ROM: the two PETSCII sets of 128
-  characters of 6 by 8, 2 KB each with their reversed, and the
-  placeholder ASCII one (built now) until they are drawn. `tools/font.py`
-  makes them into the ROM's binary from the text in `fonts/`. A change of
-  the set (`$0E`, `$8E`) will be a run of its own, `$C3` and the set, and
-  the nesp32 sends every group again: about 1.5 KB, a second or so (with
-  the PETSCII fonts, phase 3). The firmware keeps no font.
+  characters of 6 by 8, and an ASCII one for the settings screen and the
+  ASCII terminal, 2 KB each with their reversed (6 KB: the ROM has 9 KB
+  left of 16). `tools/font.py` makes them into the ROM's binary from the
+  text in `fonts/`, and draws them to a PNG (`make fonts`). A change of
+  font is a run of its own, `$C3` and the font (`TERM_FONT_*`), before the
+  groups it is for: a change of PETSCII's set (`$0E`, `$8E`), or the
+  settings screen opened or closed. Every tile drawn is then stale in the
+  nesp32's copy, and drawn again as its line comes: about a second for a
+  full screen. The firmware keeps no font.
 - **The other runs stay as they are**: copies, copies down a column and
   fills to the PPU (the palette, the attributes, the marks, a row's names
   cleared as it leaves), the scroll and the cursor. The console copies
@@ -521,9 +524,9 @@ Every screen past those is the nesp32's.
      with each byte (the two sets and their lock, RVS, the cursor's
      moves, HOME, CLR, DEL, INST, RETURN; the colours kept, not yet
      shown), the terminal's cells a C64's screen codes, and the
-     keyboard's keys as a C64's (the table above). Until the PETSCII
-     fonts the nesp32 sends each screen code as the placeholder font's
-     ASCII, PETSCII's graphics as one sign. An ASCII emulation (CR, LF,
+     keyboard's keys as a C64's (the table above). (Until the PETSCII
+     fonts the nesp32 sent each screen code as the ASCII font's.) An
+     ASCII emulation (CR, LF,
      BS, FF) stays, for the tests' plain terminal. Tested on the computer
      (`tests/test_term_petscii.py`), and the demo, now typed in PETSCII,
      in Mesen.
@@ -564,6 +567,17 @@ Every screen past those is the nesp32's.
      cursor's positioning was not right: to be looked into, from what the
      BBS sent (the bridge's `term-in.bin`).
 3. **The fonts**: both sets of 6 by 8 PETSCII, drawn and looked at.
+   Built (2026-12-10): `fonts/petscii-upper.txt` and `petscii-lower.txt`,
+   by screen code. The letters, digits and signs are the ASCII font's;
+   the graphics are drawn for 6 pixels, not copied from the C64's
+   character ROM: a half is 3 pixels across, a quarter and three eighths
+   2, an eighth 1; the lines are 1 pixel, in column 2 and row 3, where
+   they meet; the C64's thin lines at eight heights and places are at
+   eight rows and six columns, so two pairs of its across are the same
+   here. The console draws from the font a `$C3` run names; the ROM's
+   tests draw every code of each font byte for byte as the model does,
+   and the demo has a box of graphics, looked at in Mesen. Not yet on
+   hardware, and not yet looked at against real BBS art.
 4. **Together in Mesen**, through the bridge, which runs the firmware's
    services on the computer and uses its keyboard as the Bluetooth one:
    the settings screen, and a real C64 BBS over telnet (the bridge's

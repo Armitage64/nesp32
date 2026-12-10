@@ -126,8 +126,8 @@ def groups(row, table, first, codes):
 def test_the_console_draws_every_code_as_the_model_does(rom):
     """The ROM's drawing, called by itself on batches of groups: the PPU's
     memory it leaves byte for byte the model's (tests/term_ppu.py at the
-    top of nesp32), for each of the 256 codes, in both tables and in rows
-    of both layouts of planes. And how long the drawing and the NMI's
+    top of nesp32), for each of the 256 codes of each of the three fonts,
+    in both tables and in rows of both layouts of planes. And how long the drawing and the NMI's
     writes take, for WORK groups."""
     c = Console(*rom)
     c.call("start_screen")
@@ -140,11 +140,12 @@ def test_the_console_draws_every_code_as_the_model_does(rom):
     batches = []
     at = 0
     for number, (row, table) in enumerate([(2, 0), (5, 1), (11, 0), (16, 1), (17, 0), (29, 1),
-                                           (0, 0), (14, 1), (15, 1)] * 4):
+                                           (0, 0), (14, 1), (15, 1)] * 6):
         first = (3 * number) % (p.NESP_TERM_GROUPS - work + 1)
         chunk = [codes[(at + index) % 256] for index in range(4 * work)]
         at += 4 * work
-        batches.append(groups(row, table, first, chunk))
+        font = (number // 16) % 3               # 16 batches: every code, in each font
+        batches.append(bytes((p.NESP_TERM_RUN_FONT, font)) + groups(row, table, first, chunk))
     batches.append(bytes((p.NESP_TERM_RUN_FILL | 0x20, 0x41, 30, 0, p.NESP_TERM_RUN_SCROLL, 3))
                    + groups(4, 1, 6, [0x41, 0xC2, 0x20, 0x7E] * 2))
     longest_draw = longest_apply = 0

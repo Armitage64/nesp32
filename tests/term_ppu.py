@@ -10,8 +10,9 @@ tests of the service (test_term.py) and of NESterm's ROM (apps/nesterm).
 - Terminal is the terminal as the firmware's is meant to be, to say what
   the screen should be: printable ASCII, CR, LF, backspace and form feed,
   40 by 25, wrapping and scrolling.
-- expected() draws a Terminal's screen from the font's own text
-  (apps/nesterm/fonts), which is not the firmware's C.
+- expected() draws a Terminal's screen from the fonts' own text
+  (apps/nesterm/fonts), which is not the firmware's C: a Terminal's own
+  is ASCII's; another screen says its font (TERM_FONT_*) as .font.
 """
 
 import os
@@ -31,14 +32,15 @@ LEFT = 8                            # the text's first pixel across
 TEXT_TOP = 8 * TOP                  # and its first line
 SPLIT_LINE = 8 * (TOP + SPLIT)      # the first line from the second table
 KIND = 0xC0
-GLYPHS = font.load()
+FONTS = font.load_all()             # by TERM_FONT_*
+ASCII = p.NESP_TERM_FONT_ASCII
 CODES = 4                           # characters in a group, and 3 tiles
 
 
-def glyph(code):
+def glyph(code, which=ASCII):
     """A code's 8 rows, 6 pixels each in bits 7 to 2: the font's character,
-    or blank below $20; bit 7 reverses it."""
-    rows = GLYPHS[code & 0x7F] if code & 0x7F >= 0x20 else [0] * 8
+    or blank where it has none (ASCII's below $20); bit 7 reverses it."""
+    rows = FONTS[which].get(code & 0x7F, [0] * 8)
     return [row ^ 0xFC for row in rows] if code & p.NESP_TERM_REVERSED else list(rows)
 
 
@@ -61,6 +63,7 @@ class Ppu:
         self.vram = bytearray(0x4000)
         self.scroll = 0             # the ring's row at the top of the screen
         self.cursor = (0, 0xFF)     # the cursor sprite's X and Y, as OAM has them
+        self.font = p.NESP_TERM_FONT_UPPER  # what groups are drawn from, as the ROM starts
 
     def write(self, address, value):
         address &= 0x3FFF
@@ -85,6 +88,11 @@ class Ppu:
             if kind == p.NESP_TERM_RUN_CURSOR:
                 self.cursor = (runs[at + 1], runs[at + 2])
                 at += 3
+                continue
+            if kind == p.NESP_TERM_RUN_FONT:
+                assert runs[at + 1] < len(FONTS)
+                self.font = runs[at + 1]
+                at += 2
                 continue
             if kind == p.NESP_TERM_RUN_GROUP:
                 where, first, count = runs[at + 1:at + 4]
@@ -116,7 +124,7 @@ class Ppu:
         """A group of a ring row, in a pattern table: its three tiles, each
         in its plane, and their names."""
         assert row < RING
-        glyphs = [glyph(code) for code in codes]
+        glyphs = [glyph(code, self.font) for code in codes]
         for y in range(8):
             bits = 0
             for rows in glyphs:
@@ -180,6 +188,8 @@ class Ppu:
 
 
 class Terminal:
+    font = ASCII
+
     def __init__(self):
         self.cells = [[0x20] * COLUMNS for _ in range(ROWS)]
         self.row = self.column = 0
@@ -221,11 +231,12 @@ class Terminal:
 def expected(terminal):
     """The 240 by 200 pixels a Terminal's screen should light."""
     lit = []
+    which = getattr(terminal, "font", ASCII)
     for row in terminal.cells:
         for y in range(8):
             line = []
             for code in row:
-                bits = glyph(code)[y]
+                bits = glyph(code, which)[y]
                 line.extend(bool(bits & (0x80 >> x)) for x in range(6))
             lit.append(line)
     return lit
@@ -260,6 +271,8 @@ def work_of(runs):
             at += 2
         elif kind == p.NESP_TERM_RUN_CURSOR:
             at += 3
+        elif kind == p.NESP_TERM_RUN_FONT:
+            at += 2
         elif kind == p.NESP_TERM_RUN_GROUP:
             work += runs[at + 3]
             at += 4 + CODES * runs[at + 3]

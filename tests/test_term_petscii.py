@@ -46,7 +46,8 @@ def screen_code(code):
 
 
 def font_code(cell, lower):
-    """The placeholder font's code for a screen code (term.c's font_code)."""
+    """ASCII's code for a screen code, to read a screen as text: a graphic
+    is GRAPHIC."""
     code, reversed_ = cell & 0x7F, cell & REVERSED
     if code == 0:
         ascii_ = ord("@")
@@ -82,11 +83,13 @@ class Shown:
 
     def __init__(self, stick):
         cells, self.row, self.column, self.lower, self.reversed = stick.term_screen()
-        self.screen_codes = cells
-        self.cells = [[font_code(cell, self.lower) for cell in line] for line in cells]
+        self.screen_codes = self.cells = cells
+        self.font = p.NESP_TERM_FONT_LOWER if self.lower else p.NESP_TERM_FONT_UPPER
 
     def text(self, row):
-        return "".join(chr(code & 0x7F) for code in self.cells[row])
+        """A row as text: the letters, digits and signs as ASCII has them,
+        a graphic as GRAPHIC."""
+        return "".join(chr(font_code(cell, self.lower) & 0x7F) for cell in self.cells[row])
 
 
 def test_the_upper_case_set_and_the_lower(term):

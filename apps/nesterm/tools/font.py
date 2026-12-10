@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """NESterm's fonts, from their text (apps/nesterm/fonts) to the ROM's binary.
 
-    tools/font.py OUT             write the ROM's font, 2 KB, to OUT
+    tools/font.py OUT             write the ROM's fonts, 3 of 2 KB, to OUT
+    tools/font.py --png OUT.png   draw them, to look at
+
+The fonts, by their number (TERM_FONT_*, the $C3 run's): 0 PETSCII's upper
+case and graphics set, 1 its lower and upper case set, both by C64 screen
+code; 2 ASCII, for the settings screen and the ASCII terminal.
 
 A font's text is blocks of 16 characters, each begun by `@ XX`, its first
 code in hex, and 8 rows: each character's 6 pixels, '#' lit and '.' not,
@@ -11,7 +16,7 @@ In the ROM a character is 8 bytes, a row a byte, its 6 pixels in bits 7
 to 2, the leftmost in bit 7, and bits 1 and 0 clear: the console draws
 four characters into three tiles by shifting and joining them. There are
 256: codes $00 to $7F, then the same reversed (TERM_REVERSED, bit 7). The
-placeholder font has $20 to $7F; below $20 is blank.
+ASCII font has $20 to $7F; below $20 is blank.
 
 load() is for the tests too, which draw the screen from the font
 themselves, as the PPU would show it, to check the console's.
@@ -19,6 +24,8 @@ themselves, as the PPU would show it, to check the console's.
 
 import argparse
 import os
+import struct
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
@@ -26,6 +33,7 @@ FONTS = os.path.join(ROOT, "fonts")
 
 WIDTH = 6
 HEIGHT = 8
+NAMES = ("petscii-upper", "petscii-lower", "ascii")     # by TERM_FONT_*
 
 
 def load(path=os.path.join(FONTS, "ascii.txt")):
@@ -60,6 +68,11 @@ def load(path=os.path.join(FONTS, "ascii.txt")):
     return glyphs
 
 
+def load_all():
+    """Each font's glyphs, by its number."""
+    return [load(os.path.join(FONTS, name + ".txt")) for name in NAMES]
+
+
 def rom_font(glyphs):
     """The ROM's 2 KB: 128 characters, then the same reversed."""
     out = bytearray()
@@ -69,12 +82,51 @@ def rom_font(glyphs):
     return bytes(out)
 
 
+def png(fonts, scale=3):
+    """A picture of the fonts, a row of 16 characters at a time, each font
+    under the last and its reversed half after it: a PNG's bytes."""
+    gap = 2
+    across = 16 * (WIDTH + gap) + gap
+    rows = []
+    for glyphs in fonts:
+        for line in range(16):          # 256 codes, 16 a line
+            for y in range(HEIGHT + gap):
+                pixels = [0] * across
+                if y < HEIGHT:
+                    for column in range(16):
+                        code = 16 * line + column
+                        bits = glyphs.get(code & 0x7F, [0] * HEIGHT)[y]
+                        if code & 0x80:
+                            bits ^= 0xFC
+                        for x in range(WIDTH):
+                            if bits & (0x80 >> x):
+                                pixels[gap + column * (WIDTH + gap) + x] = 1
+                rows.append(pixels)
+        rows.extend([[0] * across] * (2 * gap))
+    width, height = across * scale, len(rows) * scale
+    raw = bytearray()
+    for pixels in rows:
+        line = bytearray([0])
+        for pixel in pixels:
+            line.extend((0xA0, 0xA0, 0xFF) * scale if pixel else (0x20, 0x20, 0x80) * scale)
+        raw.extend(bytes(line) * scale)
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("out")
+    parser.add_argument("--png", action="store_true", help="draw the fonts to look at")
     args = parser.parse_args()
+    fonts = load_all()
     with open(args.out, "wb") as handle:
-        handle.write(rom_font(load()))
+        handle.write(png(fonts) if args.png else b"".join(rom_font(glyphs) for glyphs in fonts))
 
 
 if __name__ == "__main__":

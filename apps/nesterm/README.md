@@ -13,13 +13,12 @@ share.
 
 ## Status
 
-Phase 1b of the plan, the screen drawn by the console, and the first step
-of phase 2, the terminal in PETSCII. The nesp32 types a demo text into the
-terminal in PETSCII, 240 characters a second, and what is typed on its
-Bluetooth keyboard comes to the screen too, as a C64's keys send it. There
-is no connection to a BBS yet, and the console's font is still the
-placeholder ASCII one: PETSCII's graphics show as one checked sign until
-the PETSCII fonts (phase 3).
+Phases 1b to 3 of the plan: the screen drawn by the console, the
+terminal in PETSCII over telnet with its settings screen and phone book,
+and PETSCII's two character sets, graphics and all, drawn for 6 by 8
+(`fonts/`; `make fonts` draws them to `build/fonts.png`). Not yet: colour
+(phase 6), and the cursor's positioning on a BBS is to be looked into
+again.
 
 | Part | State |
 |---|---|
@@ -27,7 +26,8 @@ the PETSCII fonts (phase 3).
 | The ROM against it | tested on py65 over the simulated line: its drawing byte for byte against the model of it, and the screen against the text; run in Mesen through the bridge at 240 to 960 characters a second, where the text is drawn right and whole |
 | A real NES | phase 1 ran there, too slow and out of order (`PLAN.md`, "How fast"); phase 1b, the console drawing, not tried yet |
 | The MiSTer with SNAC | phase 1b, with a StickS3: drawn and scrolled smoothly, whole and in order at 120 to 960 characters a second (2026-12-10) |
-| PETSCII | the interpreter and the keyboard's codes, tested on the computer (`tests/test_term_petscii.py`); a 40-column PETSCII BBS over telnet on the MiSTer with SNAC and a StickS3 (2026-12-10): drawn smoothly and fast, but its graphics and colours not yet (the placeholder font, phases 3 and 6), and its cursor's positioning not right, being looked into |
+| PETSCII | the interpreter and the keyboard's codes, tested on the computer (`tests/test_term_petscii.py`); a 40-column PETSCII BBS over telnet on the MiSTer with SNAC and a StickS3 (2026-12-10): drawn smoothly and fast, but with the placeholder font then (its graphics and colours not shown) and its cursor's positioning not right, to be looked into |
+| The PETSCII fonts | both sets drawn (`fonts/petscii-upper.txt`, `petscii-lower.txt`), the ROM's drawing of every code of each font byte for byte as the model's (py65), the demo's box of graphics in Mesen; not yet on hardware |
 | Telnet and raw TCP | tested on the computer against a stand-in BBS (`tests/test_term_telnet.py`); a real BBS on the MiSTer with SNAC and a StickS3 (2026-12-10); in Mesen through the bridge, on a socket of the computer's |
 | The settings screen and phone book | tested on the computer (`tests/test_term_menu.py`) and in Mesen; on the MiSTer with SNAC, Select opened it and the session went on after it (2026-12-10) |
 
@@ -37,7 +37,8 @@ Needs [cc65](https://cc65.github.io/) (`ca65`, `ld65`), a C compiler,
 Python 3, and nesp32, the top of this repository (or `NESP32=`).
 
 ```sh
-make            # build/nesterm.nes, its font from fonts/ascii.txt
+make            # build/nesterm.nes, its fonts from fonts/
+make fonts      # build/fonts.png: the fonts drawn, to look at
 make test
 ```
 
