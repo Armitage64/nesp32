@@ -1781,9 +1781,16 @@ font, and makes the writes in its vblank. How the screen is laid out is in
   finished at most 1920 cycles into the vblank's 2273, the sprites' DMA
   before them, on the simulated console; in Mesen the last of them was on
   the vblank's line 17 of 20. With `WORK` 5 they finished at 2186.
+- **The console never skips ahead.** The batches bring its screen to the
+  terminal's a line at a time, its lines top to bottom and the scroll one
+  row on only once they are drawn. The nesp32 keeps the screen's worth of
+  lines before its terminal's for it, and text that comes faster waits
+  on the nesp32 (`nesp_term_feed` takes what there is room for) until
+  the console is no more than those behind.
 
 Until NESterm connects to anything (the plan's phase 2), the nesp32 types
-a demo text into the terminal, 240 characters a second, and what is
+a demo text into the terminal, 240 characters a second (no faster than
+the console shows it), and what is
 typed on its Bluetooth keyboard: Escape stops and starts the demo, F1 to
 F4 set it to 120, 240, 480 and 960 a second.
 

@@ -133,16 +133,48 @@ def test_text_that_scrolls_is_right_and_the_border_stays_clear_every_frame(term)
     assert console.ppu.scroll == terminal.scrolled % p.NESP_TERM_RING
 
 
-def test_text_far_ahead_is_jumped_to(term):
+def test_text_far_ahead_waits_and_all_of_it_is_shown(term):
+    """More text at once than the lines kept for the console: it waits on
+    the nesp32, and the console comes to the end of it a line at a time."""
     console = Console(term)
     terminal = Terminal()
     console.settle()
     stream = lines_of(80, seed=2)
-    term.term_feed(stream)
+    assert term.term_feed(stream) == len(stream)
     terminal.feed(stream)
-    console.settle()
+    console.settle(most=5000, check=steps_one_line_at_a_time())
     same(console, terminal)
     assert console.ppu.border_clear()
+
+
+def test_text_beyond_the_waiting_room_is_left_for_later(term):
+    console = Console(term)
+    terminal = Terminal()
+    stream = lines_of(400, seed=10)
+    assert len(stream) > 8192           # NESP_TERM_WAITING
+    left = stream
+    for _ in range(20000):
+        taken = term.term_feed(left)
+        terminal.feed(left[:taken])
+        left = left[taken:]
+        console.step()
+        if not left:
+            break
+    console.settle(most=10000)
+    same(console, terminal)
+
+
+def steps_one_line_at_a_time():
+    """A check for Console.settle: the scroll never moves more than a few
+    lines in a frame (a jump moved it a screen)."""
+    last = []
+
+    def check(console):
+        scroll = console.ppu.scroll
+        if last:
+            assert (scroll - last[0]) % p.NESP_TERM_RING <= 3, (last[0], scroll)
+        last[:] = [scroll]
+    return check
 
 
 def test_lost_replies_are_asked_for_again_and_nothing_is_missed(term):
@@ -369,41 +401,70 @@ def test_a_lines_characters_come_in_order(term):
     same(console, terminal)
 
 
-def test_text_faster_than_the_console_comes_whole_and_in_order(term):
-    """In Mesen, the demo at 960 characters a second left lines cut short
-    while it typed: the cursor's line went first and took all of each
-    batch. Text faster than the console draws is shown in its order, as on
-    a slow terminal: each row a whole line of it, lines that have left the
-    terminal's screen among them, but for the one being drawn, which is
-    the start of its line. (A jump clears the rows a few at a time.)"""
+@pytest.mark.parametrize("per_frame", [8, 16, 32])
+def test_text_faster_than_the_console_comes_whole_and_in_order(term, per_frame):
+    """In Mesen, the demo at 960 characters a second (16 a frame) left
+    lines cut short while it typed: the cursor's line went first and took
+    all of each batch. Then, on a real NES, the console a screen behind
+    jumped to the newest, from a blank screen. Text faster than the
+    console draws is shown in its order, as on a slow terminal, every line
+    of it: each row a whole line, but for the one being drawn, which is the
+    start of its line; the text waits on the nesp32 for it."""
     from term_ppu import read_screen
 
     console = Console(term)
     terminal = Terminal()
     console.settle()
     stream = lines_of(120, seed=9)
-    for at in range(0, len(stream), 16):        # 960 a second
-        piece = stream[at:at + 16]
-        term.term_feed(piece)
-        terminal.feed(piece)
-        console.step()
+    lines = []
+    top = 0                 # the line at the top of the console's screen
+    seen = set()            # lines shown whole
+
+    def look(console):
+        nonlocal top, lines
+        moved = (console.ppu.scroll - top) % p.NESP_TERM_RING
+        assert moved <= 3, (top, console.ppu.scroll)    # never a jump
+        top += moved
         text = terminal.gone + terminal.cells
         lines = ["".join(chr(code) for code in line) for line in text]
-        shown = read_screen(console.ppu)
-        # The console's top line: the one the scroll is at, a screen behind or a
-        # little more (the text a frame brings, before the next batch jumps).
-        first = [line for line in range(terminal.scrolled - p.NESP_TERM_RING + 1,
-                                        terminal.scrolled + 1)
-                 if line >= 0 and line % p.NESP_TERM_RING == console.ppu.scroll]
-        assert len(first) == 1, (terminal.scrolled, console.ppu.scroll, at)
         cut_short = 0
-        for row, line in enumerate(shown):
-            want = lines[first[0] + row]
-            if line == want or not line.strip():
-                continue            # whole, or blank (not drawn yet, or cleared by a jump)
+        for row, line in enumerate(read_screen(console.ppu)):
+            want = lines[top + row]
+            if line == want:
+                if top + row < len(terminal.gone) + terminal.row:
+                    seen.add(top + row)     # a finished line: it changes no more
+                continue
+            assert not line.strip() or top + row not in seen, (row, line, want)
             cut = len(line.rstrip())
             assert line[:cut] == want[:cut], (row, line, want)
-            cut_short += 1
-        assert cut_short <= 1, shown
-    console.settle()
+            cut_short += 1 if line.strip() else 0
+        assert cut_short <= 1, read_screen(console.ppu)
+
+    for at in range(0, len(stream), per_frame):
+        piece = stream[at:at + per_frame]
+        assert term.term_feed(piece) == len(piece)
+        terminal.feed(piece)
+        console.step()
+        look(console)
+    console.settle(most=5000, check=look)
     same(console, terminal)
+    finished = len(terminal.gone) + terminal.row
+    missed = [line for line in range(finished) if line not in seen and lines[line].strip()]
+    assert not missed, missed
+
+
+def test_the_demo_at_960_a_second_never_jumps_ahead(stick):
+    """On a real NES the demo at 960 a second, a screen behind, cleared the
+    screen and went on from the top: it now waits for the console."""
+    stick.term_demo(960)
+    assert stick.hello(services=[TERM]).ok
+    console = Console(stick)
+    check = steps_one_line_at_a_time()
+    moved = 0
+    for frame in range(1200):   # twenty seconds
+        stick.tick(1000 + frame * 1000 // 60)
+        before = console.ppu.scroll
+        console.step()
+        check(console)
+        moved += (console.ppu.scroll - before) % p.NESP_TERM_RING
+    assert moved > 100          # it scrolled all along

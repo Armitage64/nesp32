@@ -61,9 +61,8 @@ StickS3):
 | F1 to F4 | the demo at 120, 240, 480 or 960 characters a second |
 
 At 480 and 960 the screen falls behind the demo's text, which fills its
-lines: it shows the text in its order, as a slower terminal would, and
-when it is a screen behind it jumps to the newest (`PLAN.md`, "How
-fast").
+lines: it shows the text in its order, as a slower terminal would, every
+line of it, and the demo waits for it (`PLAN.md`, "How fast").
 
 ## Not done
 
