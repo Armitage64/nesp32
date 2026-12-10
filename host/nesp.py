@@ -81,6 +81,13 @@ def library():
         lib.host_term_feed.restype = ctypes.c_size_t
         lib.host_term_demo.argtypes = [ctypes.c_void_p, ctypes.c_uint16]
         lib.host_term_emulation.argtypes = [ctypes.c_void_p, ctypes.c_uint8]
+        lib.host_term_settings_keeps.restype = ctypes.c_uint32
+        lib.host_term_settings_keeps.argtypes = [ctypes.c_void_p]
+        lib.host_term_settings_copy.restype = ctypes.c_bool
+        lib.host_term_settings_copy.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        lib.host_term_settings_first.argtypes = [ctypes.c_void_p, ctypes.c_bool]
+        lib.host_term_menu_on.restype = ctypes.c_bool
+        lib.host_term_menu_on.argtypes = [ctypes.c_void_p]
         lib.host_term_connect.restype = ctypes.c_bool
         lib.host_term_connect.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint16,
                                           ctypes.c_uint8]
@@ -719,6 +726,23 @@ class Stick:
     def term_emulation(self, emulation):
         """What TERM's terminal makes of what comes: 0 PETSCII, 1 ASCII."""
         self._lib.host_term_emulation(self._host, emulation)
+
+    def term_settings_first(self, first):
+        """Whether TERM's settings screen opens at a hello, as on a board."""
+        self._lib.host_term_settings_first(self._host, first)
+
+    @property
+    def term_menu_on(self):
+        return self._lib.host_term_menu_on(self._host)
+
+    @property
+    def term_settings_keeps(self):
+        return self._lib.host_term_settings_keeps(self._host)
+
+    def term_settings_copy_to(self, other):
+        """Put the settings this one kept in other's flash, as if it were
+        this one switched off and on."""
+        return self._lib.host_term_settings_copy(self._host, other._host)
 
     def term_connect(self, host, port, protocol=0):
         """TERM's terminal calls a BBS: protocol 0 telnet, 1 raw TCP."""

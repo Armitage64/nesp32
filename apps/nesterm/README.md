@@ -28,8 +28,8 @@ the PETSCII fonts (phase 3).
 | A real NES | phase 1 ran there, too slow and out of order (`PLAN.md`, "How fast"); phase 1b, the console drawing, not tried yet |
 | The MiSTer with SNAC | phase 1b, with a StickS3: drawn and scrolled smoothly, whole and in order at 120 to 960 characters a second (2026-12-10) |
 | PETSCII | the interpreter and the keyboard's codes, tested on the computer (`tests/test_term_petscii.py`); the demo in Mesen |
-| Telnet and raw TCP | built and tested on the computer against a stand-in BBS (`tests/test_term_telnet.py`); not run on a board yet, since nothing calls a BBS until the settings screen |
-| The settings screen and phone book | not begun (phase 2's last step) |
+| Telnet and raw TCP | built and tested on the computer against a stand-in BBS (`tests/test_term_telnet.py`); not yet run on a board |
+| The settings screen and phone book | built and tested on the computer (`tests/test_term_menu.py`); its look in Mesen; the controller's buttons sent from the ROM, tested on py65 with the rest |
 
 ## Building
 
@@ -56,7 +56,25 @@ python3 ../../tools/mesen_run.py build/nesterm.nes --bridge --frames 1500 --shot
 ## Using it
 
 A Bluetooth keyboard paired with the nesp32 (in nesp32's Setup, on a
-StickS3):
+StickS3). NESterm starts at its settings screen:
+
+| Settings screen | Keyboard | Controller |
+|---|---|---|
+| Choose a line | Up, Down (Tab) | Up, Down |
+| Change its value | Left, Right | Left, Right |
+| Type a host or port | the keys; Backspace | |
+| Do it (Connect, Hang up, Save, an entry of the phone book) | Enter | A, Start |
+| Take an entry out of the phone book | Delete | |
+| Back to the terminal | Escape, Ctrl and Escape | B, Select |
+
+In the terminal, Ctrl and Escape, or Select, opens the settings screen
+again. A connection stays up while it shows: the BBS's text waits, and
+comes once the terminal is back. Its settings take effect at once but for
+host, port, protocol and the character set to start in, which are the
+next connection's; a change of Terminal clears the screen.
+
+Connected, the keys are a C64's (`PLAN.md`, "The keyboard"). With no
+connection:
 
 | Key | |
 |---|---|

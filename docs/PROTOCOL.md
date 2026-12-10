@@ -1736,7 +1736,7 @@ font, and makes the writes in its vblank. How the screen is laid out is in
 
 | `OP` | Name | Request | Reply |
 |---|---|---|---|
-| `$00` | WRITES | `APPLIED`, `ROOM`, `WORK` | `BATCH`, then the batch's runs |
+| `$00` | WRITES | `APPLIED`, `ROOM`, `WORK`, and `PAD` if the console sends it | `BATCH`, then the batch's runs |
 
 - **A batch is what comes next**, as much as `ROOM` bytes hold (14 to
   `TERM_ROOM_MAX`, 64) and the console's vblank takes (`WORK`, below).
@@ -1748,6 +1748,10 @@ font, and makes the writes in its vblank. How the screen is laid out is in
   `TERM_WORK_COPY` (16) bytes or part of them; a fill 1 for every
   `TERM_WORK_FILL` (32); the scroll and the cursor nothing. NESterm asks
   for 4.
+- **`PAD` is controller 1's buttons**, as read (A in bit 7, then B,
+  Select, Start, up, down, left, right), for NESterm's settings screen:
+  Select opens and closes it, and the rest move in it. A request without
+  it is one from a console that sends none.
 - **A batch that did not reach the console is sent again**: a WRITES with
   the `APPLIED` before it gets it again. If that WRITES asks for less room
   or less work than the batch had, the nesp32 takes the batch back and
@@ -1788,11 +1792,13 @@ font, and makes the writes in its vblank. How the screen is laid out is in
   on the nesp32 (`nesp_term_feed` takes what there is room for) until
   the console is no more than those behind.
 
-Until NESterm connects to anything (the plan's phase 2), the nesp32 types
-a demo text into the terminal, 240 characters a second (no faster than
-the console shows it), and what is
-typed on its Bluetooth keyboard: Escape stops and starts the demo, F1 to
-F4 set it to 120, 240, 480 and 960 a second.
+The screens are the nesp32's: first its settings screen, where a host is
+typed and called (telnet or raw TCP), and the terminal once connected.
+Its Demo text line types a text into the terminal instead, 240
+characters a second (no faster than the console shows it); with no
+connection, what is typed on the Bluetooth keyboard comes to the screen,
+Escape stops and starts the demo, and F1 to F4 set it to 120, 240, 480
+and 960 a second.
 
 ## 6. Timing
 

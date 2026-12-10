@@ -26,10 +26,13 @@ class Console:
         self.applied = 0
         self.batches = 0
         self.bytes = 0
+        self.pad = None             # controller 1's buttons, sent as the ROM sends them
 
     def ask(self):
-        reply = self.stick.ask(TERM, p.NESP_TERM_WRITES,
-                               bytes((self.applied, self.room, self.work)))
+        request = bytes((self.applied, self.room, self.work))
+        if self.pad is not None:
+            request += bytes((self.pad,))
+        reply = self.stick.ask(TERM, p.NESP_TERM_WRITES, request)
         assert reply.ok, reply
         assert len(reply.payload) <= 1 + self.room
         assert work_of(reply.payload[1:]) <= self.work
@@ -65,6 +68,7 @@ ASCII = 1                           # the emulation: the tests' Terminal is a pl
 @pytest.fixture
 def term(stick):
     stick.term_demo(0)
+    stick.term_settings_first(False)     # the terminal at once, not the settings
     stick.term_emulation(ASCII)
     assert stick.hello(services=[TERM]).ok
     return stick
@@ -277,6 +281,7 @@ def test_what_is_typed_on_the_keyboard_comes_to_the_screen(term):
 
 def test_the_demo_types_by_itself(stick):
     stick.term_demo(240)
+    stick.term_settings_first(False)     # the terminal at once, not the settings
     assert stick.hello(services=[TERM]).ok
     console = Console(stick)
     for frame in range(120):    # two seconds
@@ -461,6 +466,7 @@ def test_the_demo_at_960_a_second_never_jumps_ahead(stick):
     """On a real NES the demo at 960 a second, a screen behind, cleared the
     screen and went on from the top: it now waits for the console."""
     stick.term_demo(960)
+    stick.term_settings_first(False)     # the terminal at once, not the settings
     assert stick.hello(services=[TERM]).ok
     console = Console(stick)
     check = steps_one_line_at_a_time()

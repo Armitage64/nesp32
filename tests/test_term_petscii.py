@@ -22,6 +22,7 @@ RETURN = 0x0D
 @pytest.fixture
 def term(stick):
     stick.term_demo(0)
+    stick.term_settings_first(False)     # the terminal at once, not the settings
     stick.term_emulation(PETSCII)
     assert stick.hello(services=[TERM]).ok
     return stick
@@ -233,6 +234,7 @@ def test_what_is_typed_comes_to_the_screen_as_a_c64s(term):
 
 def test_the_demo_types_in_lower_case(stick):
     stick.term_demo(240)
+    stick.term_settings_first(False)     # the terminal at once, not the settings
     stick.term_emulation(PETSCII)
     assert stick.hello(services=[TERM]).ok
     for frame in range(30):

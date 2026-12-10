@@ -23,6 +23,7 @@ class Session:
         self.c.sprite0_hits = True
         self.stick, self.port = link(self.c, nesp.Stick, **port_options)
         self.stick.term_demo(demo)
+        self.stick.term_settings_first(False)     # the terminal at once, not the settings
         self.stick.term_emulation(1)     # ASCII: the test's Terminal is a plain one
         self.terminal = Terminal()
 

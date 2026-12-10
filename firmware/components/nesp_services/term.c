@@ -420,6 +420,13 @@ static uint8_t font_code(const nesp_term_screen_t *screen, uint8_t cell)
 static void line_groups(const nesp_term_screen_t *screen, uint32_t line,
                         group_t want[NESP_TERM_GROUPS])
 {
+    if (screen->menu_on) {
+        /* The settings screen's row there: its codes are the font's. */
+        const uint8_t *cells = screen->menu_cells[(line - screen->console.at.shown)
+                                                  % NESP_TERM_ROWS];
+        memcpy(want, cells, NESP_TERM_COLUMNS);
+        return;
+    }
     const uint8_t *cells = screen->cells[line % NESP_TERM_LINES];
     for (unsigned column = 0; column < NESP_TERM_COLUMNS; column++) {
         want[column / NESP_TERM_CODES][column % NESP_TERM_CODES] = font_code(screen, cells[column]);
@@ -476,7 +483,12 @@ static bool send_cursor(nesp_term_screen_t *screen, batch_t *batch)
     uint8_t x = 0;
     uint8_t y = NO_CURSOR;
     uint32_t line = screen->top + screen->row;
-    if (line >= console->at.shown && line < console->at.shown + NESP_TERM_ROWS) {
+    if (screen->menu_on) {
+        if (screen->menu_cursor) {
+            x = (uint8_t)(8 + 6 * screen->menu_column);
+            y = (uint8_t)(8 * (NESP_TERM_TOP + screen->menu_row) - 1);
+        }
+    } else if (line >= console->at.shown && line < console->at.shown + NESP_TERM_ROWS) {
         x = (uint8_t)(8 + 6 * screen->column);
         y = (uint8_t)(8 * (NESP_TERM_TOP + line - console->at.shown) - 1);
     }
@@ -513,8 +525,8 @@ static bool make_runs(nesp_term_screen_t *screen, batch_t *batch)
                 return false;
             }
         }
-        if (console->at.shown == screen->top) {
-            break;
+        if (console->at.shown == screen->top || screen->menu_on) {
+            break;                  /* the settings screen stays where it is */
         }
         if (!send_step(screen, batch)) {
             return false;
@@ -798,12 +810,18 @@ uint8_t nesp_term_petscii_key(uint8_t key, bool ctrl, bool alt)
  * console reach: a line more on its screen only while the console has
  * them all from where it stands. Where it stands is before the last
  * batch, which may yet be made again from there. */
-static void pump(nesp_term_screen_t *screen)
+static void pump(nesp_term_t *term)
 {
+    nesp_term_screen_t *screen = term->screen;
     uint32_t shown = screen->before.at.shown;
     bool put_any = false;
-    while (screen->waiting_count > 0
-           && screen->top < shown + (NESP_TERM_LINES - NESP_TERM_ROWS)) {
+    bool limited = term->settings.speed != 0;
+    while (screen->waiting_count > 0 && !screen->menu_on
+           && screen->top < shown + (NESP_TERM_LINES - NESP_TERM_ROWS)
+           && (!limited || term->allowance > 0)) {
+        if (limited) {
+            term->allowance--;
+        }
         put(screen, screen->waiting[screen->waiting_from]);
         screen->waiting_from = (uint16_t)((screen->waiting_from + 1) % NESP_TERM_WAITING);
         screen->waiting_count--;
@@ -833,7 +851,7 @@ size_t nesp_term_feed(nesp_term_t *term, const uint8_t *data, size_t len)
         screen->waiting_count++;
     }
     if (len > 0) {
-        pump(screen);
+        pump(term);
     }
     return len;
 }
@@ -857,9 +875,12 @@ static void forget_console(nesp_term_screen_t *screen)
 
 static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_t *reply)
 {
-    if (request->len != 3) {
+    if (request->len != 3 && request->len != 4) {
         reply->status = NESP_ST_BAD_ARG;
         return;
+    }
+    if (request->len == 4) {
+        term->pad = request->data[3];
     }
     nesp_term_screen_t *screen = term->screen;
     if (screen == NULL) {
@@ -892,7 +913,7 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
         /* The last batch did not reach the console: the same again. */
     } else if (applied == term->sent) {
         screen->before = screen->console;
-        pump(screen);
+        pump(term);
         size_t left = work;
         size_t len = make_batch(screen, term->batch + 1, room, &left);
         if (len == 0) {
@@ -988,8 +1009,8 @@ static void say(nesp_term_t *term, const char *text)
     }
     for (const char *at = text; *at != '\0' && len < sizeof(line) - 2; at++) {
         uint8_t code = (uint8_t)*at;
-        if (petscii && code >= 'A' && code <= 'Z') {
-            code = (uint8_t)(code | 0x20);
+        if (petscii && code >= 'A' && code <= 'Z' && !term->screen->lower) {
+            code = (uint8_t)(code | 0x20);  /* the upper case set's capitals are unshifted */
         }
         line[len++] = petscii ? nesp_term_petscii_key(code, false, false) : code;
     }
@@ -1117,6 +1138,466 @@ static void connection(nesp_term_t *term)
     }
 }
 
+/* --- the settings screen ---------------------------------------------------------- */
+
+/* The display speed's choices, in characters a second: 0 is as fast as the
+ * console draws. */
+static const uint16_t speeds[] = {0, 30, 120, 240, 960};
+static const char *const speed_names[] = {
+    "As fast as it draws", "300 baud", "1200 baud", "2400 baud", "9600 baud",
+};
+#define SPEEDS (sizeof(speeds) / sizeof(*speeds))
+
+/* Its lines, top to bottom, and where each is. */
+enum {
+    ITEM_HOST, ITEM_PORT, ITEM_PROTOCOL, ITEM_EMULATION, ITEM_CHARSET, ITEM_SPEED,
+    ITEM_ECHO, ITEM_ENTER,
+    ITEM_CONNECT, ITEM_BACK, ITEM_SAVE, ITEM_DEMO,
+    ITEM_ENTRY,                     /* and one for each of the book's entries */
+    ITEMS = ITEM_ENTRY + NESP_TERM_BOOK,
+};
+#define VALUE_COLUMN 13
+#define ROW_SAID 23
+
+static const char *const item_names[ITEM_ENTRY] = {
+    "Host", "Port", "Protocol", "Terminal", "Charset", "Speed", "Echo", "Enter",
+    "Connect", "Back to the terminal", "Save to the phone book", "Demo text",
+};
+
+/* A controller's buttons, as WRITES brings them. */
+#define PAD_A 0x80
+#define PAD_B 0x40
+#define PAD_SELECT 0x20
+#define PAD_START 0x10
+#define PAD_UP 0x08
+#define PAD_DOWN 0x04
+#define PAD_LEFT 0x02
+#define PAD_RIGHT 0x01
+
+static unsigned item_row(unsigned item)
+{
+    if (item < ITEM_CONNECT) {
+        return 2 + item;
+    }
+    if (item < ITEM_ENTRY) {
+        return 11 + item - ITEM_CONNECT;
+    }
+    return 17 + item - ITEM_ENTRY;
+}
+
+static bool item_there(const nesp_term_t *term, unsigned item)
+{
+    if (item == ITEM_DEMO) {
+        return term->link == NESP_TERM_IDLE;
+    }
+    if (item >= ITEM_ENTRY) {
+        return item - ITEM_ENTRY < term->settings.count;
+    }
+    return item < ITEMS;
+}
+
+static void menu_text(nesp_term_screen_t *screen, unsigned row, unsigned column,
+                      const char *text, bool reversed)
+{
+    for (; *text != '\0' && column < NESP_TERM_COLUMNS; text++, column++) {
+        screen->menu_cells[row][column] = (uint8_t)(*text | (reversed ? NESP_TERM_REVERSED : 0));
+    }
+}
+
+static void entry_text(const nesp_term_entry_t *entry, char *out, size_t max)
+{
+    snprintf(out, max, "%.24s:%u %s", entry->host, (unsigned)entry->port,
+             entry->emulation == NESP_TERM_PETSCII ? "PETSCII" : "ASCII");
+}
+
+/* As much of a host's name as the line has room for: its end, where it is typed. */
+static const char *host_shown(const char *host)
+{
+    size_t len = strlen(host);
+    return len > 26 ? host + len - 26 : host;
+}
+
+/* The settings screen as it stands, into its cells. */
+static void menu_draw(nesp_term_t *term)
+{
+    nesp_term_screen_t *screen = term->screen;
+    const nesp_term_settings_t *settings = &term->settings;
+    const nesp_term_entry_t *now = &settings->now;
+    char value[NESP_TERM_COLUMNS + 1];
+    static uint8_t before[NESP_TERM_ROWS][NESP_TERM_COLUMNS];
+    uint8_t cursor_before[3] = {screen->menu_cursor, screen->menu_row, screen->menu_column};
+    memcpy(before, screen->menu_cells, sizeof(before));
+    memset(screen->menu_cells, BLANK, sizeof(screen->menu_cells));
+    for (unsigned column = 0; column < NESP_TERM_COLUMNS; column++) {
+        screen->menu_cells[0][column] = BLANK | NESP_TERM_REVERSED;
+    }
+    menu_text(screen, 0, 1, "NESterm settings", true);
+    menu_text(screen, 0, 28, term->link == NESP_TERM_ONLINE ? "  online" : "", true);
+    for (unsigned item = 0; item < ITEM_ENTRY; item++) {
+        if (!item_there(term, item)) {
+            continue;
+        }
+        const char *name = item_names[item];
+        if (item == ITEM_CONNECT && term->link != NESP_TERM_IDLE) {
+            name = "Hang up";
+        }
+        menu_text(screen, item_row(item), 2, name, false);
+        value[0] = '\0';
+        switch (item) {
+        case ITEM_HOST:
+            snprintf(value, sizeof(value), "%.26s", host_shown(now->host));
+            break;
+        case ITEM_PORT:
+            snprintf(value, sizeof(value), "%u", (unsigned)now->port);
+            break;
+        case ITEM_PROTOCOL:
+            snprintf(value, sizeof(value), "%s",
+                     now->protocol == NESP_TERM_TELNET ? "Telnet" : "Raw TCP");
+            break;
+        case ITEM_EMULATION:
+            snprintf(value, sizeof(value), "%s",
+                     now->emulation == NESP_TERM_PETSCII ? "PETSCII" : "ASCII");
+            break;
+        case ITEM_CHARSET:
+            snprintf(value, sizeof(value), "%s",
+                     now->lower ? "Lower and upper case" : "Upper case and graphics");
+            break;
+        case ITEM_SPEED:
+            snprintf(value, sizeof(value), "%s", speed_names[settings->speed]);
+            break;
+        case ITEM_ECHO:
+            snprintf(value, sizeof(value), "%s", settings->echo ? "On" : "Off");
+            break;
+        case ITEM_ENTER:
+            snprintf(value, sizeof(value), "%s", settings->crlf ? "CR and LF" : "CR");
+            break;
+        default:
+            break;
+        }
+        menu_text(screen, item_row(item), VALUE_COLUMN, value, false);
+    }
+    menu_text(screen, 16, 0, "Phone book", false);
+    for (unsigned at = 0; at < settings->count; at++) {
+        entry_text(&settings->book[at], value, sizeof(value));
+        menu_text(screen, item_row(ITEM_ENTRY + at), 2, value, false);
+    }
+    if (settings->count == 0) {
+        menu_text(screen, 17, 2, "(empty)", false);
+    }
+    menu_text(screen, ROW_SAID, 0, term->menu_said, false);
+    menu_text(screen, 24, 0, "Arrows: choose, change. Enter, A: do it", false);
+    unsigned item = term->menu_item;
+    screen->menu_cells[item_row(item)][0] = '>';
+    screen->menu_cursor = item == ITEM_HOST || item == ITEM_PORT;
+    screen->menu_row = (uint8_t)item_row(item);
+    screen->menu_column = (uint8_t)(VALUE_COLUMN + strlen(host_shown(now->host)));
+    if (item == ITEM_PORT) {
+        snprintf(value, sizeof(value), "%u", (unsigned)now->port);
+        screen->menu_column = (uint8_t)(VALUE_COLUMN + strlen(value));
+    }
+    if (screen->menu_column >= NESP_TERM_COLUMNS) {
+        screen->menu_column = NESP_TERM_COLUMNS - 1;
+    }
+    uint8_t cursor_after[3] = {screen->menu_cursor, screen->menu_row, screen->menu_column};
+    if (memcmp(before, screen->menu_cells, sizeof(before)) != 0
+        || memcmp(cursor_before, cursor_after, sizeof(cursor_after)) != 0) {
+        screen->console.at.settled = false;
+    }
+}
+
+static void menu_say(nesp_term_t *term, const char *text)
+{
+    snprintf(term->menu_said, sizeof(term->menu_said), "%s", text);
+}
+
+static void settings_keep(nesp_term_t *term)
+{
+    const nesp_hal_t *hal = term->hal;
+    if (term->settings_changed && hal->term_settings_keep != NULL) {
+        hal->term_settings_keep(hal->ctx, &term->settings);
+    }
+    term->settings_changed = false;
+}
+
+static void menu_open(nesp_term_t *term)
+{
+    term->screen->menu_on = true;
+    term->menu_said[0] = '\0';
+    if (!item_there(term, term->menu_item)) {
+        term->menu_item = ITEM_HOST;
+    }
+    menu_draw(term);
+}
+
+/* Back to the terminal, with what has changed taken at once. */
+static void menu_close(nesp_term_t *term)
+{
+    nesp_term_screen_t *screen = term->screen;
+    if (screen->emulation != term->settings.now.emulation) {
+        /* The cells' codes are another emulation's: the screen starts clean. */
+        screen->emulation = term->settings.now.emulation;
+        clear_screen(screen);
+    }
+    screen->menu_on = false;
+    screen->console.at.settled = false;
+    settings_keep(term);
+    pump(term);
+}
+
+static void menu_move(nesp_term_t *term, int step)
+{
+    unsigned item = term->menu_item;
+    do {
+        item = (item + ITEMS + (unsigned)step) % ITEMS;
+    } while (!item_there(term, item));
+    term->menu_item = (uint8_t)item;
+}
+
+static void menu_change(nesp_term_t *term, int step)
+{
+    nesp_term_settings_t *settings = &term->settings;
+    nesp_term_entry_t *now = &settings->now;
+    switch (term->menu_item) {
+    case ITEM_PROTOCOL:
+        now->protocol = now->protocol == NESP_TERM_TELNET ? NESP_TERM_RAW : NESP_TERM_TELNET;
+        break;
+    case ITEM_EMULATION:
+        now->emulation = now->emulation == NESP_TERM_PETSCII ? NESP_TERM_ASCII : NESP_TERM_PETSCII;
+        break;
+    case ITEM_CHARSET:
+        now->lower = !now->lower;
+        break;
+    case ITEM_SPEED:
+        settings->speed = (uint8_t)((settings->speed + SPEEDS + (unsigned)step) % SPEEDS);
+        break;
+    case ITEM_ECHO:
+        settings->echo = !settings->echo;
+        break;
+    case ITEM_ENTER:
+        settings->crlf = !settings->crlf;
+        break;
+    default:
+        return;
+    }
+    term->settings_changed = true;
+}
+
+static void menu_save(nesp_term_t *term)
+{
+    nesp_term_settings_t *settings = &term->settings;
+    if (settings->now.host[0] == '\0') {
+        menu_say(term, "Type a host first.");
+        return;
+    }
+    unsigned at = 0;
+    while (at < settings->count && (strcmp(settings->book[at].host, settings->now.host) != 0
+                                    || settings->book[at].port != settings->now.port)) {
+        at++;
+    }
+    if (at == NESP_TERM_BOOK) {
+        menu_say(term, "The phone book is full.");
+        return;
+    }
+    settings->book[at] = settings->now;
+    if (at == settings->count) {
+        settings->count++;
+    }
+    term->settings_changed = true;
+    menu_say(term, "Saved.");
+}
+
+static void menu_do(nesp_term_t *term)
+{
+    nesp_term_settings_t *settings = &term->settings;
+    unsigned item = term->menu_item;
+    switch (item) {
+    case ITEM_CONNECT:
+        if (term->link != NESP_TERM_IDLE) {
+            nesp_term_hang_up(term);
+            menu_say(term, "Hung up.");
+            return;
+        }
+        if (settings->now.host[0] == '\0') {
+            menu_say(term, "Type a host first.");
+            return;
+        }
+        menu_close(term);
+        term->screen->lower = settings->now.lower;
+        term->screen->locked = false;
+        term->screen->reversed = false;
+        if (!nesp_term_connect(term, settings->now.host, settings->now.port,
+                               settings->now.protocol)) {
+            say(term, "THIS NESP32 CANNOT CONNECT");
+        }
+        return;
+    case ITEM_BACK:
+        menu_close(term);
+        return;
+    case ITEM_SAVE:
+        menu_save(term);
+        return;
+    case ITEM_DEMO:
+        menu_close(term);
+        term->demo_rate = DEMO_RATE;
+        term->demo_started = false;
+        return;
+    default:
+        break;
+    }
+    if (item >= ITEM_ENTRY) {
+        settings->now = settings->book[item - ITEM_ENTRY];
+        term->settings_changed = true;
+        term->menu_item = ITEM_CONNECT;
+        menu_say(term, "");
+        return;
+    }
+    menu_move(term, 1);             /* on a setting: the next line */
+}
+
+/* A key typed at the settings screen. */
+static void menu_key(nesp_term_t *term, uint8_t key)
+{
+    nesp_term_settings_t *settings = &term->settings;
+    nesp_term_entry_t *now = &settings->now;
+    unsigned item = term->menu_item;
+    switch (key) {
+    case NESP_KEY_UP:
+        menu_move(term, -1);
+        return;
+    case NESP_KEY_DOWN:
+    case NESP_KEY_TAB:
+        menu_move(term, 1);
+        return;
+    case NESP_KEY_LEFT:
+        menu_change(term, -1);
+        return;
+    case NESP_KEY_RIGHT:
+        menu_change(term, 1);
+        return;
+    case NESP_KEY_ENTER:
+    case NESP_KEY_START:
+        menu_do(term);
+        return;
+    case NESP_KEY_ESCAPE:
+    case NESP_KEY_SELECT:
+        menu_close(term);
+        return;
+    case NESP_KEY_DELETE:
+        if (item >= ITEM_ENTRY) {
+            unsigned at = item - ITEM_ENTRY;
+            memmove(&settings->book[at], &settings->book[at + 1],
+                    (settings->count - at - 1) * sizeof(*settings->book));
+            settings->count--;
+            term->settings_changed = true;
+            if (!item_there(term, term->menu_item)) {
+                menu_move(term, -1);
+            }
+            menu_say(term, "Taken out of the phone book.");
+            return;
+        }
+        break;
+    default:
+        break;
+    }
+    size_t len = strlen(now->host);
+    if (item == ITEM_HOST) {
+        if (key == NESP_KEY_BACKSPACE || key == NESP_KEY_DELETE) {
+            if (len > 0) {
+                now->host[len - 1] = '\0';
+            }
+        } else if (key > 0x20 && key <= 0x7E && len + 1 < sizeof(now->host)) {
+            now->host[len] = (char)key;
+            now->host[len + 1] = '\0';
+        } else {
+            return;
+        }
+        term->settings_changed = true;
+    } else if (item == ITEM_PORT) {
+        if (key == NESP_KEY_BACKSPACE || key == NESP_KEY_DELETE) {
+            now->port = (uint16_t)(now->port / 10);
+        } else if (key >= '0' && key <= '9' && now->port * 10u + (key - '0') <= 65535u) {
+            now->port = (uint16_t)(now->port * 10 + (key - '0'));
+        } else {
+            return;
+        }
+        term->settings_changed = true;
+    }
+}
+
+/* The controller's buttons pressed since the last tick. */
+static void buttons(nesp_term_t *term)
+{
+    uint8_t pressed = term->pad & (uint8_t)~term->pad_seen;
+    term->pad_seen = term->pad;
+    if (pressed == 0) {
+        return;
+    }
+    if (!term->screen->menu_on) {
+        if (pressed & PAD_SELECT) {
+            menu_open(term);
+        }
+        return;
+    }
+    if (pressed & (PAD_SELECT | PAD_B)) {
+        menu_close(term);
+        return;
+    }
+    if (pressed & PAD_UP) {
+        menu_move(term, -1);
+    }
+    if (pressed & PAD_DOWN) {
+        menu_move(term, 1);
+    }
+    if (pressed & PAD_LEFT) {
+        menu_change(term, -1);
+    }
+    if (pressed & PAD_RIGHT) {
+        menu_change(term, 1);
+    }
+    if (pressed & (PAD_A | PAD_START)) {
+        menu_do(term);
+    }
+}
+
+/* The settings, as kept, at the first tick (the hal's reads are a tick's). */
+static void settings_read(nesp_term_t *term)
+{
+    const nesp_hal_t *hal = term->hal;
+    if (term->settings_read) {
+        return;
+    }
+    term->settings_read = true;
+    nesp_term_settings_t kept;
+    if (hal->term_settings_last != NULL && hal->term_settings_last(hal->ctx, &kept)
+        && kept.count <= NESP_TERM_BOOK && kept.speed < SPEEDS) {
+        kept.now.host[NESP_TERM_HOST_MAX - 1] = '\0';
+        for (unsigned at = 0; at < kept.count; at++) {
+            kept.book[at].host[NESP_TERM_HOST_MAX - 1] = '\0';
+        }
+        term->settings = kept;
+    }
+}
+
+/* The display speed's allowance, a tick's worth more. */
+static void allow(nesp_term_t *term, uint32_t now_ms)
+{
+    uint16_t speed = speeds[term->settings.speed];
+    if (speed == 0) {
+        term->allowed_ms = now_ms;
+        return;
+    }
+    uint32_t more = (now_ms - term->allowed_ms) * speed / 1000;
+    if (more == 0) {
+        return;
+    }
+    term->allowed_ms += more * 1000 / speed;
+    term->allowance += more;
+    if (term->allowance > speed / 10u + 1) {
+        term->allowance = speed / 10u + 1;     /* no more than a tenth of a second's at once */
+    }
+    pump(term);
+}
+
 /* --- the keys ------------------------------------------------------------------- */
 
 /* What a key sends, into bytes: how many. */
@@ -1139,7 +1620,7 @@ static size_t key_bytes(const nesp_term_t *term, uint8_t key, bool ctrl, bool al
     case NESP_KEY_ENTER:
         bytes[0] = '\r';
         bytes[1] = '\n';
-        return term->link == NESP_TERM_ONLINE ? 1 : 2;
+        return term->link == NESP_TERM_ONLINE && !term->settings.crlf ? 1 : 2;
     case NESP_KEY_BACKSPACE:
         bytes[0] = '\b';
         return 1;
@@ -1176,6 +1657,16 @@ static void keys(nesp_term_t *term)
         bool with_alt = alt;
         ctrl = false;
         alt = false;
+        if (term->screen->menu_on) {
+            if (!with_ctrl && !with_alt) {
+                menu_key(term, key);
+            }
+            continue;
+        }
+        if (key == NESP_KEY_SELECT) {
+            menu_open(term);
+            continue;
+        }
         /* Online, what is typed goes to the server, whose echo brings it
          * back. Otherwise it comes to the screen as an echo would; and
          * Escape and F1 to F4 are the demo's. */
@@ -1196,6 +1687,9 @@ static void keys(nesp_term_t *term)
         size_t len = key_bytes(term, key, with_ctrl, with_alt, bytes);
         if (online) {
             send_out(term, bytes, len);
+            if (term->settings.echo) {
+                nesp_term_feed(term, bytes, len);
+            }
         } else if (term->link == NESP_TERM_IDLE) {
             nesp_term_feed(term, bytes, len);
         }
@@ -1227,9 +1721,15 @@ static bool tick(void *ctx, uint32_t now_ms)
     if (term->screen == NULL) {
         return false;
     }
+    settings_read(term);
     keys(term);
+    buttons(term);
+    allow(term, now_ms);
     connection(term);
     demo(term, now_ms);
+    if (term->screen->menu_on) {
+        menu_draw(term);
+    }
     watch(term, now_ms);
     return term->demo_rate != 0 || term->link != NESP_TERM_IDLE;
 }
@@ -1251,6 +1751,12 @@ static void activate(void *ctx)
     term->batch_len = 0;
     term->demo_rate = term->demo_first;
     term->demo_started = false;
+    /* The settings screen first, unless a connection is up: drawn at the
+     * first tick. */
+    term->screen->menu_on = term->menu_first && term->link == NESP_TERM_IDLE;
+    if (term->screen->menu_on) {
+        term->demo_rate = 0;
+    }
 }
 
 void nesp_term_service(nesp_service_t *service, nesp_term_t *term, const nesp_hal_t *hal)
@@ -1258,6 +1764,9 @@ void nesp_term_service(nesp_service_t *service, nesp_term_t *term, const nesp_ha
     memset(term, 0, sizeof(*term));
     term->hal = hal;
     term->demo_first = DEMO_RATE;
+    term->menu_first = true;
+    term->settings.now.port = 23;
+    term->settings.now.lower = true;
     memset(service, 0, sizeof(*service));
     service->id = NESP_SVC_TERM;
     service->name = "TERM";
