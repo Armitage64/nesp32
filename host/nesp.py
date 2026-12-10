@@ -81,6 +81,12 @@ def library():
         lib.host_term_feed.restype = ctypes.c_size_t
         lib.host_term_demo.argtypes = [ctypes.c_void_p, ctypes.c_uint16]
         lib.host_term_emulation.argtypes = [ctypes.c_void_p, ctypes.c_uint8]
+        lib.host_term_connect.restype = ctypes.c_bool
+        lib.host_term_connect.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint16,
+                                          ctypes.c_uint8]
+        lib.host_term_hang_up.argtypes = [ctypes.c_void_p]
+        lib.host_term_link.restype = ctypes.c_uint8
+        lib.host_term_link.argtypes = [ctypes.c_void_p]
         lib.host_term_screen.restype = ctypes.c_bool
         lib.host_term_screen.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
         lib.host_term_petscii_key.restype = ctypes.c_uint8
@@ -308,6 +314,17 @@ def library():
         lib.host_conn_take.restype = ctypes.c_size_t
         lib.host_conn_take.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
         lib.host_conn_give.restype = ctypes.c_size_t
+        lib.host_tcp.restype = ctypes.c_uint8
+        lib.host_tcp.argtypes = [ctypes.c_void_p]
+        lib.host_tcp_set.argtypes = [ctypes.c_void_p, ctypes.c_uint8]
+        lib.host_tcp_target.restype = ctypes.c_uint16
+        lib.host_tcp_target.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_tcp_opens.restype = ctypes.c_uint32
+        lib.host_tcp_opens.argtypes = [ctypes.c_void_p]
+        lib.host_tcp_take.restype = ctypes.c_size_t
+        lib.host_tcp_take.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_tcp_give.restype = ctypes.c_size_t
+        lib.host_tcp_give.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
         lib.host_conn_give.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
         lib.host_set_last.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
         lib.host_conn_rtt.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
@@ -703,6 +720,18 @@ class Stick:
         """What TERM's terminal makes of what comes: 0 PETSCII, 1 ASCII."""
         self._lib.host_term_emulation(self._host, emulation)
 
+    def term_connect(self, host, port, protocol=0):
+        """TERM's terminal calls a BBS: protocol 0 telnet, 1 raw TCP."""
+        return self._lib.host_term_connect(self._host, host.encode(), port, protocol)
+
+    def term_hang_up(self):
+        self._lib.host_term_hang_up(self._host)
+
+    @property
+    def term_link(self):
+        """The terminal's connection: 0 none, 1 connecting, 2 online."""
+        return self._lib.host_term_link(self._host)
+
     def term_screen(self):
         """TERM's terminal: (25 rows of 40 cells, row, column, lower case,
         reversed), or None before its first hello."""
@@ -902,6 +931,36 @@ class Stick:
         buffer = ctypes.create_string_buffer(256)
         count = self._lib.host_conn_take(self._host, buffer, len(buffer))
         return buffer.raw[:count]
+
+    @property
+    def tcp(self):
+        """How the TCP connection stands (NESP_TCP_*)."""
+        return self._lib.host_tcp(self._host)
+
+    @tcp.setter
+    def tcp(self, state):
+        self._lib.host_tcp_set(self._host, state)
+
+    def tcp_target(self):
+        """(host, port) the last open asked for."""
+        name = ctypes.create_string_buffer(128)
+        port = self._lib.host_tcp_target(self._host, name, len(name))
+        return name.value.decode(), port
+
+    @property
+    def tcp_opens(self):
+        return self._lib.host_tcp_opens(self._host)
+
+    def tcp_take(self):
+        """What the nesp32 has sent to the server since the last call."""
+        buffer = ctypes.create_string_buffer(4096)
+        count = self._lib.host_tcp_take(self._host, buffer, len(buffer))
+        return buffer.raw[:count]
+
+    def tcp_give(self, data):
+        """Bytes from the server. Returns how many there was room for."""
+        data = bytes(data)
+        return self._lib.host_tcp_give(self._host, data, len(data))
 
     def conn_give(self, data):
         """Bytes from the other nesp32. Returns how many there was room for."""

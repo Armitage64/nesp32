@@ -19,6 +19,7 @@
 #define HOST_SHOWN_MAX 96
 #define HOST_WATCH_LOG 8           /* lines for the log kept, the last of them first */
 #define HOST_CONN_MAX 256
+#define HOST_TCP_MAX 4096
 #define HOST_TYPED_MAX 256
 #define HOST_FILES_MAX 32
 
@@ -122,6 +123,17 @@ typedef struct {
     uint8_t conn_in[HOST_CONN_MAX];
     size_t conn_in_len;
     uint32_t conn_rtt;              /* set by the caller: microseconds, 0 not known */
+    /* The TCP connection to a server. The caller is the server and the
+     * network: it says when the connection is up, takes what was sent and
+     * gives what comes. */
+    uint8_t tcp;                    /* NESP_TCP_* */
+    char tcp_host[128];
+    uint16_t tcp_port;
+    uint32_t tcp_opens;
+    uint8_t tcp_out[HOST_TCP_MAX];
+    size_t tcp_out_len;
+    uint8_t tcp_in[HOST_TCP_MAX];
+    size_t tcp_in_len;
     uint8_t note_out[NESP_ARQ_NOTE];    /* the service's latest for the other nesp32 */
     uint32_t notes;                 /* how many it has left */
     uint8_t note_in[NESP_ARQ_NOTE]; /* set by the caller: the other's */
@@ -535,6 +547,58 @@ static void hal_watch(void *ctx, const char *text)
 static uint8_t hal_peer_state(void *ctx)
 {
     return ((host_t *)ctx)->conn;
+}
+
+static uint8_t hal_tcp_state(void *ctx)
+{
+    return ((host_t *)ctx)->tcp;
+}
+
+static bool hal_tcp_open(void *ctx, const char *name, uint16_t port)
+{
+    host_t *host = ctx;
+    if (strlen(name) == 0 || strlen(name) >= sizeof(host->tcp_host) || port == 0) {
+        return false;
+    }
+    snprintf(host->tcp_host, sizeof(host->tcp_host), "%s", name);
+    host->tcp_port = port;
+    host->tcp_opens++;
+    host->tcp = NESP_TCP_CONNECTING;
+    host->tcp_out_len = host->tcp_in_len = 0;
+    return true;
+}
+
+static void hal_tcp_close(void *ctx)
+{
+    host_t *host = ctx;
+    host->tcp = NESP_TCP_NONE;
+    host->tcp_out_len = host->tcp_in_len = 0;
+}
+
+static size_t hal_tcp_send(void *ctx, const uint8_t *data, size_t len)
+{
+    host_t *host = ctx;
+    if (host->tcp != NESP_TCP_OPEN) {
+        return 0;
+    }
+    if (len > HOST_TCP_MAX - host->tcp_out_len) {
+        len = HOST_TCP_MAX - host->tcp_out_len;
+    }
+    memcpy(host->tcp_out + host->tcp_out_len, data, len);
+    host->tcp_out_len += len;
+    return len;
+}
+
+static size_t hal_tcp_recv(void *ctx, uint8_t *out, size_t max)
+{
+    host_t *host = ctx;
+    if (max > host->tcp_in_len) {
+        max = host->tcp_in_len;
+    }
+    memcpy(out, host->tcp_in, max);
+    host->tcp_in_len -= max;
+    memmove(host->tcp_in, host->tcp_in + max, host->tcp_in_len);
+    return max;
 }
 
 static bool conn_begin(host_t *host, uint8_t state, uint16_t port)
@@ -962,6 +1026,11 @@ host_t *host_new(void)
     host->hal.peer_meet = hal_peer_meet;
     host->hal.peer_candidates = hal_peer_candidates;
     host->hal.peer_punch = hal_peer_punch;
+    host->hal.tcp_state = hal_tcp_state;
+    host->hal.tcp_open = hal_tcp_open;
+    host->hal.tcp_close = hal_tcp_close;
+    host->hal.tcp_send = hal_tcp_send;
+    host->hal.tcp_recv = hal_tcp_recv;
     host->hal.kbd_enable = hal_kbd_enable;
     host->hal.kbd_state = hal_kbd_state;
     host->hal.kbd_scan = hal_kbd_scan;
@@ -1220,6 +1289,21 @@ bool host_term_screen(host_t *host, uint8_t *cells, uint8_t *state)
     return true;
 }
 
+bool host_term_connect(host_t *host, const char *name, uint16_t port, uint8_t protocol)
+{
+    return nesp_term_connect(&host->stick.term, name, port, protocol);
+}
+
+void host_term_hang_up(host_t *host)
+{
+    nesp_term_hang_up(&host->stick.term);
+}
+
+uint8_t host_term_link(const host_t *host)
+{
+    return host->stick.term.link;
+}
+
 uint8_t host_term_petscii_key(uint8_t key, bool ctrl, bool alt)
 {
     return nesp_term_petscii_key(key, ctrl, alt);
@@ -1424,6 +1508,41 @@ size_t host_conn_take(host_t *host, uint8_t *out, size_t max)
     host->conn_out_len -= max;
     memmove(host->conn_out, host->conn_out + max, host->conn_out_len);
     return max;
+}
+
+/* The TCP connection: how it stands (NESP_TCP_*), set by the caller as
+ * the network would; where the last open asked for, and how many opens. */
+uint8_t host_tcp(const host_t *host) { return host->tcp; }
+void host_tcp_set(host_t *host, uint8_t state) { host->tcp = state; }
+uint16_t host_tcp_target(const host_t *host, char *name, size_t max)
+{
+    snprintf(name, max, "%s", host->tcp_host);
+    return host->tcp_port;
+}
+uint32_t host_tcp_opens(const host_t *host) { return host->tcp_opens; }
+
+/* What the nesp32 has sent to the server, and not yet been taken. */
+size_t host_tcp_take(host_t *host, uint8_t *out, size_t max)
+{
+    if (max > host->tcp_out_len) {
+        max = host->tcp_out_len;
+    }
+    memcpy(out, host->tcp_out, max);
+    host->tcp_out_len -= max;
+    memmove(host->tcp_out, host->tcp_out + max, host->tcp_out_len);
+    return max;
+}
+
+/* Bytes from the server. Returns how many there was room for: the rest
+ * waits at the server, as TCP's window holds it. */
+size_t host_tcp_give(host_t *host, const uint8_t *data, size_t len)
+{
+    if (len > HOST_TCP_MAX - host->tcp_in_len) {
+        len = HOST_TCP_MAX - host->tcp_in_len;
+    }
+    memcpy(host->tcp_in + host->tcp_in_len, data, len);
+    host->tcp_in_len += len;
+    return len;
 }
 
 /* Bytes from the other nesp32. Returns how many there was room for. */

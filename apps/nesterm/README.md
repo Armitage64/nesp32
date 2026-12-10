@@ -28,7 +28,8 @@ the PETSCII fonts (phase 3).
 | A real NES | phase 1 ran there, too slow and out of order (`PLAN.md`, "How fast"); phase 1b, the console drawing, not tried yet |
 | The MiSTer with SNAC | phase 1b, with a StickS3: drawn and scrolled smoothly, whole and in order at 120 to 960 characters a second (2026-12-10) |
 | PETSCII | the interpreter and the keyboard's codes, tested on the computer (`tests/test_term_petscii.py`); the demo in Mesen |
-| Telnet, the settings screen and phone book | not begun (phase 2's next steps) |
+| Telnet and raw TCP | built and tested on the computer against a stand-in BBS (`tests/test_term_telnet.py`); not run on a board yet, since nothing calls a BBS until the settings screen |
+| The settings screen and phone book | not begun (phase 2's last step) |
 
 ## Building
 

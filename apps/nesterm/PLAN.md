@@ -527,9 +527,23 @@ Every screen past those is the nesp32's.
      BS, FF) stays, for the tests' plain terminal. Tested on the computer
      (`tests/test_term_petscii.py`), and the demo, now typed in PETSCII,
      in Mesen.
-   - **Telnet**: a TCP connection in the hal (lwIP on the board, a
-     socket on the computer), telnet's negotiation, what is read only as
-     much as there is room for, and the stand-in BBS.
+   - **Telnet**: built. A TCP connection in the hal (`tcp_*`: on the
+     board `firmware/main/client.c`, a task on lwIP that reads from the
+     socket only while its 4 KB ring has room; on the computer, buffers
+     the tests fill and empty). Telnet (`telnet.c`): binary both ways
+     asked for, NAWS 40 by 25 offered, TTYPE `PETSCII`, ECHO and SGA
+     taken, everything else refused, each option answered only when it
+     changes; CR NUL outside binary; IAC doubled. Raw TCP as well. The
+     connection's news on the screen (CONNECTING TO, CONNECTED, NO SUCH
+     HOST, NO ANSWER, DISCONNECTED, HUNG UP); the keys go to the server,
+     as a C64's, with no echo of their own. What comes is read only as far
+     as the terminal has room, so a server faster than the console waits
+     at its end. Tested on the computer against a stand-in BBS in the
+     tests (`tests/term_bbs.py`, `tests/test_term_telnet.py`: the
+     negotiation, a server that answers everything not looping, 17 KB at
+     once all shown); the board's code built, not yet run, since nothing
+     calls a BBS until the settings screen. A stand-in on a real socket,
+     for Mesen, is phase 4's.
    - **The settings screen and the phone book**, Select in WRITES's
      request, the display speed, and the settings kept over power-off.
 3. **The fonts**: both sets of 6 by 8 PETSCII, drawn and looked at.

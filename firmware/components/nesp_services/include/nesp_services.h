@@ -311,6 +311,24 @@ typedef struct {
     /* The name of the index-th file, in the order the files are listed,
      * into out (max bytes, with its 0). False: there are not that many. */
     bool (*file_name)(void *ctx, uint16_t index, char *out, size_t max);
+    /* All may be NULL: a board that cannot. One TCP connection to a server
+     * by name or address (TERM's, to a BBS). None of these waits: looking
+     * the name up and connecting are another task's.
+     *
+     * How it stands: NESP_TCP_*. */
+    uint8_t (*tcp_state)(void *ctx);
+    /* Connect, in place of whatever connection there was. False: it could
+     * not even be begun. */
+    bool (*tcp_open)(void *ctx, const char *host, uint16_t port);
+    void (*tcp_close)(void *ctx);
+    /* Bytes for the server. Returns how many were taken: none unless the
+     * connection is open, and fewer when there is no room for more. */
+    size_t (*tcp_send)(void *ctx, const uint8_t *data, size_t len);
+    /* Bytes from it, as many as have come and fit. The server's bytes are
+     * read from the network only as fast as they are taken here, so a
+     * server faster than that is held back. What came before the
+     * connection ended can still be read after. */
+    size_t (*tcp_recv)(void *ctx, uint8_t *out, size_t max);
 } nesp_hal_t;
 
 /* A stream of bytes over datagrams (arq.c): what a port needs to carry
@@ -383,6 +401,16 @@ size_t nesp_stun_request(const uint8_t *id, uint8_t *out);
  * the IPv4 address and port it gives, and true. */
 bool nesp_stun_mapped(const uint8_t *data, size_t len, const uint8_t *id, uint8_t *address,
                       uint16_t *port);
+
+/* A TCP connection to a server (nesp_hal_t's tcp_*). */
+enum {
+    NESP_TCP_NONE,                  /* none asked for, or closed */
+    NESP_TCP_CONNECTING,            /* the name looked up, and connecting */
+    NESP_TCP_OPEN,
+    NESP_TCP_NO_HOST,               /* no such name */
+    NESP_TCP_FAILED,                /* not answered or refused; or dropped once open */
+    NESP_TCP_CLOSED                 /* closed by the server */
+};
 
 /* A connection to another nesp32, as the hardware has it. */
 enum {
@@ -460,6 +488,52 @@ typedef struct {
 #define NESP_TERM_PETSCII 0         /* a C64's: its cells are screen codes */
 #define NESP_TERM_ASCII 1           /* CR, LF, BS and FF, and printable ASCII */
 
+/* How the terminal reaches a BBS (nesp_term_connect). */
+#define NESP_TERM_TELNET 0
+#define NESP_TERM_RAW 1             /* TCP with nothing on it, for BBSes telnet confuses */
+#define NESP_TERM_HOST_MAX 64       /* a host's name, with its 0 */
+
+/* The connection, as the terminal has it. */
+enum {
+    NESP_TERM_IDLE,                 /* none: the demo and the keys type on the screen */
+    NESP_TERM_CONNECTING,
+    NESP_TERM_ONLINE,
+};
+
+/* Telnet, as NESterm speaks it (telnet.c). */
+#define NESP_TELNET_OPTIONS 32      /* those NESterm has are all below */
+
+typedef struct {
+    uint8_t state;
+    uint8_t verb;
+    bool after_cr;
+    /* Options on at this end and the server's, and those this end has asked
+     * for and not yet heard the answer to. */
+    bool us[NESP_TELNET_OPTIONS];
+    bool them[NESP_TELNET_OPTIONS];
+    bool asked_us[NESP_TELNET_OPTIONS];
+    bool asked_them[NESP_TELNET_OPTIONS];
+    uint8_t sb[32];
+    uint8_t sb_len;
+    uint8_t columns;
+    uint8_t rows;
+    char type[16];                  /* the terminal's, for TTYPE */
+    /* What is to be sent to the server: answers, and requests. */
+    uint8_t reply[128];
+    uint16_t reply_len;
+} nesp_telnet_t;
+
+/* A connection's start: the requests made at once go into reply. */
+void nesp_telnet_begin(nesp_telnet_t *telnet, uint8_t columns, uint8_t rows, const char *type);
+/* The window's new size, sent if the server took NAWS. */
+void nesp_telnet_resize(nesp_telnet_t *telnet, uint8_t columns, uint8_t rows);
+/* A byte from the server: the byte of data it is, or -1 for none. */
+int nesp_telnet_in(nesp_telnet_t *telnet, uint8_t byte);
+/* Data for the server, as telnet sends it, into out (max bytes): how many
+ * of data went, and in *written how many bytes of out they took. */
+size_t nesp_telnet_out(const nesp_telnet_t *telnet, const uint8_t *data, size_t len,
+                       uint8_t *out, size_t max, size_t *written);
+
 /* Where the console's screen stands, besides its tiles and names. */
 typedef struct {
     uint8_t scroll;                 /* the ring's row at the top of the screen */
@@ -529,6 +603,15 @@ typedef struct {
     uint16_t demo_rate;
     uint16_t demo_first;            /* the rate a hello starts it at */
     uint8_t emulation;              /* NESP_TERM_*, for the screen made at a hello */
+    /* The connection to a BBS. What is to be sent waits in out until the
+     * hal takes it. */
+    uint8_t link;                   /* NESP_TERM_IDLE, _CONNECTING, _ONLINE */
+    uint8_t protocol;               /* NESP_TERM_TELNET or _RAW */
+    char host[NESP_TERM_HOST_MAX];
+    uint16_t port;
+    nesp_telnet_t telnet;
+    uint8_t out[256];
+    uint16_t out_len;
     uint32_t demo_at;               /* characters of the demo typed */
     uint32_t demo_ms;               /* when it last typed */
     bool demo_started;
@@ -544,6 +627,12 @@ size_t nesp_term_feed(nesp_term_t *term, const uint8_t *data, size_t len);
 
 /* How many characters nesp_term_feed takes now: what a connection reads. */
 size_t nesp_term_room(const nesp_term_t *term);
+
+/* Connect to a BBS, in place of any connection: false if it cannot even
+ * be begun (no screen yet, no network on this board, a name too long). The
+ * demo stops. What happens is said on the screen. */
+bool nesp_term_connect(nesp_term_t *term, const char *host, uint16_t port, uint8_t protocol);
+void nesp_term_hang_up(nesp_term_t *term);
 
 /* A key from KBD (printable ASCII or NESP_KEY_*), with Ctrl or Alt, as a
  * C64's keyboard would send it in PETSCII: 0 for none. */
