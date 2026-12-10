@@ -686,16 +686,14 @@ static void put_petscii(nesp_term_screen_t *screen, uint8_t code)
         screen->reversed = false;
         return;
     case 0x0E:                                  /* lower and upper case */
-        if (!screen->locked) {
-            screen->lower = true;
-        }
+        screen->lower = true;
         return;
     case 0x8E:                                  /* upper case and graphics */
-        if (!screen->locked) {
-            screen->lower = false;
-        }
+        screen->lower = false;
         return;
-    case 0x08:                                  /* the change of set locked, unlocked */
+    case 0x08:                                  /* Shift and Commodore's change of set locked,
+                                                 * unlocked: the keyboard's alone, on a C64;
+                                                 * $0E and $8E still change it */
         screen->locked = true;
         return;
     case 0x09:
@@ -1089,6 +1087,11 @@ bool nesp_term_connect(nesp_term_t *term, const char *host, uint16_t port, uint8
     term->protocol = protocol;
     term->link = NESP_TERM_CONNECTING;
     term->out_len = 0;
+    /* PETSCII as a C64 starts: upper case and graphics, which the BBS
+     * changes with $0E if it wants. */
+    term->screen->lower = false;
+    term->screen->locked = false;
+    term->screen->reversed = false;
     term->demo_rate = 0;
     char line[48];                  /* a line of the screen, and room to spare */
     snprintf(line, sizeof(line), "CONNECTING TO %.24s:%u", host, (unsigned)port);
@@ -1168,7 +1171,7 @@ static const char *const speed_names[] = {
 
 /* Its lines, top to bottom, and where each is. */
 enum {
-    ITEM_HOST, ITEM_PORT, ITEM_PROTOCOL, ITEM_EMULATION, ITEM_CHARSET, ITEM_SPEED,
+    ITEM_HOST, ITEM_PORT, ITEM_PROTOCOL, ITEM_EMULATION, ITEM_SPEED,
     ITEM_ECHO, ITEM_ENTER,
     ITEM_CONNECT, ITEM_BACK, ITEM_SAVE, ITEM_DEMO,
     ITEM_ENTRY,                     /* and one for each of the book's entries */
@@ -1178,7 +1181,7 @@ enum {
 #define ROW_SAID 23
 
 static const char *const item_names[ITEM_ENTRY] = {
-    "Host", "Port", "Protocol", "Terminal", "Charset", "Speed", "Echo", "Enter",
+    "Host", "Port", "Protocol", "Terminal", "Speed", "Echo", "Enter",
     "Connect", "Back to the terminal", "Save to the phone book", "Demo text",
 };
 
@@ -1275,10 +1278,6 @@ static void menu_draw(nesp_term_t *term)
         case ITEM_EMULATION:
             snprintf(value, sizeof(value), "%s",
                      now->emulation == NESP_TERM_PETSCII ? "PETSCII" : "ASCII");
-            break;
-        case ITEM_CHARSET:
-            snprintf(value, sizeof(value), "%s",
-                     now->lower ? "Lower and upper case" : "Upper case and graphics");
             break;
         case ITEM_SPEED:
             snprintf(value, sizeof(value), "%s", speed_names[settings->speed]);
@@ -1382,9 +1381,6 @@ static void menu_change(nesp_term_t *term, int step)
     case ITEM_EMULATION:
         now->emulation = now->emulation == NESP_TERM_PETSCII ? NESP_TERM_ASCII : NESP_TERM_PETSCII;
         break;
-    case ITEM_CHARSET:
-        now->lower = !now->lower;
-        break;
     case ITEM_SPEED:
         settings->speed = (uint8_t)((settings->speed + SPEEDS + (unsigned)step) % SPEEDS);
         break;
@@ -1440,9 +1436,6 @@ static void menu_do(nesp_term_t *term)
             return;
         }
         menu_close(term);
-        term->screen->lower = settings->now.lower;
-        term->screen->locked = false;
-        term->screen->reversed = false;
         if (!nesp_term_connect(term, settings->now.host, settings->now.port,
                                settings->now.protocol)) {
             say(term, "THIS NESP32 CANNOT CONNECT");
@@ -1784,7 +1777,6 @@ void nesp_term_service(nesp_service_t *service, nesp_term_t *term, const nesp_ha
     term->demo_first = DEMO_RATE;
     term->menu_first = true;
     term->settings.now.port = 23;
-    term->settings.now.lower = true;
     memset(service, 0, sizeof(*service));
     service->id = NESP_SVC_TERM;
     service->name = "TERM";

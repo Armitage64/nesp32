@@ -354,9 +354,15 @@ screen (below).
   questions.
 - **PETSCII**: the codes a C64's screen editor obeys: the 16 colours,
   cursor up, down, left and right, HOME, CLR, DEL, INST, RVS ON and OFF,
-  the change between the two character sets (`$0E`, `$8E`) and its lock
-  (`$08`, `$09`), and `$0D`/`$8D`. Characters wrap at the 40th column and
-  the screen scrolls at the 25th row, as on a C64.
+  the change between the two character sets (`$0E`, `$8E`), and `$0D`/
+  `$8D`. Characters wrap at the 40th column and the screen scrolls at the
+  25th row, as on a C64. A connection starts in upper case and graphics,
+  as a C64 does, and the BBS changes the set when it wants: there is no
+  setting for it. The lock (`$08`, `$09`) is of the keyboard's change of
+  set alone (Shift and Commodore), as on a C64: `$0E` and `$8E` change it
+  all the same. (Taken at first as a lock of both, with lower case to
+  start in, it left a BBS's art in the wrong set on the MiSTer: letters in
+  place of its graphics, 2026-12-10.)
 - **The fonts are the console's** (from phase 1b; in phase 1 they were
   the nesp32's): two sets of 128 glyphs of 6 by 8, upper case with
   graphics and lower case with upper case, and their reverse made from
@@ -427,7 +433,6 @@ while connected to a BBS, say, and back to the BBS's screen.
 | Emulation | PETSCII, ANSI, VT100 | at once |
 | Columns | 40 or 80 | at once |
 | Display speed | as fast as the console draws, or 300, 1200, 2400, 9600 baud | at once |
-| Character set | PETSCII's upper case and graphics, or lower and upper case, to start in | at once |
 | Local echo | on or off (for servers that do not echo) | at once |
 | Enter sends | CR, or CR and LF | at once |
 | Backspace sends | DEL (`$7F`) or BS (`$08`); PETSCII's is DEL `$14` always | at once |
@@ -439,8 +444,8 @@ while connected to a BBS, say, and back to the BBS's screen.
   fills in its settings. A line whose phase is not built yet (SSH, ANSI,
   VT100, 80 columns) is not shown until it is.
 - **The phone book** keeps, for each BBS, a name and its connection's
-  settings (host, port, protocol, user name, emulation, columns, character
-  set, and an SSH server's key once trusted). The display speed, colours
+  settings (host, port, protocol, user name, emulation, columns, and an
+  SSH server's key once trusted). The display speed, colours
   and keys are NESterm's own, for every connection. All of it is kept
   over power-off, through the hal, as Bluesky's favorites are.
 - **A connection goes on while the screen is up.** The text that comes
@@ -549,7 +554,7 @@ Every screen past those is the nesp32's.
      for Mesen, is phase 4's.
    - **The settings screen and the phone book**: built. Host, port,
      protocol (telnet, raw TCP), terminal (PETSCII, and ASCII, plain, in
-     place of VT100 until it comes), the character set to start in, the
+     place of VT100 until it comes), the
      display speed (as fast as the console draws, 300, 1200, 2400, 9600
      baud), echo, and what Enter sends; Connect or Hang up, Back to the
      terminal, Save to the phone book, Demo text; six entries in the

@@ -80,8 +80,9 @@ StickS3). NESterm starts at its settings screen:
 In the terminal, Ctrl and Escape, or Select, opens the settings screen
 again. A connection stays up while it shows: the BBS's text waits, and
 comes once the terminal is back. Its settings take effect at once but for
-host, port, protocol and the character set to start in, which are the
-next connection's; a change of Terminal clears the screen.
+host, port and protocol, which are the next connection's; a change of
+Terminal clears the screen. PETSCII's character set is the BBS's to
+choose, as on a C64: a connection starts in upper case and graphics.
 
 Connected, the keys are a C64's (`PLAN.md`, "The keyboard"). With no
 connection:
