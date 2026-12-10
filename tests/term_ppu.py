@@ -1,10 +1,12 @@
 """TERM's screen as a console's PPU shows it, and as it should look, for the
 tests of the service (test_term.py) and of NESterm's ROM (apps/nesterm).
 
-- Ppu applies a WRITES batch's runs to a PPU's memory, as the ROM's NMI
-  does, and draws the picture from it: the ring scrolled, the top rows of
-  text from the first pattern table and the rest from the second, each
-  tile's colour from its square's palette.
+- Ppu applies a WRITES batch's runs to a PPU's memory, as NESterm's ROM
+  does: it draws each group of four characters into its three tiles from
+  the font, and makes the other runs' writes. And it draws the picture
+  from the PPU's memory: the ring scrolled, the top rows of text from the
+  first pattern table and the rest from the second, each tile's colour
+  from its square's palette.
 - Terminal is the terminal as the firmware's is meant to be, to say what
   the screen should be: printable ASCII, CR, LF, backspace and form feed,
   40 by 25, wrapping and scrolling.
@@ -30,6 +32,28 @@ TEXT_TOP = 8 * TOP                  # and its first line
 SPLIT_LINE = 8 * (TOP + SPLIT)      # the first line from the second table
 KIND = 0xC0
 GLYPHS = font.load()
+CODES = 4                           # characters in a group, and 3 tiles
+
+
+def glyph(code):
+    """A code's 8 rows, 6 pixels each in bits 7 to 2: the font's character,
+    or blank below $20; bit 7 reverses it."""
+    rows = GLYPHS[code & 0x7F] if code & 0x7F >= 0x20 else [0] * 8
+    return [row ^ 0xFC for row in rows] if code & p.NESP_TERM_REVERSED else list(rows)
+
+
+def plane_of(row, column):
+    """The plane a tile of the text shows: by ring row, and column of the
+    text (0 to 29). Squares of 16 by 16 alternate, as a chessboard."""
+    return ((row >> 1) + ((column + 1) >> 1)) & 1
+
+
+def tile_of(row, column):
+    """Its tile number: the ring row's first (rows n and n + 15 share
+    them), then its place among the row's columns of the same plane."""
+    plane = plane_of(row, column)
+    rank = sum(1 for before in range(column) if plane_of(row, before) == plane)
+    return p.NESP_TERM_FIRST + p.NESP_TERM_ROW_TILES * (row % p.NESP_TERM_ROW_TILES) + rank
 
 
 class Ppu:
@@ -62,6 +86,16 @@ class Ppu:
                 self.cursor = (runs[at + 1], runs[at + 2])
                 at += 3
                 continue
+            if kind == p.NESP_TERM_RUN_GROUP:
+                where, first, count = runs[at + 1:at + 4]
+                at += 4
+                assert count > 0 and first + count <= p.NESP_TERM_GROUPS
+                for group in range(first, first + count):
+                    codes = runs[at:at + CODES]
+                    assert len(codes) == CODES, "a run cut short"
+                    at += CODES
+                    self.draw(where & 0x7F, where >> 7, group, codes)
+                continue
             assert kind & KIND != KIND, "no such run: $%02X" % kind
             address = (kind & 0x3F) << 8 | runs[at + 1]
             count = runs[at + 2]
@@ -77,6 +111,24 @@ class Ppu:
             step = 32 if kind & KIND == p.NESP_TERM_RUN_DOWN else 1
             for index, value in enumerate(values):
                 self.write(address + index * step, value)
+
+    def draw(self, row, table, group, codes):
+        """A group of a ring row, in a pattern table: its three tiles, each
+        in its plane, and their names."""
+        assert row < RING
+        glyphs = [glyph(code) for code in codes]
+        for y in range(8):
+            bits = 0
+            for rows in glyphs:
+                bits = bits << 6 | rows[y] >> 2
+            for index in range(3):
+                column = 3 * group + index
+                tile = tile_of(row, column)
+                address = table * 0x1000 + tile * 16 + plane_of(row, column) * 8 + y
+                self.vram[address] = bits >> (16 - 8 * index) & 0xFF
+        for index in range(3):
+            column = 3 * group + index
+            self.write(0x2000 + 32 * row + 1 + column, tile_of(row, column))
 
     def tile_values(self, table, tile, line):
         low = self.vram[table * 0x1000 + tile * 16 + line]
@@ -132,12 +184,13 @@ class Terminal:
         self.cells = [[0x20] * COLUMNS for _ in range(ROWS)]
         self.row = self.column = 0
         self.scrolled = 0           # lines that have left the top
+        self.gone = []              # and what they had
 
     def new_line(self):
         if self.row + 1 < ROWS:
             self.row += 1
             return
-        self.cells.pop(0)
+        self.gone.append(self.cells.pop(0))
         self.cells.append([0x20] * COLUMNS)
         self.scrolled += 1
 
@@ -172,12 +225,51 @@ def expected(terminal):
         for y in range(8):
             line = []
             for code in row:
-                bits = GLYPHS[code & 0x7F][y] if code & 0x7F >= 0x20 else 0
-                if code & 0x80:
-                    bits ^= 0xFC
+                bits = glyph(code)[y]
                 line.extend(bool(bits & (0x80 >> x)) for x in range(6))
             lit.append(line)
     return lit
+
+
+def read_screen(ppu):
+    """The console's screen as text: each character the font's that has
+    its pixels, '?' if none has."""
+    shapes = {}
+    for code in range(0x20, 0x7F):
+        rows = glyph(code)
+        shape = tuple(bool(rows[y] & 0x80 >> x) for y in range(8) for x in range(6))
+        shapes.setdefault(shape, chr(code))
+    lit = ppu.lit()
+    lines = []
+    for row in range(ROWS):
+        line = ""
+        for column in range(COLUMNS):
+            shape = tuple(lit[8 * row + y][6 * column + x] for y in range(8) for x in range(6))
+            line += shapes.get(shape, "?")
+        lines.append(line)
+    return lines
+
+
+def work_of(runs):
+    """What a batch's runs take of the console's vblank, in groups, as
+    WRITES counts it (docs/PROTOCOL.md, TERM)."""
+    work = at = 0
+    while at < len(runs):
+        kind = runs[at]
+        if kind == p.NESP_TERM_RUN_SCROLL:
+            at += 2
+        elif kind == p.NESP_TERM_RUN_CURSOR:
+            at += 3
+        elif kind == p.NESP_TERM_RUN_GROUP:
+            work += runs[at + 3]
+            at += 4 + CODES * runs[at + 3]
+        elif kind & KIND == p.NESP_TERM_RUN_FILL:
+            work += -(-runs[at + 2] // p.NESP_TERM_WORK_FILL)
+            at += 4
+        else:
+            work += -(-runs[at + 2] // p.NESP_TERM_WORK_COPY)
+            at += 3 + runs[at + 2]
+    return work
 
 
 def differences(ppu, terminal, most=5):

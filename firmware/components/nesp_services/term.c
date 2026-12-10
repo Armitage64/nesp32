@@ -1,11 +1,12 @@
 /* TERM: NESterm's screen (apps/nesterm/PLAN.md, docs/PROTOCOL.md).
  *
  * The terminal is 40 by 25 characters of 6 by 8 pixels: 240 by 200, 30 by
- * 25 tiles. The console draws none of it. It asks once a frame for a
- * batch of writes to its PPU, makes them in the next vblank, and says in
- * its next request which batch it has made. The nesp32 keeps a copy of
- * what the PPU holds after every batch sent, and each batch is what
- * brings that copy nearer to the screen the terminal has.
+ * 25 tiles. The console draws the characters, from its own font; this
+ * says which, and where. It asks once a frame for a batch, draws it
+ * before its split, makes its writes in the next vblank, and says in its
+ * next request which batch it has taken. The nesp32 keeps a copy of what
+ * the console's screen shows after every batch sent, and each batch is
+ * what brings that copy nearer to the screen the terminal has.
  *
  * The screen on the console:
  *
@@ -16,6 +17,9 @@
  *   nametable, always: a row's names are cleared as it leaves the text.
  * - Columns 1 to 30 are the text. Column 0 is blank, and column 31 has
  *   the mark that sprite 0 hits, in every row.
+ * - A line is 10 groups of 4 characters, and a group is 3 tiles: the
+ *   console's unit of drawing. Given its 4 codes it draws its 3 tiles and
+ *   writes their 3 names in one vblank.
  * - The top TERM_SPLIT rows of text are drawn from the first pattern
  *   table, the rest from the second: the console changes table at sprite
  *   0's hit, on the last line of the top rows, a place on the screen that
@@ -24,35 +28,38 @@
  *   A square of 16 by 16 pixels has a palette that shows one plane: the
  *   squares alternate, as a chessboard, and so the attributes never
  *   change.
- * - Each ring row has its own NESP_TERM_GROUP tile numbers, the same in
+ * - Each ring row has its own TERM_ROW_TILES tile numbers, the same in
  *   both pattern tables, and a tile of the row is always the same number
- *   and plane. So a row's names are its numbers, or 0 (the blank tile)
- *   where it is blank, and never anything else. Rows n and n + 15 share
- *   numbers, and are never in the same table on the screen.
+ *   and plane. So a group's names are its tiles' numbers, or 0 (the blank
+ *   tile) where it is blank. Rows n and n + 15 share numbers, and are
+ *   never in the same table on the screen.
  *
  * So a line scrolled moves no row's names. The one row that crosses the
- * split, from the bottom table to the top, needs its tiles drawn in the
+ * split, from the bottom table to the top, has its groups drawn in the
  * top table first, where its numbers are free; then one batch clears the
  * names of the row leaving the top and moves the scroll, in one vblank.
  *
  * A batch is runs, each a byte saying what it is (TERM_RUN_*) and what it
- * takes: a copy to the PPU, a copy down a nametable column, a fill, the
- * scroll, the cursor sprite.
+ * takes: groups to draw, a copy to the PPU, a copy down a nametable
+ * column, a fill, the scroll, the cursor sprite. The console says how
+ * much of its vblank a batch may take (WORK, in groups) as well as how
+ * many bytes it may be.
  */
 #include <stdio.h>
 #include <string.h>
 
 #include "nesp_services.h"
 
-extern const uint8_t nesp_term_font[96][8];
-
 /* Rows n and n + 15 of the ring share their tile numbers, so no table may
  * show more than 15 rows of text, nor the top one the row crossing into it
  * beside its own: */
-_Static_assert(NESP_TERM_SPLIT >= NESP_TERM_ROWS - 15 && NESP_TERM_SPLIT <= 14,
+_Static_assert(NESP_TERM_SPLIT >= NESP_TERM_ROWS - NESP_TERM_ROW_TILES
+               && NESP_TERM_SPLIT <= NESP_TERM_ROW_TILES - 1,
                "a pattern table would show two rows that share tiles");
 _Static_assert(NESP_TERM_HIT_Y == 8 * (NESP_TERM_TOP + NESP_TERM_SPLIT) - 2,
                "sprite 0's dot is on the last line of the top table's rows");
+_Static_assert(NESP_TERM_GROUPS * NESP_TERM_CODES == NESP_TERM_COLUMNS, "a line is its groups");
+_Static_assert(NESP_TERM_CODES == 4, "4 characters of 6 are 3 tiles of 8");
 
 #define TILES 30                    /* across the text: 240 pixels */
 #define TABLE 0x1000                /* the second pattern table's address */
@@ -60,8 +67,10 @@ _Static_assert(NESP_TERM_HIT_Y == 8 * (NESP_TERM_TOP + NESP_TERM_SPLIT) - 2,
 #define ATTRIBUTES 0x23C0
 #define PALETTE 0x3F00
 #define HEAD 3                      /* a run's first byte, the address's low byte, the count */
-#define TILE_RUN (HEAD + 8)
-#define BLANK 0x20                  /* the screen code of a space */
+#define GROUP_HEAD 4                /* a group run's: its kind, the row, the first group, the count */
+#define STEP (HEAD + 1 + 2)         /* a step's fill of the names, and its scroll */
+#define ROOM_LEAST (GROUP_HEAD + NESP_TERM_CODES + STEP)
+#define BLANK 0x20                  /* the code of a space, ASCII's and a C64's screen code alike */
 #define NO_CURSOR 0xFF
 #define BACKGROUND 0x02             /* dark blue, and the text light blue, as a C64's */
 #define TEXT 0x21
@@ -70,20 +79,22 @@ _Static_assert(NESP_TERM_HIT_Y == 8 * (NESP_TERM_TOP + NESP_TERM_SPLIT) - 2,
 
 /* The demo's text, typed again and again. */
 static const char demo_text[] =
-    "NESterm on a nesp32: 40 columns of 6 by 8, drawn by the nesp32 into "
-    "CHR RAM and sent to the console a little each frame. This text types "
+    "NESterm on a nesp32: 40 columns of 6 by 8, drawn by the console into "
+    "CHR RAM from its own font, four characters at a time. This text types "
     "itself, to try the screen with nothing behind it.\r\n"
     "\r\n"
-    "Escape stops it and starts it again. F1 to F4 type it at 30, 120, "
-    "240 and 960 characters a second. What is typed on the keyboard comes "
+    "Escape stops it and starts it again. F1 to F4 type it at 120, 240, "
+    "480 and 960 characters a second. What is typed on the keyboard comes "
     "to the screen too.\r\n"
     "\r\n"
     "The quick brown fox jumps over the lazy dog. 0123456789\r\n"
     "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG! @#$%&*()[]{}<>\r\n"
     "\r\n";
 
-static const uint16_t demo_rates[] = {30, 120, 240, 960};
-#define DEMO_RATE 120               /* 1200 baud: the link keeps up (2400 falls behind) */
+static const uint16_t demo_rates[] = {120, 240, 480, 960};
+#define DEMO_RATE 240               /* 2400 baud */
+
+static const uint8_t spaces[NESP_TERM_CODES] = {BLANK, BLANK, BLANK, BLANK};
 
 /* --- the batch being made ------------------------------------------------------ */
 
@@ -91,11 +102,22 @@ typedef struct {
     uint8_t *out;
     size_t len;
     size_t room;
+    size_t work;                    /* what is left of the console's vblank, in groups */
 } batch_t;
 
-static bool fits(const batch_t *batch, size_t bytes)
+static bool fits(const batch_t *batch, size_t bytes, size_t work)
 {
-    return batch->len + bytes <= batch->room;
+    return batch->len + bytes <= batch->room && work <= batch->work;
+}
+
+static size_t copy_work(size_t count)
+{
+    return (count + NESP_TERM_WORK_COPY - 1) / NESP_TERM_WORK_COPY;
+}
+
+static size_t fill_work(size_t count)
+{
+    return (count + NESP_TERM_WORK_FILL - 1) / NESP_TERM_WORK_FILL;
 }
 
 static void head(batch_t *batch, uint8_t kind, uint16_t address, uint8_t count)
@@ -109,12 +131,15 @@ static void head(batch_t *batch, uint8_t kind, uint16_t address, uint8_t count)
 static size_t copy(batch_t *batch, uint8_t kind, uint16_t address, const uint8_t *data,
                    size_t count)
 {
-    if (!fits(batch, HEAD + 1)) {
+    if (!fits(batch, HEAD + 1, 1)) {
         return 0;
     }
     size_t room = batch->room - batch->len - HEAD;
     if (count > room) {
         count = room;
+    }
+    if (count > batch->work * NESP_TERM_WORK_COPY) {
+        count = batch->work * NESP_TERM_WORK_COPY;
     }
     if (count > 255) {
         count = 255;
@@ -122,73 +147,29 @@ static size_t copy(batch_t *batch, uint8_t kind, uint16_t address, const uint8_t
     head(batch, kind, address, (uint8_t)count);
     memcpy(batch->out + batch->len, data, count);
     batch->len += count;
+    batch->work -= copy_work(count);
     return count;
 }
 
 static bool fill(batch_t *batch, uint16_t address, uint8_t count, uint8_t value)
 {
-    if (!fits(batch, HEAD + 1)) {
+    if (!fits(batch, HEAD + 1, fill_work(count))) {
         return false;
     }
     head(batch, NESP_TERM_RUN_FILL, address, count);
     batch->out[batch->len++] = value;
+    batch->work -= fill_work(count);
     return true;
 }
 
-/* --- the copy of the console's PPU ------------------------------------------- */
-
-#define UNDO_LOST 0xFFFF            /* undo_len: too much changed to take back */
-
-/* A change to the copy, kept so that it can be taken back: count bytes at
- * `at`, from `from`, or all `value` if from is NULL. */
-static void change(nesp_term_screen_t *screen, uint8_t *at, const uint8_t *from, uint8_t value,
-                   size_t count)
+static bool scroll(nesp_term_console_t *console, batch_t *batch)
 {
-    size_t offset = (size_t)(at - (uint8_t *)screen);
-    if (screen->undo_len != UNDO_LOST) {
-        if (screen->undo_len + 3 + count <= NESP_TERM_UNDO) {
-            uint8_t *undo = screen->undo + screen->undo_len;
-            undo[0] = (uint8_t)(offset >> 8);
-            undo[1] = (uint8_t)offset;
-            undo[2] = (uint8_t)count;
-            memcpy(undo + 3, at, count);
-            screen->undo_len = (uint16_t)(screen->undo_len + 3 + count);
-        } else {
-            screen->undo_len = UNDO_LOST;
-        }
-    }
-    if (from != NULL) {
-        memcpy(at, from, count);
-    } else {
-        memset(at, value, count);
-    }
-}
-
-/* A batch begins: nothing of it to take back yet. */
-static void begin(nesp_term_screen_t *screen)
-{
-    screen->before = screen->at;
-    screen->undo_len = 0;
-}
-
-/* Take the last batch back, as if it had never been made: false if it
- * changed too much to. */
-static bool take_back(nesp_term_screen_t *screen)
-{
-    if (screen->undo_len == UNDO_LOST) {
+    if (!fits(batch, 2, 0)) {
         return false;
     }
-    uint16_t starts[NESP_TERM_UNDO / 4];
-    unsigned count = 0;
-    for (uint16_t at = 0; at < screen->undo_len; at = (uint16_t)(at + 3 + screen->undo[at + 2])) {
-        starts[count++] = at;
-    }
-    while (count > 0) {             /* the last change first */
-        const uint8_t *undo = screen->undo + starts[--count];
-        memcpy((uint8_t *)screen + (undo[0] << 8 | undo[1]), undo + 3, undo[2]);
-    }
-    screen->at = screen->before;
-    screen->undo_len = 0;
+    console->at.scroll = (uint8_t)(console->at.shown % NESP_TERM_RING);
+    batch->out[batch->len++] = NESP_TERM_RUN_SCROLL;
+    batch->out[batch->len++] = console->at.scroll;
     return true;
 }
 
@@ -200,24 +181,11 @@ static unsigned ring_row(uint32_t line)
 }
 
 /* The plane a tile of the text shows, by its ring row and its column of
- * the text (0 to 29: the nametable's 1 to 30). */
+ * the text (0 to 29: the nametable's 1 to 30). The console has the rest of
+ * the layout, which tile each column is. */
 static unsigned plane_of(unsigned row, unsigned column)
 {
     return ((row >> 1) + ((column + 1) >> 1)) & 1;
-}
-
-/* Its tile number: its row's first, and its place among the row's tiles
- * that show the same plane. */
-static uint8_t tile_of(unsigned row, unsigned column)
-{
-    unsigned plane = plane_of(row, column);
-    unsigned rank = 0;
-    for (unsigned before = 0; before < column; before++) {
-        if (plane_of(row, before) == plane) {
-            rank++;
-        }
-    }
-    return (uint8_t)(NESP_TERM_FIRST + NESP_TERM_GROUP * (row % 15) + rank);
 }
 
 /* --- the fixed part, sent first ------------------------------------------------ */
@@ -267,7 +235,7 @@ enum { PART_PALETTE, PART_ATTRIBUTES, PART_MARKS_0, PART_MARKS_1, PART_SPRITES, 
        PART_SCROLL, PARTS };
 
 /* Send what is left of the fixed part. True once all of it has gone. */
-static bool send_setup(nesp_term_screen_t *screen, batch_t *batch)
+static bool send_setup(nesp_term_console_t *console, batch_t *batch)
 {
     uint8_t column[NESP_TERM_RING];
     for (unsigned row = 0; row < NESP_TERM_RING; row++) {
@@ -285,18 +253,15 @@ static bool send_setup(nesp_term_screen_t *screen, batch_t *batch)
     uint16_t at = 0;
     for (unsigned index = 0; index < PARTS; index++) {
         const part_t *part = &parts[index];
-        if (screen->at.setup >= at + part->count) {
+        if (console->at.setup >= at + part->count) {
             at = (uint16_t)(at + part->count);
             continue;
         }
-        size_t done = screen->at.setup - at;
+        size_t done = console->at.setup - at;
         if (index == PART_SCROLL) {
-            if (!fits(batch, 2)) {
+            if (!scroll(console, batch)) {
                 return false;
             }
-            screen->at.scroll = (uint8_t)(screen->at.shown % NESP_TERM_RING);
-            batch->out[batch->len++] = NESP_TERM_RUN_SCROLL;
-            batch->out[batch->len++] = screen->at.scroll;
         } else if (part->data == NULL) {
             if (!fill(batch, part->address, part->count, part->value)) {
                 return false;
@@ -305,280 +270,173 @@ static bool send_setup(nesp_term_screen_t *screen, batch_t *batch)
             size_t step = part->kind == NESP_TERM_RUN_DOWN ? 32 : 1;
             size_t sent = copy(batch, part->kind, (uint16_t)(part->address + done * step),
                                part->data + done, part->count - done);
-            if (index == PART_COLUMN) {
-                for (size_t row = done; row < done + sent; row++) {
-                    change(screen, &screen->names[row][31], &column[row], 0, 1);
-                }
-            }
             if (sent < part->count - done) {
-                screen->at.setup = (uint16_t)(screen->at.setup + sent);
+                console->at.setup = (uint16_t)(console->at.setup + sent);
                 return false;
             }
         }
-        if (index == PART_MARKS_0 || index == PART_MARKS_1 || index == PART_SPRITES) {
-            unsigned table = index == PART_MARKS_0 ? 0 : 1;
-            uint8_t first = index == PART_SPRITES ? NESP_TERM_HIT_TILE : NESP_TERM_MARK_TILE;
-            change(screen, &screen->chr[table][first][0][0], part->data, 0, 32);
-        }
         at = (uint16_t)(at + part->count);
-        screen->at.setup = at;
+        console->at.setup = at;
     }
     return true;
 }
 
-/* --- drawing ------------------------------------------------------------------- */
+/* --- groups -------------------------------------------------------------------- */
 
-/* A character's row as 6 bits. */
-static uint32_t glyph_row(uint8_t code, unsigned y)
+typedef uint8_t group_t[NESP_TERM_CODES];
+
+static bool blank(const group_t codes)
 {
-    uint8_t character = code & 0x7F;
-    uint8_t bits = character >= 0x20 ? nesp_term_font[character - 0x20][y] : 0;
-    if (code & 0x80) {
-        bits ^= 0xFC;
-    }
-    return bits >> 2;
+    return memcmp(codes, spaces, NESP_TERM_CODES) == 0;
 }
 
-/* Tile `column` (0 to 29) of a line, one plane's 8 bytes. A tile's left
- * edge is 0, 2 or 4 pixels into a character, so three at most share it. */
-static void render(const nesp_term_screen_t *screen, uint32_t line, unsigned column,
-                   uint8_t out[8])
+/* The piece a column of the text (0 to 29) of a ring row is, in a table:
+ * its tile is the row's first and column / 2 after, in plane_of. */
+static nesp_term_piece_t *piece_of(nesp_term_console_t *console, unsigned table, unsigned row,
+                                   unsigned column)
 {
-    const uint8_t *cells = screen->cells[line % NESP_TERM_ROWS];
-    unsigned x = 8 * column;
-    unsigned first = x / 6;
-    unsigned shift = 10 - x % 6;
-    for (unsigned y = 0; y < 8; y++) {
-        uint32_t window = 0;
-        for (unsigned index = 0; index < 3; index++) {
-            unsigned at = first + index;
-            uint32_t bits = at < NESP_TERM_COLUMNS ? glyph_row(cells[at], y) : 0;
-            window = (window << 6) | bits;
-        }
-        out[y] = (uint8_t)(window >> shift);
-    }
+    return &console->pieces[table][row % NESP_TERM_ROW_TILES][column / 2][plane_of(row, column)];
 }
 
-static bool blank(const uint8_t tile[8])
+static bool piece_is(const nesp_term_piece_t *piece, const group_t codes, unsigned part)
 {
-    static const uint8_t none[8];
-    return memcmp(tile, none, 8) == 0;
+    if (piece->part == NESP_TERM_NO_PART) {
+        return blank(codes);
+    }
+    return piece->part == part && memcmp(piece->codes, codes, NESP_TERM_CODES) == 0;
 }
 
-/* Bring one ring row's names to these, as far as the batch has room: the
- * span from the first that differs to the last, a fill if they are all
- * one. True if they are all there. */
-static bool send_names(nesp_term_screen_t *screen, batch_t *batch, unsigned row,
-                       const uint8_t want[TILES])
+/* Whether a group of a ring row shows these codes in a table: its tiles
+ * have drawn them, and its names are there; or they are blank, and its
+ * names are not. */
+static bool showing(nesp_term_console_t *console, unsigned row, unsigned table, unsigned group,
+                    const group_t codes)
 {
-    uint8_t *names = screen->names[row] + 1;
-    unsigned first = 0;
-    while (first < TILES && names[first] == want[first]) {
-        first++;
+    if (!console->named[row][group]) {
+        return blank(codes);
     }
-    if (first == TILES) {
-        return true;
-    }
-    unsigned last = TILES - 1;
-    while (names[last] == want[last]) {
-        last--;
-    }
-    unsigned count = last - first + 1;
-    uint16_t address = (uint16_t)(NAMES + 32 * row + 1 + first);
-    bool same = true;
-    for (unsigned at = first; at <= last; at++) {
-        same = same && want[at] == want[first];
-    }
-    if (same && count > 1) {
-        if (!fill(batch, address, (uint8_t)count, want[first])) {
+    for (unsigned part = 0; part < 3; part++) {
+        if (!piece_is(piece_of(console, table, row, 3 * group + part), codes, part)) {
             return false;
         }
-        change(screen, names + first, NULL, want[first], count);
-        return true;
     }
-    size_t sent = copy(batch, NESP_TERM_RUN_COPY, address, want + first, count);
-    change(screen, names + first, want + first, 0, sent);
-    return sent == count;
+    return true;
 }
 
-/* A ring row's tiles, both planes, are NESP_TERM_GROUP tiles in a row of a
- * pattern table: one block of the PPU's memory, and of the copy. */
-#define BLOCK (NESP_TERM_GROUP * 16)
-#define GAP (HEAD + 1)              /* bytes alike between two changes: cheaper sent than a new run */
-
-static uint8_t group_of(unsigned row)
+/* Bring the groups of a ring row marked in `need` to `want`, in a table:
+ * those to be blank by clearing their names, the rest drawn. Left to
+ * right, as far as the batch goes. True if all of them are done. */
+static bool send_row(nesp_term_console_t *console, batch_t *batch, unsigned row, unsigned table,
+                     const group_t want[NESP_TERM_GROUPS], const bool need[NESP_TERM_GROUPS])
 {
-    return (uint8_t)(NESP_TERM_FIRST + NESP_TERM_GROUP * (row % 15));
-}
-
-static uint8_t *block_of(nesp_term_screen_t *screen, unsigned table, uint8_t first)
-{
-    return &screen->chr[table][0][0][0] + first * 16;
-}
-
-/* Bring a row's block in a table to `want`, in runs of the bytes that
- * differ, as far as `budget` bytes of the batch go. True if it is all
- * there. */
-static size_t send_block(nesp_term_screen_t *screen, batch_t *batch, unsigned table, uint8_t first,
-                         const uint8_t want[BLOCK], size_t upto, bool send)
-{
-    uint8_t *held = block_of(screen, table, first);
-    size_t cost = 0;
-    size_t at = 0;
-    while (at < upto) {
-        if (held[at] == want[at]) {
-            at++;
+    unsigned group = 0;
+    while (group < NESP_TERM_GROUPS) {
+        if (!need[group]) {
+            group++;
             continue;
         }
-        size_t last = at;
-        for (size_t end = at + 1; end < upto && end - last <= GAP; end++) {
-            if (held[end] != want[end]) {
-                last = end;
+        bool clear = blank(want[group]);
+        unsigned end = group + 1;
+        if (clear) {                /* and over blank groups already clear: one fill */
+            while (end < NESP_TERM_GROUPS && blank(want[end])
+                   && (need[end] || !console->named[row][end])) {
+                end++;
+            }
+        } else {
+            while (end < NESP_TERM_GROUPS && need[end] && !blank(want[end])) {
+                end++;
             }
         }
-        size_t count = last - at + 1;
-        cost += HEAD + count;
-        if (send) {
-            copy(batch, NESP_TERM_RUN_COPY, (uint16_t)(table * TABLE + first * 16 + at),
-                 want + at, count);
-            change(screen, held + at, want + at, 0, count);
+        unsigned count = end - group;
+        if (clear) {
+            if (!fill(batch, (uint16_t)(NAMES + 32 * row + 1 + 3 * group), (uint8_t)(3 * count),
+                      0)) {
+                return false;
+            }
+            memset(&console->named[row][group], false, count);
+        } else {
+            size_t room = batch->room - batch->len;
+            size_t fit = room < GROUP_HEAD ? 0 : (room - GROUP_HEAD) / NESP_TERM_CODES;
+            if (fit > batch->work) {
+                fit = batch->work;
+            }
+            if (fit > count) {
+                fit = count;
+            }
+            if (fit == 0) {
+                return false;
+            }
+            batch->out[batch->len++] = NESP_TERM_RUN_GROUP;
+            batch->out[batch->len++] = (uint8_t)(row | (table ? 0x80 : 0));
+            batch->out[batch->len++] = (uint8_t)group;
+            batch->out[batch->len++] = (uint8_t)fit;
+            for (unsigned at = group; at < group + fit; at++) {
+                memcpy(batch->out + batch->len, want[at], NESP_TERM_CODES);
+                batch->len += NESP_TERM_CODES;
+                for (unsigned part = 0; part < 3; part++) {
+                    nesp_term_piece_t *piece = piece_of(console, table, row, 3 * at + part);
+                    memcpy(piece->codes, want[at], NESP_TERM_CODES);
+                    piece->part = (uint8_t)part;
+                }
+                console->named[row][at] = true;
+            }
+            batch->work -= fit;
+            if (fit < count) {
+                return false;
+            }
         }
-        at = last + 1;
+        group = end;
     }
-    return cost;
+    return true;
 }
 
-/* What bringing a ring row's names to these costs the batch. */
-static size_t names_cost(const nesp_term_screen_t *screen, unsigned row, const uint8_t want[TILES])
+static void line_groups(const nesp_term_screen_t *screen, uint32_t line,
+                        group_t want[NESP_TERM_GROUPS])
 {
-    const uint8_t *names = screen->names[row] + 1;
-    unsigned first = 0;
-    while (first < TILES && names[first] == want[first]) {
-        first++;
-    }
-    if (first == TILES) {
-        return 0;
-    }
-    unsigned last = TILES - 1;
-    while (names[last] == want[last]) {
-        last--;
-    }
-    bool same = true;
-    for (unsigned at = first; at <= last; at++) {
-        same = same && want[at] == want[first];
-    }
-    return same && last > first ? HEAD + 1 : HEAD + last - first + 1;
+    memcpy(want, screen->cells[line % NESP_TERM_LINES], NESP_TERM_COLUMNS);
 }
 
 /* Bring a line of the text on the console's screen, at row `shown` of the
  * text, to the terminal's. True if it is there. */
 static bool send_line(nesp_term_screen_t *screen, batch_t *batch, unsigned shown)
 {
-    uint32_t line = screen->at.shown + shown;
-    if (line < screen->top) {
-        return true;                /* gone from the terminal: it goes from the console too */
-    }
+    nesp_term_console_t *console = &screen->console;
+    uint32_t line = console->at.shown + shown;
     unsigned row = ring_row(line);
     unsigned table = shown < NESP_TERM_SPLIT ? 0 : 1;
-    uint8_t first = group_of(row);
-    const uint8_t *held = block_of(screen, table, first);
-    uint8_t want[BLOCK];
-    uint8_t names[TILES];
-    unsigned ends[TILES];           /* where each lit column's tile ends in the block; 0 if blank */
-    memcpy(want, held, BLOCK);
-    for (unsigned column = 0; column < TILES; column++) {
-        uint8_t pixels[8];
-        render(screen, line, column, pixels);
-        uint8_t tile = tile_of(row, column);
-        unsigned at = (tile - first) * 16 + plane_of(row, column) * 8;
-        uint8_t name = screen->names[row][column + 1];
-        ends[column] = 0;
-        if (!blank(pixels)) {
-            memcpy(want + at, pixels, 8);
-            ends[column] = at + 8;
-        } else {
-            names[column] = name == tile && blank(held + at) ? tile : 0;
-        }
+    group_t want[NESP_TERM_GROUPS];
+    bool need[NESP_TERM_GROUPS];
+    line_groups(screen, line, want);
+    for (unsigned group = 0; group < NESP_TERM_GROUPS; group++) {
+        need[group] = !showing(console, row, table, group, want[group]);
     }
-    if (memcmp(held, want, BLOCK) == 0) {
-        for (unsigned column = 0; column < TILES; column++) {
-            if (ends[column] != 0) {
-                names[column] = tile_of(row, column);
-            }
-        }
-        return send_names(screen, batch, row, names);
-    }
-    /* As far into the block as the batch has room for, with the names of
-     * the columns whose tiles that brings: never a tile without its name,
-     * nor a name before its tile. */
-    size_t room = batch->room - batch->len;
-    size_t upto = 0;
-    for (size_t end = BLOCK; end > 0 && room > HEAD; end -= 8) {
-        for (unsigned column = 0; column < TILES; column++) {
-            if (ends[column] != 0) {
-                bool there = ends[column] <= end
-                    || memcmp(held + ends[column] - 8, want + ends[column] - 8, 8) == 0;
-                names[column] = there ? tile_of(row, column) : screen->names[row][column + 1];
-            }
-        }
-        if (send_block(screen, batch, table, first, want, end, false)
-            + names_cost(screen, row, names) <= room) {
-            upto = end;
-            break;
-        }
-    }
-    if (upto == 0) {
-        for (unsigned column = 0; column < TILES; column++) {
-            if (ends[column] != 0) {
-                bool there = memcmp(held + ends[column] - 8, want + ends[column] - 8, 8) == 0;
-                names[column] = there ? tile_of(row, column) : screen->names[row][column + 1];
-            }
-        }
-    }
-    send_block(screen, batch, table, first, want, upto, true);
-    bool names_done = send_names(screen, batch, row, names);
-    return names_done && memcmp(held, want, BLOCK) == 0;
+    return send_row(console, batch, row, table, want, need);
 }
 
-/* The console's screen one line on, if the row that crosses the split has
- * its tiles in the top table, or as many of them as the batch has room
- * for. True if it moved. */
+/* The console's screen one line on, once the row that crosses the split
+ * has its groups in the top table, which may take more than one batch.
+ * True if it moved. */
 static bool send_step(nesp_term_screen_t *screen, batch_t *batch)
 {
-    uint32_t line = screen->at.shown + NESP_TERM_SPLIT;
+    nesp_term_console_t *console = &screen->console;
+    uint32_t line = console->at.shown + NESP_TERM_SPLIT;
     unsigned row = ring_row(line);
-    uint8_t first = group_of(row);
-    uint8_t want[BLOCK];
-    memcpy(want, block_of(screen, 0, first), BLOCK);
-    for (unsigned column = 0; column < TILES; column++) {
-        if (screen->names[row][column + 1] == 0) {
-            continue;
-        }
-        uint8_t tile = tile_of(row, column);
-        unsigned at = (tile - first) * 16 + plane_of(row, column) * 8;
-        if (line >= screen->top) {
-            render(screen, line, column, want + at);
-        } else {
-            memcpy(want + at, block_of(screen, 1, first) + at, 8);   /* as the console has it */
-        }
+    group_t want[NESP_TERM_GROUPS];
+    bool need[NESP_TERM_GROUPS];
+    line_groups(screen, line, want);
+    /* Only the groups with their names: one drawn with its names still 0
+     * would show the bottom table's tiles of it at once, as they are. */
+    for (unsigned group = 0; group < NESP_TERM_GROUPS; group++) {
+        need[group] = console->named[row][group] && !showing(console, row, 0, group, want[group]);
     }
-    /* As much of the block as fits, in whole runs. */
-    size_t room = batch->room - batch->len;
-    size_t upto = BLOCK;
-    while (upto > 0 && send_block(screen, batch, 0, first, want, upto, false) > room) {
-        upto -= 8;
-    }
-    send_block(screen, batch, 0, first, want, upto, true);
-    if (memcmp(block_of(screen, 0, first), want, BLOCK) != 0 || !fits(batch, HEAD + 1 + 2)) {
+    if (!send_row(console, batch, row, 0, want, need) || !fits(batch, STEP, 1)) {
         return false;
     }
-    unsigned leaving = ring_row(screen->at.shown);
+    unsigned leaving = ring_row(console->at.shown);
     fill(batch, (uint16_t)(NAMES + 32 * leaving + 1), TILES, 0);
-    change(screen, screen->names[leaving] + 1, NULL, 0, TILES);
-    screen->at.shown++;
-    screen->at.scroll = (uint8_t)(screen->at.shown % NESP_TERM_RING);
-    batch->out[batch->len++] = NESP_TERM_RUN_SCROLL;
-    batch->out[batch->len++] = screen->at.scroll;
+    memset(console->named[leaving], false, sizeof(console->named[leaving]));
+    console->at.shown++;
+    scroll(console, batch);
     return true;
 }
 
@@ -586,79 +444,98 @@ static bool send_step(nesp_term_screen_t *screen, batch_t *batch)
  * the scroll to the terminal's in one go. True once it has. */
 static bool send_jump(nesp_term_screen_t *screen, batch_t *batch)
 {
-    static const uint8_t none[TILES];
+    nesp_term_console_t *console = &screen->console;
     for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
-        unsigned row = ring_row(screen->at.shown + shown);
-        if (!send_names(screen, batch, row, none)) {
+        unsigned row = ring_row(console->at.shown + shown);
+        bool named = false;
+        for (unsigned group = 0; group < NESP_TERM_GROUPS; group++) {
+            named = named || console->named[row][group];
+        }
+        if (!named) {
+            continue;
+        }
+        if (!fill(batch, (uint16_t)(NAMES + 32 * row + 1), TILES, 0)) {
             return false;
         }
+        memset(console->named[row], false, sizeof(console->named[row]));
     }
-    if (!fits(batch, 2)) {
+    if (!fits(batch, 2, 0)) {
         return false;
     }
-    screen->at.shown = screen->top;
-    screen->at.scroll = (uint8_t)(screen->at.shown % NESP_TERM_RING);
-    batch->out[batch->len++] = NESP_TERM_RUN_SCROLL;
-    batch->out[batch->len++] = screen->at.scroll;
-    return true;
+    console->at.shown = screen->top;
+    return scroll(console, batch);
 }
 
 static bool send_cursor(nesp_term_screen_t *screen, batch_t *batch)
 {
+    nesp_term_console_t *console = &screen->console;
     uint8_t x = 0;
     uint8_t y = NO_CURSOR;
     uint32_t line = screen->top + screen->row;
-    if (line >= screen->at.shown && line < screen->at.shown + NESP_TERM_ROWS) {
+    if (line >= console->at.shown && line < console->at.shown + NESP_TERM_ROWS) {
         x = (uint8_t)(8 + 6 * screen->column);
-        y = (uint8_t)(8 * (NESP_TERM_TOP + line - screen->at.shown) - 1);
+        y = (uint8_t)(8 * (NESP_TERM_TOP + line - console->at.shown) - 1);
     }
-    if (x == screen->at.cursor_x && y == screen->at.cursor_y) {
+    if (x == console->at.cursor_x && y == console->at.cursor_y) {
         return true;
     }
-    if (!fits(batch, 3)) {
+    if (!fits(batch, 3, 0)) {
         return false;
     }
     batch->out[batch->len++] = NESP_TERM_RUN_CURSOR;
     batch->out[batch->len++] = x;
     batch->out[batch->len++] = y;
-    screen->at.cursor_x = x;
-    screen->at.cursor_y = y;
+    console->at.cursor_x = x;
+    console->at.cursor_y = y;
     return true;
 }
 
-/* The next batch's runs, into out. How many bytes; 0 for nothing to do. */
-static size_t make_batch(nesp_term_screen_t *screen, uint8_t *out, size_t room)
+/* The next batch's runs, into the batch. False if there is more to send.
+ *
+ * The console shows the text in its order, as a slow terminal would: its
+ * screen's lines top to bottom, and one line on only once they are all
+ * drawn. So behind the text, it shows lines that have left the
+ * terminal's screen, kept for it; more than those behind, it jumps to the
+ * terminal's screen. */
+static bool make_runs(nesp_term_screen_t *screen, batch_t *batch)
 {
-    batch_t batch = {out, 0, room};
-    if (screen->at.settled) {
+    nesp_term_console_t *console = &screen->console;
+    if (!send_setup(console, batch)) {
+        return false;
+    }
+    if (screen->top > console->at.shown + (NESP_TERM_LINES - NESP_TERM_ROWS)
+        && !send_jump(screen, batch)) {
+        return false;
+    }
+    for (;;) {
+        for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
+            if (!send_line(screen, batch, shown)) {
+                return false;
+            }
+        }
+        if (console->at.shown == screen->top) {
+            break;
+        }
+        if (!send_step(screen, batch)) {
+            return false;
+        }
+    }
+    return send_cursor(screen, batch);
+}
+
+/* The next batch, into out, of up to room bytes and *work groups of the
+ * console's vblank: how many bytes, 0 for nothing to do, and *work less
+ * what it takes. */
+static size_t make_batch(nesp_term_screen_t *screen, uint8_t *out, size_t room, size_t *work)
+{
+    if (screen->console.at.settled) {
         return 0;
     }
-    if (!send_setup(screen, &batch)) {
-        return batch.len;
+    batch_t batch = {out, 0, room, *work};
+    if (make_runs(screen, &batch)) {
+        screen->console.at.settled = true;
     }
-    if (screen->top >= screen->at.shown + NESP_TERM_ROWS) {
-        if (!send_jump(screen, &batch)) {
-            return batch.len;
-        }
-    }
-    while (screen->at.shown < screen->top) {
-        if (!send_step(screen, &batch)) {
-            return batch.len;
-        }
-    }
-    bool done = true;
-    /* The cursor's line first: that is where the typing is. */
-    unsigned cursor = screen->row;
-    done = send_line(screen, &batch, cursor) && done;
-    for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
-        if (shown != cursor) {
-            done = send_line(screen, &batch, shown) && done;
-        }
-    }
-    done = send_cursor(screen, &batch) && done;
-    if (done) {
-        screen->at.settled = true;
-    }
+    *work = batch.work;
     return batch.len;
 }
 
@@ -666,7 +543,7 @@ static size_t make_batch(nesp_term_screen_t *screen, uint8_t *out, size_t room)
 
 static void clear_line(nesp_term_screen_t *screen, uint32_t line)
 {
-    memset(screen->cells[line % NESP_TERM_ROWS], BLANK, NESP_TERM_COLUMNS);
+    memset(screen->cells[line % NESP_TERM_LINES], BLANK, NESP_TERM_COLUMNS);
 }
 
 static void new_line(nesp_term_screen_t *screen)
@@ -691,7 +568,7 @@ static void put(nesp_term_screen_t *screen, uint8_t code)
     case '\b':
         if (screen->column > 0) {
             screen->column--;
-            screen->cells[(screen->top + screen->row) % NESP_TERM_ROWS][screen->column] = BLANK;
+            screen->cells[(screen->top + screen->row) % NESP_TERM_LINES][screen->column] = BLANK;
         }
         return;
     case '\f':
@@ -707,7 +584,7 @@ static void put(nesp_term_screen_t *screen, uint8_t code)
     if (code < 0x20 || code > 0x7E) {
         return;
     }
-    screen->cells[(screen->top + screen->row) % NESP_TERM_ROWS][screen->column] = code;
+    screen->cells[(screen->top + screen->row) % NESP_TERM_LINES][screen->column] = code;
     if (++screen->column == NESP_TERM_COLUMNS) {
         screen->column = 0;
         new_line(screen);
@@ -724,30 +601,30 @@ void nesp_term_feed(nesp_term_t *term, const uint8_t *data, size_t len)
         put(screen, data[at]);
     }
     if (len > 0) {
-        screen->at.settled = false;
+        screen->console.at.settled = false;
     }
 }
 
 /* --- the service --------------------------------------------------------------- */
 
-/* The console has just been cleared: its PPU is blank, and has nothing of
- * the screen. The terminal keeps what it has. */
+/* The console has just been cleared: its tiles and names are blank, and
+ * it has nothing of the screen. The terminal keeps what it has. */
 static void forget_console(nesp_term_screen_t *screen)
 {
-    memset(screen->chr, 0, sizeof(screen->chr));
-    memset(screen->names, 0, sizeof(screen->names));
-    screen->at.setup = 0;
-    screen->at.cursor_x = 0;
-    screen->at.cursor_y = NO_CURSOR;
-    screen->at.shown = screen->top;
-    screen->at.scroll = 0;
-    screen->at.settled = false;
-    screen->undo_len = 0;
+    nesp_term_console_t *console = &screen->console;
+    memset(console, 0, sizeof(*console));
+    nesp_term_piece_t *pieces = &console->pieces[0][0][0][0];
+    for (size_t at = 0; at < sizeof(console->pieces) / sizeof(*pieces); at++) {
+        pieces[at].part = NESP_TERM_NO_PART;
+    }
+    console->at.cursor_y = NO_CURSOR;
+    console->at.shown = screen->top;
+    screen->before = *console;
 }
 
 static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_t *reply)
 {
-    if (request->len != 2) {
+    if (request->len != 3) {
         reply->status = NESP_ST_BAD_ARG;
         return;
     }
@@ -758,29 +635,32 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
     }
     uint8_t applied = request->data[0];
     size_t room = request->data[1];
+    size_t work = request->data[2];
     if (room > NESP_TERM_ROOM_MAX) {
         room = NESP_TERM_ROOM_MAX;
     }
     if (room > (size_t)reply->max - 1) {
         room = (size_t)reply->max - 1;
     }
-    if (room < TILE_RUN + HEAD + 1 + 2) {
+    if (room < ROOM_LEAST || work == 0) {
         reply->status = NESP_ST_BAD_ARG;
         return;
     }
     bool again = applied == (uint8_t)(term->sent - 1) && term->batch_len > 0;
-    if (again && (size_t)term->batch_len - 1 > room && take_back(screen)) {
+    if (again && ((size_t)term->batch_len - 1 > room || term->batch_work > work)) {
         /* The last batch did not reach the console, and it asks for less:
          * the console as it was before it, and a smaller one in its place.
          * Its reply was too long for the frame, or so the console guesses. */
+        screen->console = screen->before;
         term->sent--;
         again = false;
     }
     if (again) {
         /* The last batch did not reach the console: the same again. */
     } else if (applied == term->sent) {
-        begin(screen);
-        size_t len = make_batch(screen, term->batch + 1, room);
+        screen->before = screen->console;
+        size_t left = work;
+        size_t len = make_batch(screen, term->batch + 1, room, &left);
         if (len == 0) {
             reply->data[0] = applied;   /* nothing new */
             reply->len = 1;
@@ -789,6 +669,7 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
         term->sent++;
         term->batch[0] = term->sent;
         term->batch_len = (uint8_t)(1 + len);
+        term->batch_work = (uint8_t)(work - left);
         term->batches++;
         term->bytes += (uint32_t)len;
     } else {
@@ -896,7 +777,7 @@ static void watch(nesp_term_t *term, uint32_t now_ms)
     char line[96];
     snprintf(line, sizeof(line), "term: %lu batches, %lu bytes; %lu lines behind; demo %u a second",
              (unsigned long)term->batches, (unsigned long)term->bytes,
-             (unsigned long)(screen->top - screen->at.shown), (unsigned)term->demo_rate);
+             (unsigned long)(screen->top - screen->console.at.shown), (unsigned)term->demo_rate);
     hal->watch(hal->ctx, line);
     term->batches = 0;
     term->bytes = 0;

@@ -205,7 +205,7 @@ GET = 0x03              # AT (2), COUNT: bytes of the pair found, from AT on
 [services.TERM]
 id = 0x18
 [services.TERM.ops]
-WRITES = 0x00           # APPLIED, ROOM: the batch after APPLIED, of up to ROOM bytes (apps/nesterm)
+WRITES = 0x00           # APPLIED, ROOM, WORK: the batch after APPLIED, of up to ROOM bytes and WORK (apps/nesterm)
 
 [enums.WIFI]            # the state of the Stick's Wi-Fi
 NONE = 0                # no network has been set up
@@ -590,12 +590,23 @@ TERM_SPLIT = 10         # rows of text from the first pattern table; the rest fr
                         # 10 to 14 keep rows that share tiles out of one table; 10 leaves the most
                         # of the frame after the split for the exchange
 TERM_ROOM_MAX = 64      # the most a WRITES reply carries after its batch's number
+TERM_GROUPS = 10        # groups of 4 characters a line has: each is 3 tiles, 24 pixels
+TERM_ROW_TILES = 15     # tile numbers a ring row has, the same in either table
+TERM_FIRST = 3          # the first ring row's first tile; below it, the blank and the marks
+# WORK: what a batch's writes take of the console's vblank, in groups. A group
+# is 1; a copy or a copy down 1 for every TERM_WORK_COPY bytes or part of them;
+# a fill 1 for every TERM_WORK_FILL; the scroll and the cursor nothing.
+TERM_WORK_COPY = 16
+TERM_WORK_FILL = 32
 # A batch's runs, by their first byte (a PPU address's high byte is under $40):
 TERM_RUN_COPY = 0x00    # | high byte; low byte, COUNT, then COUNT bytes, a byte to each address
 TERM_RUN_DOWN = 0x40    # | high byte; the same, a nametable column: each 32 after the last
 TERM_RUN_FILL = 0x80    # | high byte; low byte, COUNT, then one byte for all of them
 TERM_RUN_SCROLL = 0xC0  # then the ring's row at the top of the screen
 TERM_RUN_CURSOR = 0xC1  # then the cursor sprite's X and Y (Y $FF: none)
+TERM_RUN_GROUP = 0xC2   # then the ring row (| $80: the second table), the first group, COUNT,
+                        # then 4 codes a group: the console draws them from its font
+TERM_REVERSED = 0x80    # a code's bit: the character reversed
 TERM_MARK_TILE = 0x01   # a dot in plane 0 at its bottom left; 0x02 has it in plane 1
 TERM_HIT_TILE = 0xFE    # sprite 0: a dot at its top left
 TERM_CURSOR_TILE = 0xFF

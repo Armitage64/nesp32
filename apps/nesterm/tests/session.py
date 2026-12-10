@@ -56,7 +56,8 @@ class Session:
         for _ in range(frames):
             self.run(1)
             applied = self.c.byte("applied")
-            still = still + 1 if applied == last and self.c.byte("staged") == 0 else 0
+            still = still + 1 if (applied == last and self.c.byte("staged") == 0
+                                     and self.c.byte("drawn") == 0) else 0
             last = applied
             if still == 1 and drawn is None and not self.differences():
                 drawn = len(self.c.frames) - start - 1

@@ -5,10 +5,12 @@ straight from the font."""
 import random
 
 import nesp_proto as p
-from console import VBLANK_CYCLES
+from console import FRAME_CYCLES, VBLANK_CYCLES, Console
 from session import PPUCTRL_BOTTOM, PPUCTRL_TOP
-from term_ppu import SPLIT_LINE
+from term_ppu import SPLIT_LINE, Ppu
 from wire import ms
+
+LINE_CYCLES = FRAME_CYCLES / 262
 
 HBLANK = (257, 320)                 # the dots of a line where PPUCTRL may change
 
@@ -68,11 +70,13 @@ def test_text_that_scrolls_as_a_bbs_sends_it(nesterm):
     s.settle()
     stream = lines_of(50)
     start = len(s.c.frames)
-    for at in range(0, len(stream), 4):         # 4 characters a frame: 2400 baud
-        s.feed(stream[at:at + 4])
+    for at in range(0, len(stream), 6):         # 6 characters a frame: 3600 baud
+        s.feed(stream[at:at + 6])
         s.run(1)
-    s.settle()
+    behind = s.settle()
     assert s.differences() == []
+    print("6 a frame: %d frames behind when it stopped" % behind)
+    assert behind < 10
     assert s.ppu().border_clear()
     frames_are_good(s, s.c.frames[start + 1:])
     longest = max(frame.nmi_cycles for frame in s.c.frames[start + 1:])
@@ -111,3 +115,52 @@ def test_a_nesp32_that_starts_again_has_the_screen_drawn_again(nesterm):
     s.run_until(lambda: s.stick.hellos >= 3)
     s.settle()
     assert s.differences() == []
+
+
+def groups(row, table, first, codes):
+    """A group run: codes, four a group."""
+    assert len(codes) % 4 == 0
+    return bytes((p.NESP_TERM_RUN_GROUP, row | table << 7, first, len(codes) // 4)) + bytes(codes)
+
+
+def test_the_console_draws_every_code_as_the_model_does(rom):
+    """The ROM's drawing, called by itself on batches of groups: the PPU's
+    memory it leaves byte for byte the model's (tests/term_ppu.py at the
+    top of nesp32), for each of the 256 codes, in both tables and in rows
+    of both layouts of planes. And how long the drawing and the NMI's
+    writes take, for WORK groups."""
+    c = Console(*rom)
+    c.call("start_screen")
+    model = Ppu()
+    model.vram[:] = c.vram
+    reply = c.labels["nesp_rx"] + p.NESP_HEADER
+    work = c.labels["WORK"] if "WORK" in c.labels else 4
+    codes = list(range(256))
+    random.Random(5).shuffle(codes)
+    batches = []
+    at = 0
+    for number, (row, table) in enumerate([(2, 0), (5, 1), (11, 0), (16, 1), (17, 0), (29, 1),
+                                           (0, 0), (14, 1), (15, 1)] * 4):
+        first = (3 * number) % (p.NESP_TERM_GROUPS - work + 1)
+        chunk = [codes[(at + index) % 256] for index in range(4 * work)]
+        at += 4 * work
+        batches.append(groups(row, table, first, chunk))
+    batches.append(bytes((p.NESP_TERM_RUN_FILL | 0x20, 0x41, 30, 0, p.NESP_TERM_RUN_SCROLL, 3))
+                   + groups(4, 1, 6, [0x41, 0xC2, 0x20, 0x7E] * 2))
+    longest_draw = longest_apply = 0
+    for number, runs in enumerate(batches, 1):
+        c.memory[reply - 1] = 1 + len(runs)
+        c.memory[reply:reply + 1 + len(runs)] = bytes((number & 0xFF,)) + runs
+        c.memory[c.labels["staged"]] = 1
+        start = c.mpu.processorCycles
+        c.call("draw")
+        longest_draw = max(longest_draw, c.mpu.processorCycles - start)
+        start = c.mpu.processorCycles
+        c.call("apply")
+        longest_apply = max(longest_apply, c.mpu.processorCycles - start)
+        model.apply(runs)
+        assert c.vram[:0x2800] == model.vram[:0x2800], number
+    print("WORK %d: drawing %d cycles, the NMI's writes %d" % (work, longest_draw, longest_apply))
+    # The drawing is done between the NMI and the split, on the line before
+    # SPLIT_LINE: from the vblank's start, less the NMI.
+    assert longest_draw < (VBLANK_CYCLES + (SPLIT_LINE - 1) * LINE_CYCLES) / 2
