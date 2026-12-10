@@ -705,21 +705,102 @@ tile, still from four palettes).
   (`tests/test_term_colour.py`), and the demo, now partly in colour, in
   Mesen; not yet on hardware, and its cost to the nesp32's time to answer
   not measured on a board.
-- **Colour proper**: a square that needs more than one colour has tiles
-  of its own with both planes, and each pixel one of the palette's three
-  colours. Those tiles cost twice as much room, which tiles shared
-  between places pay for: a blank tile, or any two alike, is held once,
-  as Gallery's pictures are. The nesp32 chooses the four palettes for the
-  screen and each square's, as Gallery chooses a picture's. When a screen
-  needs more tiles than there are, some squares go back to one colour.
 - **What it should look like**: PETSCII's text in colour (menus, prompts,
   headings) right, on PETSCII's one background, which is the NES's own.
   Art dense with colour close, but rounded to its square's palette.
-- **The ROM**: version 1 needs nothing new of it, since the palettes and
-  attributes are writes the nesp32 sends. Colour proper does: the console
-  would draw a group in both planes, each pixel the colour its character
-  has, so a group run would carry each character's colour (its palette's
-  colour 1, 2 or 3) besides its code.
+- **Version 1 was not good enough** (on the MiSTer, 2026-12-10): two
+  colours to a screen makes PETSCII art look wrong. Colour proper is
+  next, designed below and measured before any of it is built.
+
+### Colour proper: the design
+
+**Each tile of the text a picture of its own, in both planes: each pixel
+its character's colour, as its square's palette has it.** A square of 16
+by 16 then shows up to three colours, and the screen up to twelve (four
+palettes of three). What it costs is tiles: no longer two pictures to a
+tile, so 750 places on the screen for 2 x 253 tiles. What pays for it is
+that places alike share a tile.
+
+**Measured** (`tools/colour_budget.py`, on what a BBS sent, kept by the
+bridge as `term-in.bin`: TheOldNet.com's art, ten screens, 2026-12-10;
+and a screen made up of the plan's own words, every line a colour of its
+own, the worst case for text):
+
+| | Art, ten screens | Dense text, every line its colour |
+|---|---|---|
+| Colours on a screen | 6 to 10 | 8 |
+| Squares of two or more colours | 6 to 69 of 208 | 188 of 208 |
+| Lit pixels in their own colour: four palettes of three, chosen greedily | 93 to 100% | 89% |
+| The same, one colour a square at best (version 1 had two to a screen) | 75 to 92% | 56% |
+| Tiles, split after text row 10 (top table, bottom; 253 and 251 to have) | at most 202 and 178 | 239 and 315 |
+| The same, split after row 13 | at most 223 and 148 | 301 and 249 |
+
+The tiles are counted as the PPU holds them: by each pixel's index in its
+square's palette, not its colour, so that the same letters in two colours
+are one tile when each is its palette's colour 1 (counted by colour, the
+dense screen needed 279 and 360). So:
+
+- **Art fits, with room**: at most 202 of the top table's 253 and 178 of
+  the bottom's 251, at the split as it is. More BBSes' art should be
+  measured (the bridge keeps the last connection's; the tool takes many).
+- **Dense text in many colours does not**: some 550 tiles where there are
+  504, at whatever split. It needs the fallback below. Text in one colour
+  a region, as most BBS menus are, falls between the two.
+
+**The parts:**
+
+- **Tiles are the nesp32's to hand out**, no longer fixed to the ring
+  row: in each pattern table, a tile for each picture on the screen in
+  that table, those alike held once (counted by how many places show
+  them), tile 0 the blank. The nametable's names become the nesp32's to
+  write, a row's with its groups. Scrolling still moves no row's names but
+  the crossing row's, which is drawn in the top table as now, from tiles
+  it has there or new ones; the row leaving the top gives its back. Rows n
+  and n + 15 no longer share anything, so the split may go after any row.
+- **The palettes are the screen's, held**: four of three colours, chosen
+  greedily (each the three colours that show the most pixels right), and
+  held as version 1's are, a palette changed only when one is no longer
+  used or another would show more than twice the pixels: a change of a
+  palette changes the colour of every square that has it at once, and a
+  square moved to another palette must have its tiles drawn again (their
+  indices change). Measured, greedy shows 89 to 100% of the pixels right.
+- **The console draws a group in both planes**: a group run says, for
+  each of its three tiles, the tile's number and its two characters'
+  indices (1 to 3) in its square's palette, and whether to draw it (a
+  tile the table has already is only named). A character crossing two
+  squares may have two indices, one in each. Drawing is twice the bytes:
+  16 a tile, where now 8. So the vblank takes some 2 groups of new tiles a
+  frame where it takes 4 now, and text in a colour draws at about half
+  today's speed, some 225 characters a second of full lines (my estimate,
+  to be measured: they have run high). Tiles a table has already cost
+  only their names. Text in one colour could keep today's speed only by
+  keeping two pictures to a tile, which is the fallback below.
+- **The fallback, when a table has too few tiles**: rows of squares (two
+  lines) go back to two pictures a tile, one colour a square, starting
+  with those that lose least colour, until the table has enough. Those
+  rows need two of the four palettes, one for each plane as version 1
+  has them, so a screen with any such rows has two palettes of three for
+  the rest: six colours, not twelve.
+- **The nesp32's copy of the console** becomes each table's tiles (each
+  tile's picture and how many places show it), each place's name, and the
+  palettes and attributes: some 10 KB, where now 4.5 KB.
+
+**The work, in order**, each step tested as the phases before were:
+
+1. The nesp32's side alone, with the tests' model of the PPU drawing the
+   new group run: tiles handed out and shared, palettes chosen and held,
+   the picture checked pixel by pixel against the text drawn in its
+   colours. The tool's figures again, from the firmware's own choices.
+2. The ROM: the group run in both planes, its cycles counted against the
+   vblank on py65 and in Mesen; `WORK` measured again.
+3. The fallback, for screens over the tiles.
+4. The MiSTer and a real NES, with the BBS whose art version 1 showed
+   wrong.
+
+**For Armitage64 to decide before it is built**: whether half the speed
+for text in colour is right (the fallback could be used for speed too:
+text in one colour drawn as now), and whether the art measured here is
+like the BBSes NESterm is for (a capture or two of others would say).
 
 ## ANSI, later
 
