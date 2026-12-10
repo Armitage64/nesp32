@@ -17,8 +17,8 @@ keeps up with 360 characters a second of text that fills its lines,
 against phase 1's 120, and in Mesen it shows the demo's text whole and in
 order at 240 to 960 a second. On the MiSTer with SNAC (2026-12-10) it
 drew and scrolled smoothly, and 480 a second was plenty fast; at 960 the
-console, a screen behind, jumped ahead, which it no longer does: text
-waits on the nesp32 for it instead.
+console, a screen behind, jumped ahead. Now text waits on the nesp32 for
+it instead, and 960 a second showed right on hardware the same day.
 
 ## What it needs
 
@@ -319,8 +319,9 @@ real NES:
 
 `firmware/components/nesp_services/term.c`, service `$18` (`$17` is
 Gallery's COMMONS, on its unmerged branch). WRITES and its runs are in
-`docs/PROTOCOL.md`; a STATE op, for the phone book and for what went wrong,
-comes with phase 2.
+`docs/PROTOCOL.md`; a STATE op, for what went wrong, comes with phase 2,
+and the controller's buttons come in WRITES's request with the settings
+screen (below).
 
 - **WRITES** carries the number of the last batch the console made, the
   room it has, and (from phase 1b) the most groups its vblank takes, and
@@ -338,12 +339,9 @@ comes with phase 2.
   the screen's worth of lines kept for it behind. The connection reads
   from its socket only as much as there is room for, so a BBS faster than
   the console is held back by TCP, as by a slow modem.
-- **The phone book is drawn by the nesp32 too.** Before a connection, and
-  when Ctrl and Escape is pressed during one, the nesp32 draws its own
-  screen in the same 40 by 25: the list of BBSes, a line to add one
-  (name, host, port, PETSCII or ASCII), connect, hang up. The ROM does
-  not know which screen it shows. The list is kept over power-off,
-  through the hal, as Bluesky's favorites are.
+- **The settings screen and its phone book are drawn by the nesp32
+  too** (below, "The settings screen"). The ROM does not know which
+  screen it shows.
 - **Telnet**: a socket from lwIP, IAC read and answered. The nesp32 asks
   for binary mode both ways (PETSCII uses all 256 bytes, and a `$FF` it
   sends is doubled), says WILL NAWS with 40 by 25, and takes the server's
@@ -366,8 +364,8 @@ comes with phase 2.
 - **Memory**: the screen of characters (1000 cells of a character and a
   colour), a screen's worth of lines before it, the copy of what the
   console shows (some 4.5 KB and two of it from phase 1b; 8 KB of tiles
-  and 1 KB of nametable in phase 1), the phone book and the
-  socket's buffers: a few KB, in PSRAM on a StickS3.
+  and 1 KB of nametable in phase 1), the settings and the phone book, and
+  the socket's buffers: a few KB, in PSRAM on a StickS3.
 
 ### The keyboard
 
@@ -390,12 +388,86 @@ Commodore key.
 | Ctrl and 1 to 8 | the colours, as on a C64 (`$90`, `$05`, `$1C`, `$9F`, `$9C`, `$1E`, `$1F`, `$9E`) |
 | Alt and 1 to 8 | the other eight (`$81`, `$95`-`$9B`) |
 | Ctrl and 9; Ctrl and 0 | RVS ON `$12`; RVS OFF `$92` |
-| Ctrl and Escape | the phone book (not sent) |
+| Ctrl and Escape | the settings screen (not sent); Select on the controller too |
 
 ASCII and PETSCII swap the case of letters; the table is what a C64
 sends, which is what a C64 BBS expects. The table is the nesp32's own,
 made from KBD's codes inside the firmware (KEYS_ALL's: F1 to F7 are
 `$01`-`$07` there and F8 `$0E`), not from characters sent to the console.
+
+## The settings screen (a later phase)
+
+Before NESterm enters the terminal it shows its settings, and they can be
+changed during a connection without ending it: from 40 columns to 80
+while connected to a BBS, say, and back to the BBS's screen.
+
+- **How it is reached**: it is the first screen after the hello; and from
+  the terminal, Select on the controller or Ctrl and Escape on the
+  keyboard. Neither is sent to the server. The ROM reads controller 1 and
+  sends its buttons with each WRITES (a fourth byte in the request); KBD's
+  keys are already the nesp32's.
+- **How it is used**: the keyboard, or the controller for what needs no
+  typing: up and down choose a line, left and right change its value, A
+  does a line's action, B or Select leave without connecting. Host names
+  and the like need the keyboard (there is no on-screen keyboard).
+- **What it is**: one 40 by 25 screen drawn by the nesp32, in groups as
+  the terminal is, always at 40 columns (readable on composite whatever
+  the terminal's width). Its lines:
+
+| Setting | Values | Changed while connected |
+|---|---|---|
+| Host | a name or an address, typed | for the next connection |
+| Port | 1 to 65535; 23 for telnet, 22 for SSH unless changed | for the next connection |
+| Protocol | telnet, SSH, or raw TCP (for BBSes confused by telnet's questions) | for the next connection |
+| User name | for SSH; the password is asked for when connecting (below, "SSH as well as telnet") | for the next connection |
+| Emulation | PETSCII, ANSI, VT100 | at once |
+| Columns | 40 or 80 | at once |
+| Display speed | as fast as the console draws, or 300, 1200, 2400, 9600 baud | at once |
+| Character set | PETSCII's upper case and graphics, or lower and upper case, to start in | at once |
+| Local echo | on or off (for servers that do not echo) | at once |
+| Enter sends | CR, or CR and LF | at once |
+| Backspace sends | DEL (`$7F`) or BS (`$08`); PETSCII's is DEL `$14` always | at once |
+| Colours | the text's and the background's, from the NES's | at once |
+
+  Its actions: **Connect** (or **Hang up** and **Back to the terminal**
+  during a connection), **Save to the phone book**, and the phone book
+  itself, a list of saved entries below the settings. Choosing an entry
+  fills in its settings. A line whose phase is not built yet (SSH, ANSI,
+  VT100, 80 columns) is not shown until it is.
+- **The phone book** keeps, for each BBS, a name and its connection's
+  settings (host, port, protocol, user name, emulation, columns, character
+  set, and an SSH server's key once trusted). The display speed, colours
+  and keys are NESterm's own, for every connection. All of it is kept
+  over power-off, through the hal, as Bluesky's favorites are.
+- **A connection goes on while the screen is up.** The text that comes
+  waits on the nesp32 and TCP holds the rest, as for a console behind; the
+  session's keepalives (telnet's NOP, SSH's) go on, so only a BBS that
+  hangs up on a caller who types nothing for minutes would notice. On
+  leaving, the console is drawn the terminal's screen afresh (about a
+  second) and the text goes on from where it stopped: nothing is skipped.
+- **Changing the columns while connected**: the terminal's screen keeps
+  its text at the new width (from 40 to 80, its lines with 40 blank
+  columns after them; from 80 to 40, the first 40 of each), and the
+  server is told the new size (telnet's NAWS, SSH's window-change), so
+  that one that redraws on it does. One that does not looks right from
+  its next screen.
+- **Changing the emulation while connected**: the interpreter changes
+  from the next byte, with its font; the screen stays as it was drawn.
+  The server is told the terminal type again where it asks (telnet's
+  TTYPE).
+- **The display speed** is a cap on how fast received text goes into the
+  terminal, for art and animations made for a modem's pace. The fastest
+  is what the console draws: some 450 characters a second of lines full
+  to the edge, more of short ones (above, "How fast").
+- **What it needs of the ROM**: the controller's buttons in WRITES, and
+  for 80 columns its second way of drawing (below). The fonts of every
+  emulation are in the ROM (PETSCII's two sets, CP437 for ANSI, ASCII
+  with DEC's line drawing for VT100, each 2 KB at 40 columns and their 80
+  column ones), which is more than NROM-128's 16 KB holds: NROM-256's 32
+  KB, still mapper 0.
+- **It grows with the phases**: it comes with phase 2 for host, port,
+  telnet, PETSCII and the display speed, and each later phase adds its
+  line (below, "Phases").
 
 ## The ROM (`apps/nesterm`, `build/nesterm.nes`)
 
@@ -433,25 +505,30 @@ Every screen past those is the nesp32's.
      240 to 960 a second. Tried on the MiSTer with SNAC and a StickS3
      (2026-12-10): it drew and scrolled smoothly, 480 a second plenty
      fast; at 960 the screen went blank at each page's bottom and started
-     at the top (the jump, since taken out: not yet tried again on
-     hardware). Left: a real NES, and 960 a second again. Left from phase
-     1 for it too: the nesp32's real time to answer, the messages before the
+     at the top. With the jump taken out, 960 showed right on hardware
+     the same day. Left from phase 1 for it too: the nesp32's real time to answer, the messages before the
      nesp32 answers, and the screen at 80 columns, for the stretch goal
      below.
 2. **TERM's terminal**, tested on the computer: telnet and the PETSCII
    interpreter, for streams of PETSCII made up for the tests. A stand-in
    BBS in Python (`host/bbs_stub.py`) answers telnet with those streams.
+   With it, the settings screen (above) and its phone book, with the
+   lines there is something for: host, port, telnet, PETSCII, the display
+   speed, the character set, echo, keys and colours; Select and Ctrl and
+   Escape to it and back during a connection.
 3. **The fonts**: both sets of 6 by 8 PETSCII, drawn and looked at.
 4. **Together in Mesen**, through the bridge, which runs the firmware's
    services on the computer and uses its keyboard as the Bluetooth one:
-   the phone book, and a real C64 BBS over telnet, which needs the hal's
+   the settings screen, and a real C64 BBS over telnet, which needs the hal's
    socket on the computer too.
 5. **On hardware**: a StickS3 and a Bluetooth keyboard, on a real NES and
    on the MiSTer, with a flash cartridge that has CHR RAM.
 6. **Colour** (below).
-7. **ANSI** (below).
+7. **ANSI and VT100** (below), each a line of the settings screen's
+   Emulation.
 8. **On the cartridge** (below).
-9. **Stretch goals**: 80 columns, and SSH (below).
+9. **Stretch goals**: 80 columns, and SSH (below), each a line of the
+   settings screen: Columns, and Protocol and User name.
 
 ## Colour, later
 
@@ -494,6 +571,12 @@ tile, still from four palettes).
   columns on the screen at once (a stretch goal, below).
 - A cell's background colour is one of its square's three, so a bar of
   blue under white text works and busy ANSI art is approximated.
+- **VT100**, for shells over SSH rather than BBSes: ASCII, with DEC's line
+  drawing characters; the cursor's movements, erasing, scroll regions,
+  and the arrows and function keys sent as VT100's escape sequences.
+  Most of it is ANSI's interpreter; what differs is the font, the keys,
+  and that it needs no colour. As xterm's subset that programs like
+  `nano` and `top` use, it would want 80 columns.
 
 ## Stretch goals
 
@@ -617,7 +700,5 @@ people use, on the MiSTer and in Mesen.
 
 ## For Armitage64 to decide
 
-- The key for the phone book during a connection: Ctrl and Escape (nesp32's
-  Select) in this plan.
 - Which BBSes the phone book starts with, if any.
 - Whether colour or ANSI comes first after the proof of concept.

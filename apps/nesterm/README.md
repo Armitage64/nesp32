@@ -24,7 +24,7 @@ too. There is no connection to a BBS yet.
 | The ROM against it | tested on py65 over the simulated line: its drawing byte for byte against the model of it, and the screen against the text; run in Mesen through the bridge at 240 to 960 characters a second, where the text is drawn right and whole |
 | A real NES | phase 1 ran there, too slow and out of order (`PLAN.md`, "How fast"); phase 1b, the console drawing, not tried yet |
 | The MiSTer with SNAC | not tried |
-| Telnet, PETSCII, the phone book | not begun (phase 2) |
+| Telnet, PETSCII, the settings screen and phone book | not begun (phase 2) |
 
 ## Building
 
