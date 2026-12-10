@@ -17,9 +17,10 @@ Phases 1 to 3 of the plan: the screen drawn by the console, the
 terminal in PETSCII over telnet with its settings screen and phone book,
 and PETSCII's two character sets, graphics and all, drawn for 6 by 8
 (`fonts/`; `make fonts` draws them to `build/fonts.png`). A C64 BBS's
-art shows right on the MiSTer with SNAC, in one colour: colour is phase
-6. What the building and trying taught is in `PLAN.md`, "What has been
-learned".
+art shows right on the MiSTer with SNAC, in one colour; colour's first
+version is built since, a colour for each square of 16 by 16 pixels,
+two to a screen well (`PLAN.md`, "Colour"). What the building and
+trying taught is in `PLAN.md`, "What has been learned".
 
 | Part | State |
 |---|---|
@@ -29,6 +30,7 @@ learned".
 | The MiSTer with SNAC | with a StickS3 (2026-12-10): the demo drawn and scrolled smoothly, whole and in order at 120 to 960 characters a second; a C64 BBS over telnet, its art right in one colour |
 | PETSCII | the interpreter and the keyboard's codes, tested on the computer (`tests/test_term_petscii.py`); a 40-column PETSCII BBS on the MiSTer: its text, its art and the cursor's positioning right, once the BBS's change of character set was taken as a C64 takes it |
 | The PETSCII fonts | both sets drawn (`fonts/petscii-upper.txt`, `petscii-lower.txt`), the ROM's drawing of every code of each font byte for byte as the model's (py65), the demo's box of graphics in Mesen, a BBS's art on the MiSTer |
+| Colour, version 1 | tested on the computer (`tests/test_term_colour.py`) and the demo in Mesen; not yet on hardware |
 | Telnet and raw TCP | tested on the computer against a stand-in BBS (`tests/test_term_telnet.py`); a real BBS on the MiSTer with SNAC and a StickS3 (2026-12-10); in Mesen through the bridge, on a socket of the computer's |
 | The settings screen and phone book | tested on the computer (`tests/test_term_menu.py`) and in Mesen; on the MiSTer with SNAC, Select opened it and the session went on after it (2026-12-10) |
 
@@ -104,8 +106,8 @@ line of it, and the demo waits for it (`PLAN.md`, "How fast").
 - Messages before the nesp32 answers (`NO ANSWER FROM THE NESP32`, `THE
   NESP32 NEEDS AN UPDATE`, `NESTERM NEEDS A BLUETOOTH KEYBOARD`): the
   screen stays blank.
-- Colour: PETSCII's colour codes are kept and not shown (`PLAN.md`,
-  phase 6).
+- Colour proper, more than a colour a square (`PLAN.md`, "Colour"); the
+  background's colour as a setting.
 - A real NES since phase 1; and the bridge with a real BBS in Mesen.
 - The settings screen's colours and Backspace's code.
 - ANSI and VT100, the cartridge, 80 columns and SSH: the plan's later

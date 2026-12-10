@@ -13,7 +13,8 @@ from the settings screen, its text drawn smoothly and quickly, its
 PETSCII art right (graphics, both character sets, the cursor's
 positioning), Select to the settings screen and back with the session
 going on, and the demo shown whole and in order at up to 960 characters
-a second. Not yet: colour (phase 6), ANSI and VT100 (phase 7), the
+a second. Since: colour's first version, a colour a square (phase 6),
+on the computer and in Mesen. Not yet: ANSI and VT100 (phase 7), the
 cartridge (phase 8), 80 columns and SSH (the stretch goals), and the
 messages the ROM shows before the nesp32 answers.
 
@@ -23,6 +24,7 @@ messages the ROM shows before the nesp32 answers.
 | 1b | The console draws the characters, four at a time | the computer, py65, Mesen, the MiSTer |
 | 2 | The terminal in PETSCII, telnet and raw TCP, the settings screen and phone book | the computer, Mesen (the bridge has a real socket), the MiSTer with a real BBS |
 | 3 | PETSCII's two character sets, drawn for 6 by 8 | py65 (every code of each font), Mesen, the MiSTer with a BBS's art |
+| 6 | Colour, version 1: a colour a square of 16 by 16 | the computer, Mesen |
 
 ## What has been learned
 
@@ -651,14 +653,14 @@ Every screen past those is the nesp32's.
    on the MiSTer, with a flash cartridge that has CHR RAM. The MiSTer with
    SNAC done for phases 1b to 3 (2026-12-10); a real NES only for phase
    1.
-6. **Colour** (below).
+6. **Colour** (below): version 1 built, a colour a square.
 7. **ANSI and VT100** (below), each a line of the settings screen's
    Emulation.
 8. **On the cartridge** (below).
 9. **Stretch goals**: 80 columns, and SSH (below), each a line of the
    settings screen: Columns, and Protocol and User name.
 
-## Colour, later
+## Colour (phase 6)
 
 The NES has four background palettes of three colours, and the
 background's colour, and each square of 16 by 16 pixels takes one palette.
@@ -671,6 +673,29 @@ tile, still from four palettes).
   tile, a palette is the text's colour and the background's, so there are
   four colours of text on the screen, one for each square, and PETSCII's
   colours are taken to the nearest of them that the nesp32 chose.
+  **Built (2026-12-10)**, and it is less than that: a square's palette
+  must show its own plane (the chessboard of planes), so two palettes
+  serve the squares of plane 0 and two those of plane 1, and a square has
+  the two colours of its plane to choose from. A line of text crosses
+  squares of both planes by turns, so a colour that only one plane has
+  would stripe it: in practice the screen shows two text colours well,
+  and a third or fourth as the nearer of those two. How the nesp32
+  chooses: it keeps each character's colour, counts each square's lit
+  pixels by colour on the console's screen as it is to be, gives each
+  plane the two colours most used in its squares (a palette keeping the
+  colour it has when it can, so what shows does not change colour), and
+  each square its colour or the nearer of its plane's two (by a C64's
+  RGB). A square is two lines high, so two lines of different colours
+  share one. The writes are the palettes' and the attributes' that
+  differ, before the batch's groups; the ROM is unchanged. The C64's
+  colours as the NES's: black `$0F`, white `$30`, red `$16`, cyan `$2C`,
+  purple `$14`, green `$1A`, blue `$12`, yellow `$28`, orange `$27`,
+  brown `$17`, light red `$26`, dark grey `$2D`, grey `$00`, light green
+  `$2A`, light blue `$21`, light grey `$10`; the background stays the
+  NES's dark blue `$02`. Tested on the computer
+  (`tests/test_term_colour.py`), and the demo, now partly in colour, in
+  Mesen; not yet on hardware, and its cost to the nesp32's time to answer
+  not measured on a board.
 - **Colour proper**: a square that needs more than one colour has tiles
   of its own with both planes, and each pixel one of the palette's three
   colours. Those tiles cost twice as much room, which tiles shared
