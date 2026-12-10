@@ -1,0 +1,228 @@
+"""TERM's settings screen: shown at a hello and by Select or Ctrl and
+Escape; the settings changed with the keys or the controller; the phone
+book kept over power-off; and a connection that goes on while it shows."""
+
+import nesp
+import nesp_proto as p
+import pytest
+from term_bbs import Bbs
+from term_ppu import read_screen
+from test_term import Console
+from test_term_petscii import Shown, petscii
+
+TERM = p.NESP_SVC_TERM
+IDLE, CONNECTING, ONLINE = 0, 1, 2
+A, B, SELECT, START, UP, DOWN, LEFT, RIGHT = 0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01
+
+
+class Session:
+    """A console, its nesp32 and the BBS, in frames."""
+
+    def __init__(self, stick):
+        self.stick = stick
+        self.console = Console(stick)
+        self.console.pad = 0
+        self.bbs = Bbs(stick)
+
+    def frames(self, count=1):
+        for _ in range(count):
+            self.bbs.tick()
+            self.console.step()
+
+    def type(self, *keys):
+        """Keys typed, each a character or a NESP_KEY_*, a frame apart."""
+        for key in keys:
+            data = key.encode() if isinstance(key, str) else bytes((key,))
+            self.stick.kbd_type(data)
+            self.frames()
+
+    def press(self, *buttons):
+        """Buttons pressed and let go, a frame each."""
+        for button in buttons:
+            self.console.pad = button
+            self.frames(2)
+            self.console.pad = 0
+            self.frames(2)
+
+    def screen(self):
+        """The console's screen, once nothing more comes to it."""
+        quiet = 0
+        for _ in range(600):
+            self.bbs.tick()
+            quiet = 0 if self.console.step() else quiet + 1
+            if quiet == 3:
+                return read_screen(self.console.ppu)
+        raise AssertionError("still drawing")
+
+    def line(self, start):
+        """The screen's line that starts so, after the marker's column."""
+        for line in self.screen():
+            if line[2:].startswith(start):
+                return line
+        return None
+
+
+@pytest.fixture
+def session(stick):
+    stick.term_demo(0)
+    assert stick.hello(services=[TERM]).ok
+    return Session(stick)
+
+
+def test_the_settings_screen_comes_first(session):
+    assert session.stick.term_menu_on
+    assert session.line("Host").startswith("> Host")
+    assert session.line("Port").rstrip().endswith("23")
+    assert session.line("Terminal").rstrip().endswith("PETSCII")
+    assert session.line("Connect") is not None
+    assert any(line.startswith("Phone book") for line in session.screen())
+
+
+def test_a_host_and_port_typed_and_the_settings_changed(session):
+    session.type(*"bbs.example")
+    session.type(p.NESP_KEY_DOWN, p.NESP_KEY_BACKSPACE, p.NESP_KEY_BACKSPACE, *"6400")
+    session.type(p.NESP_KEY_DOWN, p.NESP_KEY_RIGHT)         # the protocol
+    assert session.line("Host").rstrip().endswith("bbs.example")
+    assert session.line("Port").rstrip().endswith("6400")
+    assert session.line("Protocol").rstrip().endswith("Raw TCP")
+    session.press(DOWN, DOWN, RIGHT)                         # the character set, by the controller
+    assert session.line("Charset").rstrip().endswith("Upper case and graphics")
+    session.press(DOWN, RIGHT, RIGHT)                        # the speed
+    assert session.line("Speed").rstrip().endswith("1200 baud")
+
+
+def test_connect_calls_and_shows_the_terminal(session):
+    session.type(*"bbs.example", p.NESP_KEY_ENTER)           # Enter on Host: the next line
+    for _ in range(7):
+        session.type(p.NESP_KEY_DOWN)
+    assert session.line("Connect").startswith("> ")
+    session.type(p.NESP_KEY_ENTER)
+    stick = session.stick
+    assert not stick.term_menu_on
+    assert stick.tcp_target() == ("bbs.example", 23)
+    session.bbs.answer()
+    session.frames(2)
+    assert stick.term_link == ONLINE
+    assert any("CONNECTED" in line for line in session.screen())
+
+
+def online(session):
+    stick = session.stick
+    stick.term_settings_first(False)
+    assert stick.hello(services=[TERM]).ok
+    session.console = Console(stick)
+    session.console.pad = 0
+    assert stick.term_connect("bbs.example", 6400)
+    session.bbs.answer()
+    session.frames(2)
+    assert stick.term_link == ONLINE
+
+
+def test_select_and_back_leave_the_connection_up_and_skip_nothing(session):
+    online(session)
+    session.press(SELECT)
+    assert session.stick.term_menu_on
+    assert session.line("Hang up") is not None
+    session.bbs.send(petscii("while the settings showed") + bytes([0x0D]))
+    session.frames(30)
+    assert not any("WHILE THE" in line for line in session.screen())
+    session.press(B)
+    assert not session.stick.term_menu_on
+    assert session.stick.term_link == ONLINE
+    assert any(line.startswith("WHILE THE SETTINGS SHOWED") for line in session.screen())
+
+
+def test_ctrl_and_escape_open_it_and_escape_closes_it(session):
+    online(session)
+    session.type(p.NESP_KEY_SELECT)
+    assert session.stick.term_menu_on
+    session.type(p.NESP_KEY_ESCAPE)
+    assert not session.stick.term_menu_on
+    assert session.bbs.typed == bytearray()     # neither went to the server
+
+
+def test_hang_up_from_it(session):
+    online(session)
+    session.press(SELECT)
+    for _ in range(8):
+        session.type(p.NESP_KEY_DOWN)
+    assert session.line("Hang up").startswith("> ")
+    session.type(p.NESP_KEY_ENTER)
+    assert session.stick.term_link == IDLE
+    assert session.line("Connect") is not None
+
+
+def test_the_phone_book_is_kept_and_an_entry_fills_in_its_settings(session, stick_factory):
+    session.type(*"bbs.example")
+    for _ in range(10):
+        session.type(p.NESP_KEY_DOWN)
+    assert session.line("Save to the phone book").startswith("> ")
+    session.type(p.NESP_KEY_ENTER)
+    assert any(line.startswith("Saved.") for line in session.screen())
+    assert any("bbs.example:23 PETSCII" in line for line in session.screen())
+    session.type(p.NESP_KEY_ESCAPE)             # leaving keeps them
+    assert session.stick.term_settings_keeps >= 1
+    # Another nesp32 with what this one kept, as if switched off and on.
+    other = stick_factory()
+    assert session.stick.term_settings_copy_to(other)
+    other.term_demo(0)
+    assert other.hello(services=[TERM]).ok
+    fresh = Session(other)
+    assert any("bbs.example:23 PETSCII" in line for line in fresh.screen())
+    # Its host cleared, then the entry chosen: its settings come back.
+    for _ in range(11):
+        fresh.type(p.NESP_KEY_BACKSPACE)
+    assert fresh.line("Host").rstrip() == "> Host"
+    fresh.type(p.NESP_KEY_UP, p.NESP_KEY_UP, p.NESP_KEY_UP, p.NESP_KEY_UP)
+    for _ in range(ITEMS_TO_FIRST_ENTRY):
+        fresh.type(p.NESP_KEY_DOWN)
+    assert fresh.line("bbs.example:23").startswith("> ")
+    fresh.type(p.NESP_KEY_ENTER)
+    assert fresh.line("Host").rstrip().endswith("bbs.example")
+    assert fresh.line("Connect").startswith("> ")
+
+
+ITEMS_TO_FIRST_ENTRY = 12 + 4       # from the Host line, Up four times wraps to it
+
+
+def test_an_entry_can_be_taken_out(session):
+    session.type(*"bbs.example")
+    for _ in range(10):
+        session.type(p.NESP_KEY_DOWN)
+    session.type(p.NESP_KEY_ENTER, p.NESP_KEY_DOWN, p.NESP_KEY_DOWN)
+    assert session.line("bbs.example:23").startswith("> ")
+    session.type(p.NESP_KEY_DELETE)
+    assert any(line.startswith("  (empty)") for line in session.screen())
+
+
+def test_echo_shows_what_is_typed_at_once(session):
+    online(session)
+    session.press(SELECT)
+    for _ in range(6):
+        session.type(p.NESP_KEY_DOWN)
+    session.type(p.NESP_KEY_RIGHT)              # echo on
+    session.press(B)
+    session.type("x")
+    assert session.bbs.typed == bytearray(b"X")
+    assert Shown(session.stick).screen_codes[Shown(session.stick).row][0] in (0x18,)
+
+
+def test_the_display_speed_holds_the_text_back(session):
+    online(session)
+    session.press(SELECT)
+    for _ in range(5):
+        session.type(p.NESP_KEY_DOWN)
+    session.type(p.NESP_KEY_RIGHT)              # 300 baud: 30 characters a second
+    session.press(B)
+    stick = session.stick
+    session.bbs.send(petscii("a" * 200))
+    session.frames(60)                          # a second
+    shown = sum(1 for line in Shown(stick).screen_codes for cell in line if cell == 0x01)
+    assert 20 <= shown <= 45
+
+
+@pytest.fixture
+def stick_factory():
+    def make():
+        return nesp.Stick()
+    return make

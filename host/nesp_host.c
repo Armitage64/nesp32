@@ -62,6 +62,10 @@ typedef struct {
     bool have_place;
     nesp_weather_place_t place;
     uint32_t place_keeps;
+    /* TERM's settings kept likewise. */
+    bool have_term_settings;
+    nesp_term_settings_t term_settings;
+    uint32_t term_settings_keeps;
     /* BSKY's favorites kept likewise. */
     bool have_favorites;
     nesp_bsky_favorites_t favorites;
@@ -910,6 +914,23 @@ static bool hal_favorites_last(void *ctx, nesp_bsky_favorites_t *out)
     return host->have_favorites;
 }
 
+static bool hal_term_settings_last(void *ctx, nesp_term_settings_t *out)
+{
+    host_t *host = ctx;
+    if (host->have_term_settings) {
+        *out = host->term_settings;
+    }
+    return host->have_term_settings;
+}
+
+static void hal_term_settings_keep(void *ctx, const nesp_term_settings_t *settings)
+{
+    host_t *host = ctx;
+    host->have_term_settings = true;
+    host->term_settings = *settings;
+    host->term_settings_keeps++;
+}
+
 static void hal_favorites_keep(void *ctx, const nesp_bsky_favorites_t *favorites)
 {
     host_t *host = ctx;
@@ -1017,6 +1038,8 @@ host_t *host_new(void)
     host->hal.place_keep = hal_place_keep;
     host->hal.favorites_last = hal_favorites_last;
     host->hal.favorites_keep = hal_favorites_keep;
+    host->hal.term_settings_last = hal_term_settings_last;
+    host->hal.term_settings_keep = hal_term_settings_keep;
     host->hal.dump_last = hal_dump_last;
     host->hal.dump_keep = hal_dump_keep;
     host->hal.peer_rtt = hal_peer_rtt;
@@ -1652,6 +1675,28 @@ int host_favorites(const host_t *host, char *handles)
 }
 
 uint32_t host_favorites_keeps(const host_t *host) { return host->favorites_keeps; }
+
+/* TERM's settings: how many times kept; and a copy of those kept put in
+ * the place of another nesp32's, as if this one had been switched off and
+ * on with them (false: none kept). */
+uint32_t host_term_settings_keeps(const host_t *host) { return host->term_settings_keeps; }
+bool host_term_settings_copy(const host_t *from, host_t *to)
+{
+    if (!from->have_term_settings) {
+        return false;
+    }
+    to->have_term_settings = true;
+    to->term_settings = from->term_settings;
+    return true;
+}
+
+/* Whether TERM's settings screen opens at a hello (as it does on a board),
+ * and whether it shows. */
+void host_term_settings_first(host_t *host, bool first) { host->stick.term.menu_first = first; }
+bool host_term_menu_on(const host_t *host)
+{
+    return host->stick.term.screen != NULL && host->stick.term.screen->menu_on;
+}
 
 /* The address a nesp32 has kept from before it was switched on, if any. */
 void host_set_last(host_t *host, const uint8_t *address)

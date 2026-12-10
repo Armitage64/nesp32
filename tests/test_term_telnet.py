@@ -18,6 +18,7 @@ IDLE, CONNECTING, ONLINE = 0, 1, 2
 @pytest.fixture
 def term(stick):
     stick.term_demo(240)
+    stick.term_settings_first(False)     # the terminal at once, not the settings
     stick.term_emulation(PETSCII)
     assert stick.hello(services=[TERM]).ok
     return stick

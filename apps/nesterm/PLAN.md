@@ -544,8 +544,20 @@ Every screen past those is the nesp32's.
      once all shown); the board's code built, not yet run, since nothing
      calls a BBS until the settings screen. A stand-in on a real socket,
      for Mesen, is phase 4's.
-   - **The settings screen and the phone book**, Select in WRITES's
-     request, the display speed, and the settings kept over power-off.
+   - **The settings screen and the phone book**: built. Host, port,
+     protocol (telnet, raw TCP), terminal (PETSCII, and ASCII, plain, in
+     place of VT100 until it comes), the character set to start in, the
+     display speed (as fast as the console draws, 300, 1200, 2400, 9600
+     baud), echo, and what Enter sends; Connect or Hang up, Back to the
+     terminal, Save to the phone book, Demo text; six entries in the
+     book. Kept over power-off in the NVS, as Bluesky's favorites are.
+     The ROM reads controller 1 at the end of its NMI and sends it as
+     WRITES's fourth byte; Select, or Ctrl and Escape, opens and closes
+     it. While it shows the terminal takes nothing: the text waits, the
+     connection stays up, and nothing is skipped. Not yet: the colours,
+     and Backspace's code. Tested on the computer
+     (`tests/test_term_menu.py`), and its look in Mesen. Left for phase
+     2: the board, and a real BBS (phase 4 and 5).
 3. **The fonts**: both sets of 6 by 8 PETSCII, drawn and looked at.
 4. **Together in Mesen**, through the bridge, which runs the firmware's
    services on the computer and uses its keyboard as the Bluetooth one:

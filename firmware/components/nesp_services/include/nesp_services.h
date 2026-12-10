@@ -105,6 +105,33 @@ enum {
     NESP_MAKE_FAILED,               /* it cannot be played */
 };
 
+/* How the terminal reaches a BBS (nesp_term_connect). */
+#define NESP_TERM_TELNET 0
+#define NESP_TERM_RAW 1             /* TCP with nothing on it, for BBSes telnet confuses */
+#define NESP_TERM_HOST_MAX 64       /* a host's name, with its 0 */
+
+/* The settings screen's: a connection's settings, as the phone book keeps
+ * them. */
+#define NESP_TERM_BOOK 6            /* entries in the phone book */
+
+typedef struct {
+    char host[NESP_TERM_HOST_MAX];
+    uint16_t port;
+    uint8_t protocol;               /* NESP_TERM_TELNET or _RAW */
+    uint8_t emulation;              /* NESP_TERM_PETSCII or _ASCII */
+    bool lower;                     /* PETSCII's set to start in */
+} nesp_term_entry_t;
+
+/* All of them, kept over power-off (a file of the nesp32's). */
+typedef struct {
+    nesp_term_entry_t now;          /* as on the settings screen */
+    uint8_t speed;                  /* 0: as fast as the console draws; else a modem's */
+    bool echo;                      /* what is typed shown at once, for servers that do not */
+    bool crlf;                      /* ASCII: Enter sends CR and LF, not CR */
+    uint8_t count;                  /* entries in the book */
+    nesp_term_entry_t book[NESP_TERM_BOOK];
+} nesp_term_settings_t;
+
 typedef struct {
     void *ctx;
     uint8_t (*board)(void *ctx);                    /* NESP_BOARD_* */
@@ -329,6 +356,11 @@ typedef struct {
      * server faster than that is held back. What came before the
      * connection ended can still be read after. */
     size_t (*tcp_recv)(void *ctx, uint8_t *out, size_t max);
+    /* Either may be NULL: a board that keeps nothing. TERM's settings and
+     * phone book, kept over power-off: the last written, whole. False: none
+     * has been kept. Keeping never waits: the writing is another task's. */
+    bool (*term_settings_last)(void *ctx, nesp_term_settings_t *out);
+    void (*term_settings_keep)(void *ctx, const nesp_term_settings_t *settings);
 } nesp_hal_t;
 
 /* A stream of bytes over datagrams (arq.c): what a port needs to carry
@@ -488,10 +520,6 @@ typedef struct {
 #define NESP_TERM_PETSCII 0         /* a C64's: its cells are screen codes */
 #define NESP_TERM_ASCII 1           /* CR, LF, BS and FF, and printable ASCII */
 
-/* How the terminal reaches a BBS (nesp_term_connect). */
-#define NESP_TERM_TELNET 0
-#define NESP_TERM_RAW 1             /* TCP with nothing on it, for BBSes telnet confuses */
-#define NESP_TERM_HOST_MAX 64       /* a host's name, with its 0 */
 
 /* The connection, as the terminal has it. */
 enum {
@@ -576,6 +604,14 @@ typedef struct {
     uint8_t row;                    /* the cursor */
     uint8_t column;
     uint8_t emulation;              /* NESP_TERM_*: what the cells' codes are */
+    /* The settings screen, when it shows in place of the terminal's: its
+     * cells, the font's codes as they are, and its cursor, if any. The
+     * terminal takes nothing while it shows. */
+    bool menu_on;
+    bool menu_cursor;
+    uint8_t menu_row;
+    uint8_t menu_column;
+    uint8_t menu_cells[NESP_TERM_ROWS][NESP_TERM_COLUMNS];
     /* PETSCII's: the character set (on a C64, the whole screen's), and
      * whether it may be changed; what comes is reversed; the colour of
      * what comes, 0 to 15, kept for when there is colour. */
@@ -612,6 +648,18 @@ typedef struct {
     nesp_telnet_t telnet;
     uint8_t out[256];
     uint16_t out_len;
+    /* The settings screen (term.c, "the settings screen"). */
+    nesp_term_settings_t settings;
+    bool settings_read;             /* from the nesp32's file, at the first tick */
+    bool settings_changed;          /* since they were last written */
+    bool menu_first;                /* the settings screen opens at a hello */
+    uint8_t menu_item;              /* the line chosen */
+    char menu_said[NESP_TERM_COLUMNS + 1];      /* a line of news at its foot */
+    uint8_t pad;                    /* controller 1's buttons, from WRITES */
+    uint8_t pad_seen;               /* as the last tick saw them */
+    /* The display speed: characters the terminal may take now. */
+    uint32_t allowance;
+    uint32_t allowed_ms;
     uint32_t demo_at;               /* characters of the demo typed */
     uint32_t demo_ms;               /* when it last typed */
     bool demo_started;

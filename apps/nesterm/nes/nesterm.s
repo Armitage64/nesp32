@@ -95,6 +95,7 @@ staged:       .res 1            ; a batch is in nesp_reply, to be drawn
 drawn:        .res 1            ; a batch is in the page drawn, for the NMI to make
 room:         .res 1            ; what this frame's exchange asks for
 missed:       .res 1            ; the last exchange brought no reply: perhaps too long a one
+pad:          .res 1            ; controller 1's buttons, read in the NMI: for the settings screen
 scroll_y:     .res 1            ; PPUSCROLL's Y: the ring's row at the top, times 8
 cursor_y:     .res 1            ; the cursor sprite's Y when it shows
 kind:         .res 1
@@ -313,9 +314,11 @@ main_wait:
     sta nesp_request + 1
     lda #WORK
     sta nesp_request + 2
+    lda pad                     ; for the settings screen: Select, and moving in it
+    sta nesp_request + 3
     lda #NESP_SVC_TERM
     ldx #NESP_TERM_WRITES
-    ldy #3
+    ldy #4
     jsr nesp_call
     lda #0
     rol a                       ; carry: no reply
@@ -369,6 +372,21 @@ main_wait:
     lda mask
     sta PPUMASK
     inc frame_count
+    ; Controller 1, by taking OUT0 low for the 8 reads: OUT0 is also the
+    ; line to the nesp32, and rests at mark, which keeps the controller
+    ; loading its buttons. The low pulse, some four bits at the link's
+    ; rate, the nesp32's UART takes for a byte and its decoder passes over
+    ; as noise; it is over long before the main loop's request. After the
+    ; vblank's writes, so it costs them nothing.
+    lda #0
+    sta JOY1
+.repeat 8
+    lda JOY1
+    lsr a
+    rol pad
+.endrepeat
+    lda #OUT0_MARK
+    sta JOY1
     nesp_nmi_hook
     pla
     tay
