@@ -1680,6 +1680,26 @@ uint32_t host_favorites_keeps(const host_t *host) { return host->favorites_keeps
  * the place of another nesp32's, as if this one had been switched off and
  * on with them (false: none kept). */
 uint32_t host_term_settings_keeps(const host_t *host) { return host->term_settings_keeps; }
+
+/* The settings kept, as their bytes (the firmware's struct): how many, or
+ * -1 if none are kept. And their place taken by bytes kept before; any
+ * other length, none. */
+int host_term_settings_get(const host_t *host, uint8_t *out, size_t max)
+{
+    if (!host->have_term_settings || max < sizeof(host->term_settings)) {
+        return -1;
+    }
+    memcpy(out, &host->term_settings, sizeof(host->term_settings));
+    return (int)sizeof(host->term_settings);
+}
+
+void host_term_settings_set(host_t *host, const uint8_t *data, size_t len)
+{
+    host->have_term_settings = len == sizeof(host->term_settings);
+    if (host->have_term_settings) {
+        memcpy(&host->term_settings, data, len);
+    }
+}
 bool host_term_settings_copy(const host_t *from, host_t *to)
 {
     if (!from->have_term_settings) {
