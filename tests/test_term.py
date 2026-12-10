@@ -82,7 +82,7 @@ def test_the_fixed_part_first_then_an_empty_screen(term):
     console = Console(term)
     console.settle()
     ppu = console.ppu
-    assert ppu.background == 0x02 and ppu.text_colour == 0x21
+    assert ppu.background == 0x0F and ppu.text_colour == 0x21    # black, light blue
     assert bytes(ppu.vram[0x23C0:0x2400]) == bytes(64)     # every square palette 0
     assert ppu.scroll == 0
     assert ppu.border_clear()
@@ -487,3 +487,49 @@ def test_the_demo_at_960_a_second_never_jumps_ahead(stick):
         check(console)
         moved += (console.ppu.scroll - before) % p.NESP_TERM_RING
     assert moved > 100          # it scrolled all along
+
+
+def test_a_clear_clears_the_screen_before_what_comes_after_is_drawn(term):
+    """On the MiSTer, a cleared screen had the new text drawn over the old,
+    line by line from the top, and the old changed colour first. The old
+    goes at once: when any of the new shows, none of the old does."""
+    console = Console(term)
+    old = b"".join(b"%-39s\r\n" % (b"old text %d" % line * 3)[:39] for line in range(24))
+    term.term_feed(old)
+    console.settle()
+    term.term_feed(b"\x0cnew")
+    terminal = Terminal()
+    terminal.feed(b"new")
+    for _ in range(200):
+        if not console.step():
+            break
+        lit = console.ppu.lit()
+        if any(any(line) for line in lit[:8]):          # the new text shows
+            assert not any(any(line) for line in lit[8:]), "the old text is still there"
+    same(console, terminal)
+
+
+def test_batches_made_ahead_in_the_tick_draw_the_same_screen(term):
+    """A board gives the services a tick after each reply: TERM makes the
+    next batch then, and WRITES only sends it. With replies lost now and
+    then, and asked for again smaller, as the ROM does, the screen is
+    still the terminal's."""
+    console = Console(term)
+    terminal = Terminal()
+    text = lines_of(60, seed=7)
+    now = 1000
+    for frame, at in enumerate(range(0, len(text), 12)):
+        term.term_feed(text[at:at + 12])
+        terminal.feed(text[at:at + 12])
+        lose = frame % 5 == 3
+        console.step(lose=lose)
+        console.room = 20 if lose else ROOM     # the ROM's short batch after a lost one
+        now += 16
+        term.tick(now)
+    console.room = ROOM
+    for _ in range(3000):
+        now += 16
+        term.tick(now)
+        if not console.step():
+            break
+    same(console, terminal)
