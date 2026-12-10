@@ -950,3 +950,59 @@ def test_with_peer_off_a_board_has_no_network():
     board = bridge.Board(bridge.Memory())
     assert board.network is None
     board.close()
+
+
+def bridge_term(board, connect=True):
+    """NESterm's TERM on a board, a hello made and (if asked) a call."""
+    stick = board.stick
+    stick.term_demo(0)
+    stick.term_settings_first(False)
+    assert stick.hello(services=[p.NESP_SVC_TERM]).ok
+    return stick
+
+
+def run_board(board, until, seconds=5.0):
+    deadline = time.monotonic() + seconds
+    now = 1000
+    while time.monotonic() < deadline:
+        board.tcp()
+        now += 16
+        board.stick.tick(now)
+        board.tcp()
+        if until():
+            return True
+        time.sleep(0.005)
+    return False
+
+
+def test_nesterm_calls_a_bbs_on_a_socket_and_keeps_what_it_sent(tmp_path):
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+    board = bridge.Board(bridge.Memory(str(tmp_path)))
+    stick = bridge_term(board)
+    assert stick.term_connect("127.0.0.1", port, 1)        # raw TCP
+    board.tcp()                                             # the bridge starts connecting
+    server.settimeout(5)
+    conn, _ = server.accept()
+    assert run_board(board, lambda: stick.term_link == 2)  # online
+    conn.sendall(b"\x93" + b"HELLO" * 1000)                 # CLR, and more than a screen
+    assert run_board(board, lambda: (tmp_path / "term-in.bin").exists()
+                     and (tmp_path / "term-in.bin").stat().st_size == 5001)
+    conn.settimeout(5)
+    stick.term_hang_up()
+    run_board(board, lambda: board.client is None, seconds=1)
+    assert board.client is None
+    assert conn.recv(10) == b""                             # the bridge closed its end
+    conn.close()
+    server.close()
+    board.close()
+
+
+def test_nesterm_says_when_there_is_no_such_host(tmp_path):
+    board = bridge.Board(bridge.Memory(str(tmp_path)))
+    stick = bridge_term(board)
+    assert stick.term_connect("no-such-host.invalid", 23)
+    assert run_board(board, lambda: stick.term_link == 0, seconds=15)
+    board.close()

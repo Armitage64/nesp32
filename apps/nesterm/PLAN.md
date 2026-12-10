@@ -556,12 +556,19 @@ Every screen past those is the nesp32's.
      it. While it shows the terminal takes nothing: the text waits, the
      connection stays up, and nothing is skipped. Not yet: the colours,
      and Backspace's code. Tested on the computer
-     (`tests/test_term_menu.py`), and its look in Mesen. Left for phase
-     2: the board, and a real BBS (phase 4 and 5).
+     (`tests/test_term_menu.py`), and its look in Mesen.
+   - **Tried on the MiSTer with SNAC and a StickS3** (2026-12-10): a
+     40-column PETSCII BBS over telnet, drawn smoothly and quickly; Select
+     opened the settings screen and the session went on after it. Its
+     art showed with no colour and no graphics (phases 3 and 6), and its
+     cursor's positioning was not right: to be looked into, from what the
+     BBS sent (the bridge's `term-in.bin`).
 3. **The fonts**: both sets of 6 by 8 PETSCII, drawn and looked at.
 4. **Together in Mesen**, through the bridge, which runs the firmware's
    services on the computer and uses its keyboard as the Bluetooth one:
-   the settings screen, and a real C64 BBS over telnet, which needs the hal's
+   the settings screen, and a real C64 BBS over telnet (the bridge's
+   socket for it built, 2026-12-10: what the BBS sent is kept as
+   `term-in.bin` in its data folder), which needs the hal's
    socket on the computer too.
 5. **On hardware**: a StickS3 and a Bluetooth keyboard, on a real NES and
    on the MiSTer, with a flash cartridge that has CHR RAM.

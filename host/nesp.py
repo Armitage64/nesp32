@@ -86,6 +86,9 @@ def library():
         lib.host_term_settings_copy.restype = ctypes.c_bool
         lib.host_term_settings_copy.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         lib.host_term_settings_first.argtypes = [ctypes.c_void_p, ctypes.c_bool]
+        lib.host_term_settings_get.restype = ctypes.c_int
+        lib.host_term_settings_get.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_term_settings_set.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
         lib.host_term_menu_on.restype = ctypes.c_bool
         lib.host_term_menu_on.argtypes = [ctypes.c_void_p]
         lib.host_term_connect.restype = ctypes.c_bool
@@ -738,6 +741,19 @@ class Stick:
     @property
     def term_settings_keeps(self):
         return self._lib.host_term_settings_keeps(self._host)
+
+    @property
+    def term_settings(self):
+        """TERM's settings as the nesp32 keeps them over power-off: the
+        firmware's struct as bytes, or None if it keeps none."""
+        out = ctypes.create_string_buffer(4096)
+        size = self._lib.host_term_settings_get(self._host, out, len(out))
+        return None if size < 0 else out.raw[:size]
+
+    @term_settings.setter
+    def term_settings(self, kept):
+        kept = bytes(kept or b"")
+        self._lib.host_term_settings_set(self._host, kept, len(kept))
 
     def term_settings_copy_to(self, other):
         """Put the settings this one kept in other's flash, as if it were

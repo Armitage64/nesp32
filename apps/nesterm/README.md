@@ -27,9 +27,9 @@ the PETSCII fonts (phase 3).
 | The ROM against it | tested on py65 over the simulated line: its drawing byte for byte against the model of it, and the screen against the text; run in Mesen through the bridge at 240 to 960 characters a second, where the text is drawn right and whole |
 | A real NES | phase 1 ran there, too slow and out of order (`PLAN.md`, "How fast"); phase 1b, the console drawing, not tried yet |
 | The MiSTer with SNAC | phase 1b, with a StickS3: drawn and scrolled smoothly, whole and in order at 120 to 960 characters a second (2026-12-10) |
-| PETSCII | the interpreter and the keyboard's codes, tested on the computer (`tests/test_term_petscii.py`); the demo in Mesen |
-| Telnet and raw TCP | built and tested on the computer against a stand-in BBS (`tests/test_term_telnet.py`); not yet run on a board |
-| The settings screen and phone book | built and tested on the computer (`tests/test_term_menu.py`); its look in Mesen; the controller's buttons sent from the ROM, tested on py65 with the rest |
+| PETSCII | the interpreter and the keyboard's codes, tested on the computer (`tests/test_term_petscii.py`); a 40-column PETSCII BBS over telnet on the MiSTer with SNAC and a StickS3 (2026-12-10): drawn smoothly and fast, but its graphics and colours not yet (the placeholder font, phases 3 and 6), and its cursor's positioning not right, being looked into |
+| Telnet and raw TCP | tested on the computer against a stand-in BBS (`tests/test_term_telnet.py`); a real BBS on the MiSTer with SNAC and a StickS3 (2026-12-10); in Mesen through the bridge, on a socket of the computer's |
+| The settings screen and phone book | tested on the computer (`tests/test_term_menu.py`) and in Mesen; on the MiSTer with SNAC, Select opened it and the session went on after it (2026-12-10) |
 
 ## Building
 
@@ -52,6 +52,15 @@ In Mesen, with no hardware:
 make -C ../.. host
 python3 ../../tools/mesen_run.py build/nesterm.nes --bridge --frames 1500 --shot 1500
 ```
+
+In Mesen with its window, `host/mesen/nesp32.lua` (the repository's
+`host/mesen/README.md`) runs the firmware's TERM behind the console, with
+the computer's keyboard as the Bluetooth one (typing mode) and a real
+connection: a BBS typed on the settings screen is called from this
+computer. Its settings and phone book are kept in the bridge's data
+folder, and so is what the BBS sent on the last connection,
+`term-in.bin`, as it came (telnet's commands and all), for looking into
+what the screen made of it.
 
 ## Using it
 

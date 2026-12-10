@@ -12,8 +12,10 @@ nesp32's own line model (tests/wire.py), with real Internet fetches, real
 time, a Wi-Fi network that is always there, a Bluetooth keyboard that is
 the computer's own (what Mesen's window is typed on, in typing mode), the
 files a ROM keeps (Family BASIC's SAVE), in a directory if one is given,
-and PEER's connection to another nesp32 on this computer's own network
-(host/peer_net.py), across the Internet as a nesp32's is.
+PEER's connection to another nesp32 on this computer's own network
+(host/peer_net.py), across the Internet as a nesp32's is, and NESterm's
+TCP connection to a BBS, a socket of this computer's (Client). What a BBS
+sends is kept in the directory, as term-in.bin, the last connection's.
 
     nesp32_bridge.py [--host 127.0.0.1] [--port 7878] [--nesp32 /path/to/nesp32]
                      [--data DIR] [--bt-helper HOST:PORT --bt-key KEY]
@@ -264,8 +266,9 @@ class Keyboard:
 
 
 # What else the firmware keeps over power-off, by the Stick's name for it:
-# NES Radar's airport, Weather's place and Bluesky's favorites.
-KEPT = ("airport", "place", "favorites")
+# NES Radar's airport, Weather's place, Bluesky's favorites and NESterm's
+# settings and phone book.
+KEPT = ("airport", "place", "favorites", "term_settings")
 
 
 def to_json(value):
@@ -710,6 +713,93 @@ class Fetcher:
 
 # --- the board ------------------------------------------------------------------
 
+TCP_NONE, TCP_CONNECTING, TCP_OPEN, TCP_NO_HOST, TCP_FAILED, TCP_CLOSED = range(6)
+CONNECT_TIMEOUT = 15            # seconds, as the firmware's CONNECT_MS
+CLIENT_CHUNK = 4096             # the most read from the socket at once: the board's ring
+
+
+class Client:
+    """NESterm's TCP connection to a BBS (the hal's tcp_*), on a socket of
+    this computer's: looked up and connected in a thread, as the board's
+    task does, then read only as fast as the firmware takes it, so that a
+    BBS faster than the console waits at its end."""
+
+    def __init__(self, host, port, keep_path=None):
+        self.host, self.port = host, port
+        self.state = TCP_CONNECTING
+        self.sock = None
+        self.pending = b""          # read from the socket, not yet taken by the firmware
+        self.ended = False          # the server closed its end
+        self.keep = open(keep_path, "wb") if keep_path else None
+        threading.Thread(target=self.connect, daemon=True).start()
+
+    def connect(self):
+        try:
+            address = socket.getaddrinfo(self.host, self.port, socket.AF_INET,
+                                         socket.SOCK_STREAM)[0][4]
+        except (OSError, UnicodeError):
+            log("term: %s: no such host" % self.host)
+            self.state = TCP_NO_HOST
+            return
+        try:
+            sock = socket.create_connection(address, timeout=CONNECT_TIMEOUT)
+        except OSError as error:
+            log("term: %s:%d: %s" % (self.host, self.port, error))
+            self.state = TCP_FAILED
+            return
+        sock.setblocking(False)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.sock = sock
+        log("term: %s:%d connected" % (self.host, self.port))
+        self.state = TCP_OPEN
+
+    def carry(self, stick):
+        """What the firmware sent, to the server; what the server sent, as
+        far as the firmware takes it."""
+        sock = self.sock
+        if sock is None:
+            return
+        out = stick.tcp_take()
+        if out:
+            try:
+                sock.sendall(out)
+            except OSError:
+                pass                # the read below finds it gone
+        if not self.pending and not self.ended:
+            try:
+                data = sock.recv(CLIENT_CHUNK)
+                if data:
+                    self.pending = data
+                    if self.keep is not None:
+                        self.keep.write(data)
+                        self.keep.flush()
+                else:
+                    self.ended = True
+            except BlockingIOError:
+                pass
+            except OSError as error:
+                log("term: dropped (%s)" % error)
+                self.ended = True
+                self.state = TCP_FAILED
+        if self.pending:
+            taken = stick.tcp_give(self.pending)
+            self.pending = self.pending[taken:]
+        if self.ended and not self.pending and self.state == TCP_OPEN:
+            log("term: closed by the server")
+            self.state = TCP_CLOSED
+
+    def close(self):
+        if self.sock is not None:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+            self.sock = None
+        if self.keep is not None:
+            self.keep.close()
+            self.keep = None
+
+
 class Console:
     """What wire.Port asks of a console: the time, in CPU cycles."""
 
@@ -764,6 +854,8 @@ class Board:
         self.kept_counts = {name: getattr(self.stick, name + "_keeps") for name in KEPT}
         self.watch_seen = self.stick.watch_count
         self.dump_keeps = self.stick.dump_keeps
+        self.tcp_opens = self.stick.tcp_opens
+        self.client = None
         self.bluetooth = BluetoothKeyboard(self.stick, self.memory, helper)
         self.sent = 0               # how many of the wire's bytes Mesen has been told of
         self.scans = 0
@@ -834,6 +926,7 @@ class Board:
         with self.lock:
             self.closed = True
             self.cancel()
+            self.close_client()
             if self.network is not None:
                 self.network.close()
                 self.network = None
@@ -886,10 +979,12 @@ class Board:
             self.peer()
             self.hardware()
             self.deliver()
+            self.tcp()
             self.bluetooth.update(self.now_ms())
             stick.poll()
             self.peer()
             self.hardware()
+            self.tcp()
             self.files()
             self.remember()
             self.watch()
@@ -918,6 +1013,39 @@ class Board:
             log("fetch %d: %s" % (stick.fetch_id, redact(stick.fetch_url)))
             self.fetch = Fetcher(stick.fetch_id, stick.fetch_url, stick.fetch_agent,
                                  stick.fetch_wants_icy, stick.fetch_wants_head)
+
+    def tcp(self):
+        """NESterm's connection: opened, carried, closed."""
+        stick = self.stick
+        if stick.tcp_opens != self.tcp_opens:
+            self.tcp_opens = stick.tcp_opens
+            self.close_client()
+            host, port = stick.tcp_target()
+            log("term: connecting to %s:%d" % (host, port))
+            keep = (os.path.join(self.memory.directory, "term-in.bin")
+                    if self.memory.directory else None)
+            self.client = Client(host, port, keep)
+        client = self.client
+        if client is None:
+            return
+        if stick.tcp == TCP_NONE:
+            log("term: hung up")
+            self.close_client()
+            return
+        if client.state in (TCP_NO_HOST, TCP_FAILED) and stick.tcp == TCP_CONNECTING:
+            stick.tcp = client.state
+            self.close_client()
+            return
+        if client.state == TCP_CONNECTING:
+            return
+        client.carry(stick)
+        if stick.tcp != client.state:
+            stick.tcp = client.state
+
+    def close_client(self):
+        if self.client is not None:
+            self.client.close()
+            self.client = None
 
     def cancel(self):
         if self.fetch is not None:
