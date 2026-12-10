@@ -128,3 +128,58 @@ def test_a_new_connection_starts_light_blue(term):
     shown = Shown(term)
     row = shown.row if shown.column else shown.row - 1
     assert NES["light blue"] in set().union(*shown_colours(console, row))
+
+
+LIGHT_RED, GREY, BLUE = 0x96, 0x98, 0x1F
+
+
+def block(colour, rows):
+    """Rows of reversed spaces, a solid block, in a colour: as art has."""
+    return b"".join(bytes([colour, 0x12]) + b" " * (COLUMNS - 1) + bytes([RETURN])
+                    for _ in range(rows))
+
+
+def plane_squares_only(colour, line, plane):
+    """A row of reversed spaces in a colour, only where the characters are
+    wholly in squares of one plane: line n is in ring row n + 2."""
+    down = (line + p.NESP_TERM_TOP) // 2
+    out = bytearray([colour])
+    for column in range(COLUMNS - 1):
+        left = 6 * column + 8                   # its pixels in the nametable's
+        squares = {left // 16, (left + 5) // 16}
+        if all((down + across) & 1 == plane for across in squares):
+            out += bytes([0x12, 0x20, 0x92])     # RVS ON, a space, RVS OFF
+        else:
+            out += b" "
+    return bytes(out) + bytes([RETURN])
+
+
+def test_a_colour_is_the_same_in_every_square_not_a_chessboard(term):
+    """On the MiSTer, art in three colours showed one of them as two, square
+    by square, a chessboard: each plane's palettes had their own pair. Here
+    blue is all in squares of plane 1, where it is used more than light
+    red; light red must still be one colour everywhere."""
+    stream = block(GREY, 8) + block(LIGHT_RED, 2)
+    for line in range(10, 22):
+        stream += plane_squares_only(BLUE, line, 1)
+    console = settle(term, stream)
+    seen = set()
+    for row in (8, 9):
+        for colours in shown_colours(console, row)[:COLUMNS - 1]:
+            seen |= colours
+    assert len(seen) == 1, seen
+
+
+def test_what_is_drawn_keeps_its_colour_as_more_comes(term):
+    """On the MiSTer, lines changed colour as more were drawn, and flashed.
+    A third colour, growing a line at a time past the second's pixels but
+    not past twice them, takes the nearer of the two: the two stay."""
+    console = Console(term)
+    console.settle()
+    term.term_feed(block(LIGHT_RED, 6) + block(GREY, 4))
+    console.settle()
+    before = [shown_colours(console, row) for row in range(10)]
+    for _ in range(6):
+        term.term_feed(block(BLUE, 1))
+        console.settle()
+        assert [shown_colours(console, row) for row in range(10)] == before
