@@ -973,6 +973,185 @@ static void demo(nesp_term_t *term, uint32_t now_ms)
     nesp_term_feed(term, text, len);
 }
 
+/* --- the connection ------------------------------------------------------------- */
+
+/* A line of the nesp32's own on the screen, among the BBS's text: in
+ * PETSCII, its letters as the set shows them. */
+static void say(nesp_term_t *term, const char *text)
+{
+    uint8_t line[2 + 2 * NESP_TERM_COLUMNS];
+    size_t len = 0;
+    bool petscii = term->screen->emulation == NESP_TERM_PETSCII;
+    line[len++] = '\r';
+    if (!petscii) {
+        line[len++] = '\n';
+    }
+    for (const char *at = text; *at != '\0' && len < sizeof(line) - 2; at++) {
+        uint8_t code = (uint8_t)*at;
+        if (petscii && code >= 'A' && code <= 'Z') {
+            code = (uint8_t)(code | 0x20);
+        }
+        line[len++] = petscii ? nesp_term_petscii_key(code, false, false) : code;
+    }
+    line[len++] = '\r';
+    if (!petscii) {
+        line[len++] = '\n';
+    }
+    nesp_term_feed(term, line, len);
+}
+
+/* Bytes for the server, as its protocol sends them; what does not fit in
+ * out is dropped (a key typed while the network is stuck). */
+static void send_out(nesp_term_t *term, const uint8_t *data, size_t len)
+{
+    if (term->link != NESP_TERM_ONLINE) {
+        return;
+    }
+    size_t room = sizeof(term->out) - term->out_len;
+    size_t written = 0;
+    if (term->protocol == NESP_TERM_TELNET) {
+        nesp_telnet_out(&term->telnet, data, len, term->out + term->out_len, room, &written);
+    } else {
+        written = len < room ? len : room;
+        memcpy(term->out + term->out_len, data, written);
+    }
+    term->out_len = (uint16_t)(term->out_len + written);
+}
+
+static void flush_out(nesp_term_t *term)
+{
+    const nesp_hal_t *hal = term->hal;
+    nesp_telnet_t *telnet = &term->telnet;
+    if (telnet->reply_len > 0 && telnet->reply_len <= sizeof(term->out) - term->out_len) {
+        memcpy(term->out + term->out_len, telnet->reply, telnet->reply_len);
+        term->out_len = (uint16_t)(term->out_len + telnet->reply_len);
+        telnet->reply_len = 0;
+    }
+    if (term->out_len == 0) {
+        return;
+    }
+    size_t sent = hal->tcp_send(hal->ctx, term->out, term->out_len);
+    term->out_len = (uint16_t)(term->out_len - sent);
+    memmove(term->out, term->out + sent, term->out_len);
+}
+
+bool nesp_term_connect(nesp_term_t *term, const char *host, uint16_t port, uint8_t protocol)
+{
+    const nesp_hal_t *hal = term->hal;
+    if (term->screen == NULL || hal->tcp_open == NULL
+        || strlen(host) >= sizeof(term->host) || port == 0) {
+        return false;
+    }
+    if (!hal->tcp_open(hal->ctx, host, port)) {
+        return false;
+    }
+    strcpy(term->host, host);
+    term->port = port;
+    term->protocol = protocol;
+    term->link = NESP_TERM_CONNECTING;
+    term->out_len = 0;
+    term->demo_rate = 0;
+    char line[48];                  /* a line of the screen, and room to spare */
+    snprintf(line, sizeof(line), "CONNECTING TO %.24s:%u", host, (unsigned)port);
+    say(term, line);
+    return true;
+}
+
+void nesp_term_hang_up(nesp_term_t *term)
+{
+    const nesp_hal_t *hal = term->hal;
+    if (term->link == NESP_TERM_IDLE) {
+        return;
+    }
+    hal->tcp_close(hal->ctx);
+    term->link = NESP_TERM_IDLE;
+    say(term, "HUNG UP");
+}
+
+/* The connection's news, and what has come from the server, as far as the
+ * terminal has room for it: the rest waits at the server. */
+static void connection(nesp_term_t *term)
+{
+    const nesp_hal_t *hal = term->hal;
+    if (term->link == NESP_TERM_IDLE) {
+        return;
+    }
+    uint8_t state = hal->tcp_state(hal->ctx);
+    if (term->link == NESP_TERM_CONNECTING) {
+        if (state == NESP_TCP_CONNECTING) {
+            return;
+        }
+        if (state != NESP_TCP_OPEN && state != NESP_TCP_CLOSED) {
+            term->link = NESP_TERM_IDLE;
+            hal->tcp_close(hal->ctx);
+            say(term, state == NESP_TCP_NO_HOST ? "NO SUCH HOST" : "NO ANSWER");
+            return;
+        }
+        term->link = NESP_TERM_ONLINE;
+        say(term, "CONNECTED");
+        if (term->protocol == NESP_TERM_TELNET) {
+            bool petscii = term->screen->emulation == NESP_TERM_PETSCII;
+            nesp_telnet_begin(&term->telnet, NESP_TERM_COLUMNS, NESP_TERM_ROWS,
+                              petscii ? "PETSCII" : "DUMB");
+        }
+    }
+    uint8_t chunk[256];
+    size_t room = nesp_term_room(term);
+    size_t count = hal->tcp_recv(hal->ctx, chunk, room < sizeof(chunk) ? room : sizeof(chunk));
+    if (term->protocol == NESP_TERM_TELNET) {
+        size_t data = 0;
+        for (size_t at = 0; at < count; at++) {
+            int byte = nesp_telnet_in(&term->telnet, chunk[at]);
+            if (byte >= 0) {
+                chunk[data++] = (uint8_t)byte;
+            }
+        }
+        count = data;
+    }
+    nesp_term_feed(term, chunk, count);
+    flush_out(term);
+    if ((state == NESP_TCP_CLOSED || state == NESP_TCP_FAILED) && count == 0) {
+        term->link = NESP_TERM_IDLE;
+        hal->tcp_close(hal->ctx);
+        say(term, state == NESP_TCP_CLOSED ? "DISCONNECTED" : "THE CONNECTION DROPPED");
+    }
+}
+
+/* --- the keys ------------------------------------------------------------------- */
+
+/* What a key sends, into bytes: how many. */
+static size_t key_bytes(const nesp_term_t *term, uint8_t key, bool ctrl, bool alt,
+                        uint8_t *bytes)
+{
+    if (term->screen->emulation == NESP_TERM_PETSCII) {
+        bytes[0] = nesp_term_petscii_key(key, ctrl, alt);
+        return bytes[0] != 0;
+    }
+    if (alt) {
+        return 0;
+    }
+    if (ctrl) {
+        bool letter = (key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z');
+        bytes[0] = (uint8_t)((key | 0x20) - 'a' + 1);
+        return letter;
+    }
+    switch (key) {
+    case NESP_KEY_ENTER:
+        bytes[0] = '\r';
+        bytes[1] = '\n';
+        return term->link == NESP_TERM_ONLINE ? 1 : 2;
+    case NESP_KEY_BACKSPACE:
+        bytes[0] = '\b';
+        return 1;
+    case NESP_KEY_ESCAPE:
+        bytes[0] = 0x1B;
+        return 1;
+    default:
+        bytes[0] = key;
+        return key >= 0x20 && key <= 0x7E;
+    }
+}
+
 static void keys(nesp_term_t *term)
 {
     const nesp_hal_t *hal = term->hal;
@@ -997,43 +1176,28 @@ static void keys(nesp_term_t *term)
         bool with_alt = alt;
         ctrl = false;
         alt = false;
-        /* Until there is a connection, what is typed comes to the screen,
-         * as a server's echo would bring it; Escape and F1 to F4 are the
-         * demo's. */
-        bool demo_key = key == NESP_KEY_ESCAPE || (key >= NESP_KEY_F1 && key <= NESP_KEY_F4);
-        if (term->screen->emulation == NESP_TERM_PETSCII && (with_ctrl || with_alt || !demo_key)) {
-            uint8_t code = nesp_term_petscii_key(key, with_ctrl, with_alt);
-            if (code != 0) {
-                nesp_term_feed(term, &code, 1);
+        /* Online, what is typed goes to the server, whose echo brings it
+         * back. Otherwise it comes to the screen as an echo would; and
+         * Escape and F1 to F4 are the demo's. */
+        bool online = term->link == NESP_TERM_ONLINE;
+        if (!online && !with_ctrl && !with_alt) {
+            if (key == NESP_KEY_ESCAPE) {
+                term->demo_rate = term->demo_rate ? 0 : DEMO_RATE;
+                term->demo_started = false;
+                continue;
             }
-            continue;
-        }
-        if (with_ctrl || with_alt) {
-            continue;
-        }
-        switch (key) {
-        case NESP_KEY_ENTER:
-            nesp_term_feed(term, (const uint8_t *)"\r\n", 2);
-            break;
-        case NESP_KEY_BACKSPACE:
-            nesp_term_feed(term, (const uint8_t *)"\b", 1);
-            break;
-        case NESP_KEY_ESCAPE:
-            term->demo_rate = term->demo_rate ? 0 : DEMO_RATE;
-            term->demo_started = false;
-            break;
-        case NESP_KEY_F1:
-        case NESP_KEY_F2:
-        case NESP_KEY_F3:
-        case NESP_KEY_F4:
-            term->demo_rate = demo_rates[key - NESP_KEY_F1];
-            term->demo_started = false;
-            break;
-        default:
-            if (key >= 0x20 && key <= 0x7E) {
-                nesp_term_feed(term, &key, 1);
+            if (key >= NESP_KEY_F1 && key <= NESP_KEY_F4) {
+                term->demo_rate = demo_rates[key - NESP_KEY_F1];
+                term->demo_started = false;
+                continue;
             }
-            break;
+        }
+        uint8_t bytes[2];
+        size_t len = key_bytes(term, key, with_ctrl, with_alt, bytes);
+        if (online) {
+            send_out(term, bytes, len);
+        } else if (term->link == NESP_TERM_IDLE) {
+            nesp_term_feed(term, bytes, len);
         }
     }
 }
@@ -1064,9 +1228,10 @@ static bool tick(void *ctx, uint32_t now_ms)
         return false;
     }
     keys(term);
+    connection(term);
     demo(term, now_ms);
     watch(term, now_ms);
-    return term->demo_rate != 0;
+    return term->demo_rate != 0 || term->link != NESP_TERM_IDLE;
 }
 
 static void activate(void *ctx)

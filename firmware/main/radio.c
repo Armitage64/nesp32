@@ -32,6 +32,7 @@
 
 #include "board.h"
 #include "conn.h"
+#include "client.h"
 #include "esp_heap_caps.h"
 #include "fetch.h"
 #include "make.h"
@@ -832,6 +833,7 @@ void radio_start(void)
     fetch_start();
     make_start();
     conn_start();
+    client_start();
     ESP_LOGI(TAG, "Wi-Fi started; %s", want_joined ? "joining the saved network"
                                                     : "no network saved");
 }
@@ -901,6 +903,11 @@ const nesp_hal_t *radio_hal(void)
     hal.peer_meet = conn_meet;
     hal.peer_candidates = conn_candidates;
     hal.peer_punch = conn_punch;
+    hal.tcp_state = client_state;
+    hal.tcp_open = client_open;
+    hal.tcp_close = client_close;
+    hal.tcp_send = client_send;
+    hal.tcp_recv = client_recv;
     if (keyboard_built()) {
         hal.kbd_enable = keyboard_enable;
         hal.kbd_state = keyboard_state;
