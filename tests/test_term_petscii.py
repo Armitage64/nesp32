@@ -169,11 +169,23 @@ def test_del_closes_the_line_up_and_inst_opens_it(term):
     assert (shown.row, shown.column) == (0, COLUMNS - 1)
 
 
-def test_the_set_cannot_change_while_locked(term):
+def test_the_lock_is_the_keyboards_alone(term):
+    """On a C64, $08 stops Shift and Commodore changing the set, and $0E and
+    $8E change it all the same: a BBS sends the lock, then its art in the
+    set the art wants. (Taken as a lock of both, a BBS's art showed in the
+    wrong set on the MiSTer, 2026-12-10.)"""
     term.term_feed(bytes([0x08, LOWER]))
+    assert Shown(term).lower
+    term.term_feed(bytes([UPPER]))
     assert not Shown(term).lower
     term.term_feed(bytes([0x09, LOWER]))
     assert Shown(term).lower
+
+
+def test_a_connection_starts_in_upper_case_and_graphics(term):
+    term.term_feed(bytes([LOWER]))
+    assert term.term_connect("bbs.example", 23)
+    assert not Shown(term).lower
 
 
 def test_lines_wrap_at_the_40th_column_and_the_screen_scrolls(term):

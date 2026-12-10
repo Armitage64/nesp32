@@ -85,15 +85,14 @@ def test_a_host_and_port_typed_and_the_settings_changed(session):
     assert session.line("Host").rstrip().endswith("bbs.example")
     assert session.line("Port").rstrip().endswith("6400")
     assert session.line("Protocol").rstrip().endswith("Raw TCP")
-    session.press(DOWN, DOWN, RIGHT)                         # the character set, by the controller
-    assert session.line("Charset").rstrip().endswith("Upper case and graphics")
-    session.press(DOWN, RIGHT, RIGHT)                        # the speed
+    session.press(DOWN, DOWN, RIGHT, RIGHT)                  # the speed, by the controller
     assert session.line("Speed").rstrip().endswith("1200 baud")
+    assert session.line("Charset") is None                   # the BBS chooses the set
 
 
 def test_connect_calls_and_shows_the_terminal(session):
     session.type(*"bbs.example", p.NESP_KEY_ENTER)           # Enter on Host: the next line
-    for _ in range(7):
+    for _ in range(6):
         session.type(p.NESP_KEY_DOWN)
     assert session.line("Connect").startswith("> ")
     session.type(p.NESP_KEY_ENTER)
@@ -144,7 +143,7 @@ def test_ctrl_and_escape_open_it_and_escape_closes_it(session):
 def test_hang_up_from_it(session):
     online(session)
     session.press(SELECT)
-    for _ in range(8):
+    for _ in range(7):
         session.type(p.NESP_KEY_DOWN)
     assert session.line("Hang up").startswith("> ")
     session.type(p.NESP_KEY_ENTER)
@@ -154,7 +153,7 @@ def test_hang_up_from_it(session):
 
 def test_the_phone_book_is_kept_and_an_entry_fills_in_its_settings(session, stick_factory):
     session.type(*"bbs.example")
-    for _ in range(10):
+    for _ in range(9):
         session.type(p.NESP_KEY_DOWN)
     assert session.line("Save to the phone book").startswith("> ")
     session.type(p.NESP_KEY_ENTER)
@@ -182,12 +181,12 @@ def test_the_phone_book_is_kept_and_an_entry_fills_in_its_settings(session, stic
     assert fresh.line("Connect").startswith("> ")
 
 
-ITEMS_TO_FIRST_ENTRY = 12 + 4       # from the Host line, Up four times wraps to it
+ITEMS_TO_FIRST_ENTRY = 11 + 4       # from the Host line, Up four times wraps to it
 
 
 def test_an_entry_can_be_taken_out(session):
     session.type(*"bbs.example")
-    for _ in range(10):
+    for _ in range(9):
         session.type(p.NESP_KEY_DOWN)
     session.type(p.NESP_KEY_ENTER, p.NESP_KEY_DOWN, p.NESP_KEY_DOWN)
     assert session.line("bbs.example:23").startswith("> ")
@@ -198,7 +197,7 @@ def test_an_entry_can_be_taken_out(session):
 def test_echo_shows_what_is_typed_at_once(session):
     online(session)
     session.press(SELECT)
-    for _ in range(6):
+    for _ in range(5):
         session.type(p.NESP_KEY_DOWN)
     session.type(p.NESP_KEY_RIGHT)              # echo on
     session.press(B)
@@ -210,7 +209,7 @@ def test_echo_shows_what_is_typed_at_once(session):
 def test_the_display_speed_holds_the_text_back(session):
     online(session)
     session.press(SELECT)
-    for _ in range(5):
+    for _ in range(4):
         session.type(p.NESP_KEY_DOWN)
     session.type(p.NESP_KEY_RIGHT)              # 300 baud: 30 characters a second
     session.press(B)

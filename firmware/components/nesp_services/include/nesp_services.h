@@ -119,7 +119,8 @@ typedef struct {
     uint16_t port;
     uint8_t protocol;               /* NESP_TERM_TELNET or _RAW */
     uint8_t emulation;              /* NESP_TERM_PETSCII or _ASCII */
-    bool lower;                     /* PETSCII's set to start in */
+    bool lower;                     /* not used: the BBS chooses PETSCII's set; kept so
+                                     * that the settings kept keep their size */
 } nesp_term_entry_t;
 
 /* All of them, kept over power-off (a file of the nesp32's). */
