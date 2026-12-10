@@ -171,9 +171,11 @@ class Ppu:
         return self.vram[0x3F01]
 
     def lit(self):
-        """The text's 240 by 200 pixels, True for the text's colour."""
+        """The text's 240 by 200 pixels, True for a text's colour: any but
+        the background's."""
         picture = self.picture()
-        return [[colour == self.text_colour for colour, _ in picture[TEXT_TOP + y][LEFT:LEFT + 240]]
+        background = self.background
+        return [[colour != background for colour, _ in picture[TEXT_TOP + y][LEFT:LEFT + 240]]
                 for y in range(8 * ROWS)]
 
     def border_clear(self):

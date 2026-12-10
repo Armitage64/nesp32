@@ -75,6 +75,7 @@ _Static_assert(NESP_TERM_CODES == 4, "4 characters of 6 are 3 tiles of 8");
 #define BACKGROUND 0x02             /* dark blue, and the text light blue, as a C64's */
 #define TEXT 0x21
 #define SQUARES 0x14                /* an attribute byte: the chessboard of palettes 0 and 1 */
+#define LIGHT_BLUE 14               /* a C64's colour as it starts: TEXT */
 #define WATCH_MS 2000
 
 /* The demo's text, typed again and again. */
@@ -87,15 +88,18 @@ static const char demo_text[] =
     "480 and 960 characters a second. What is typed on the keyboard comes "
     "to the screen too.\r\n"
     "\r\n"
-    "The quick brown fox jumps over the lazy dog. 0123456789\r\n"
-    "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG! @#$%&*()[]<>\r\n"
-    "\r\n"
+    /* In colours, in PETSCII ($99 light green, $9F cyan, $9E yellow, $9A light
+     * blue again): codes past $7F go as they are. */
+    "\x99" "The quick brown fox jumps over the lazy dog. 0123456789\r\n"
+    "\x9F" "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG! @#$%&*()[]<>\r\n"
+    "\x9A" "\r\n"
+    "\x9E"
     /* Some of PETSCII's graphics, in a box (bytes past $7F go as they are;
      * the ASCII terminal has none of them). */
     "\xB0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xAE\r\n"
     "\xDD" "\xA1" "\xA2" "\xAC" "\xBB" "\xBC" "\xBE" "\xBF" "\xA6" "\xA3" "\xA4" "\xA5" "\xA7" "\xDD\r\n"
     "\xAD" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xBD\r\n"
-    "\r\n";
+    "\x9A" "\r\n";
 
 static const uint16_t demo_rates[] = {120, 240, 480, 960};
 #define DEMO_RATE 240               /* 2400 baud */
@@ -468,6 +472,214 @@ static bool send_step(nesp_term_screen_t *screen, batch_t *batch)
     return true;
 }
 
+/* --- colour ------------------------------------------------------------------------ */
+
+/* Version 1 of the plan's colour: one text colour a square of 16 by 16.
+ * A square's palette must show its plane (the chessboard of plane_of): so
+ * two of the four palettes show plane 0 (0 and 2) and two plane 1 (1 and
+ * 3), each the background and a text colour. A square takes the colour
+ * most of its characters' pixels have, or the nearer of its plane's two;
+ * the two are the colours most used in the squares of that plane, on the
+ * console's screen as it is to be. */
+
+/* A C64's 16 colours, as the NES's nearest: black, white, red, cyan,
+ * purple, green, blue, yellow, orange, brown, light red, dark grey, grey,
+ * light green, light blue, light grey. */
+static const uint8_t nes_colours[16] = {
+    0x0F, 0x30, 0x16, 0x2C, 0x14, 0x1A, 0x12, 0x28,
+    0x27, 0x17, 0x26, 0x2D, 0x00, 0x2A, 0x21, 0x10,
+};
+
+/* And as a C64 shows them, for which is nearer. */
+static const uint8_t c64_rgb[16][3] = {
+    {0, 0, 0}, {255, 255, 255}, {104, 55, 43}, {112, 164, 178},
+    {111, 61, 134}, {88, 141, 67}, {53, 40, 121}, {184, 199, 111},
+    {111, 79, 37}, {67, 57, 0}, {154, 103, 89}, {68, 68, 68},
+    {108, 108, 108}, {154, 210, 132}, {108, 94, 181}, {149, 149, 149},
+};
+
+#define SQUARES_ACROSS 16
+#define SQUARES_DOWN (NESP_TERM_RING / 2)
+
+static unsigned distance(unsigned a, unsigned b)
+{
+    unsigned sum = 0;
+    for (unsigned at = 0; at < 3; at++) {
+        int step = (int)c64_rgb[a][at] - (int)c64_rgb[b][at];
+        sum += (unsigned)(step * step);
+    }
+    return sum;
+}
+
+/* Whether a cell lights any pixel: a space, and PETSCII's shifted space,
+ * do not, reversed they do. */
+static bool lit(const nesp_term_screen_t *screen, uint8_t cell)
+{
+    if (screen->emulation == NESP_TERM_PETSCII && !screen->menu_on) {
+        return cell != BLANK && cell != 0x60;
+    }
+    return cell != BLANK;
+}
+
+/* The colours the console's screen is to have: each square's palette, by
+ * the attributes' bytes, and the four palettes' colours. */
+static void colours_wanted(const nesp_term_screen_t *screen, uint8_t palettes[4],
+                           uint8_t attributes[64])
+{
+    const nesp_term_console_t *console = &screen->console;
+    /* Each square's colour, the one most of its pixels lit have (16: none
+     * lit); and each plane's pixels by colour, over its squares. A row of
+     * squares at a time: its two lines, if the console shows them. */
+    uint8_t mine[SQUARES_DOWN][SQUARES_ACROSS];
+    uint32_t used[2][16] = {{0}};
+    for (unsigned down = 0; down < SQUARES_DOWN; down++) {
+        uint8_t tally[SQUARES_ACROSS][16];          /* at most 32 pixels a square */
+        memset(tally, 0, sizeof(tally));
+        for (unsigned half = 0; half < 2; half++) {
+            /* The line in ring row 2 * down + half, if the console shows one. */
+            unsigned shown = (2 * down + half + NESP_TERM_RING - ring_row(console->at.shown))
+                             % NESP_TERM_RING;
+            if (shown >= NESP_TERM_ROWS) {
+                continue;
+            }
+            uint32_t line = console->at.shown + shown;
+            const uint8_t *cells = screen->menu_on ? screen->menu_cells[shown]
+                                                   : screen->cells[line % NESP_TERM_LINES];
+            const uint8_t *colours = screen->colours[line % NESP_TERM_LINES];
+            for (unsigned column = 0; column < NESP_TERM_COLUMNS; column++) {
+                if (!lit(screen, cells[column])) {
+                    continue;
+                }
+                unsigned colour = screen->menu_on ? LIGHT_BLUE : colours[column] & 15;
+                unsigned left = 6 * column + 8;     /* its pixels in the nametable's */
+                for (unsigned x = left; x < left + 6; x++) {
+                    tally[x / 16][colour]++;
+                }
+            }
+        }
+        for (unsigned across = 0; across < SQUARES_ACROSS; across++) {
+            unsigned best = 16;
+            for (unsigned colour = 0; colour < 16; colour++) {
+                if (tally[across][colour] > 0
+                    && (best == 16 || tally[across][colour] > tally[across][best])) {
+                    best = colour;
+                }
+            }
+            mine[down][across] = (uint8_t)best;
+            if (best < 16) {
+                used[(down + across) & 1][best] += tally[across][best];
+            }
+        }
+    }
+    /* Each plane's two colours: the most used, a palette that has one of
+     * them keeping it, so that what shows does not change colour. */
+    uint8_t chosen[4];
+    memcpy(chosen, console->at.palettes, 4);
+    uint8_t own[4] = {16, 16, 16, 16};      /* each palette's C64 colour, if chosen */
+    for (unsigned plane = 0; plane < 2; plane++) {
+        uint8_t first = 16, second = 16;
+        for (unsigned colour = 0; colour < 16; colour++) {
+            if (used[plane][colour] == 0) {
+                continue;
+            }
+            if (first == 16 || used[plane][colour] > used[plane][first]) {
+                second = first;
+                first = (uint8_t)colour;
+            } else if (second == 16 || used[plane][colour] > used[plane][second]) {
+                second = (uint8_t)colour;
+            }
+        }
+        uint8_t pair[2] = {first, second};
+        unsigned slots[2] = {plane, plane + 2};
+        bool placed[2] = {false, false};
+        for (unsigned at = 0; at < 2; at++) {       /* those a palette has already */
+            for (unsigned slot = 0; slot < 2 && pair[at] < 16; slot++) {
+                if (!placed[at] && own[slots[slot]] == 16
+                    && chosen[slots[slot]] == nes_colours[pair[at]]) {
+                    own[slots[slot]] = pair[at];
+                    placed[at] = true;
+                }
+            }
+        }
+        for (unsigned at = 0; at < 2; at++) {       /* the rest, where there is room */
+            for (unsigned slot = 0; slot < 2 && pair[at] < 16; slot++) {
+                if (!placed[at] && own[slots[slot]] == 16) {
+                    own[slots[slot]] = pair[at];
+                    chosen[slots[slot]] = nes_colours[pair[at]];
+                    placed[at] = true;
+                }
+            }
+        }
+    }
+    memcpy(palettes, chosen, 4);
+    /* Each square's palette: its colour's, or the nearer; a square with
+     * nothing lit keeps what it has. */
+    memcpy(attributes, console->at.attributes, 64);
+    for (unsigned down = 0; down < SQUARES_DOWN; down++) {
+        for (unsigned across = 0; across < SQUARES_ACROSS; across++) {
+            unsigned colour = mine[down][across];
+            if (colour == 16) {
+                continue;
+            }
+            unsigned plane = (down + across) & 1;
+            unsigned pick = plane;
+            if (own[plane + 2] == colour
+                || (own[plane] != colour && own[plane + 2] < 16
+                    && (own[plane] == 16
+                        || distance(colour, own[plane + 2]) < distance(colour, own[plane])))) {
+                pick = plane + 2;
+            }
+            unsigned index = (down / 2) * 8 + across / 2;
+            unsigned shift = 2 * (2 * (down & 1) + (across & 1));
+            attributes[index] = (uint8_t)((attributes[index] & ~(3u << shift)) | (pick << shift));
+        }
+    }
+}
+
+/* The console's colours brought to the screen's: palettes, then the
+ * attributes' bytes that differ. True once they are. */
+static bool send_colours(nesp_term_screen_t *screen, batch_t *batch)
+{
+    nesp_term_console_t *console = &screen->console;
+    uint8_t palettes[4];
+    uint8_t attributes[64];
+    colours_wanted(screen, palettes, attributes);
+    for (unsigned index = 0; index < 4; index++) {
+        if (palettes[index] == console->at.palettes[index]) {
+            continue;
+        }
+        uint8_t colour = palettes[index];
+        uint8_t entries[3] = {colour, BACKGROUND, colour};      /* shows plane 0 */
+        if (index & 1) {
+            entries[0] = BACKGROUND;                            /* shows plane 1 */
+            entries[1] = colour;
+        }
+        if (copy(batch, NESP_TERM_RUN_COPY, (uint16_t)(PALETTE + 4 * index + 1), entries, 3) < 3) {
+            return false;
+        }
+        console->at.palettes[index] = colour;
+    }
+    unsigned at = 0;
+    while (at < 64) {
+        if (attributes[at] == console->at.attributes[at]) {
+            at++;
+            continue;
+        }
+        unsigned end = at + 1;
+        while (end < 64 && attributes[end] != console->at.attributes[end]) {
+            end++;
+        }
+        size_t sent = copy(batch, NESP_TERM_RUN_COPY, (uint16_t)(ATTRIBUTES + at),
+                           attributes + at, end - at);
+        memcpy(console->at.attributes + at, attributes + at, sent);
+        if (sent < end - at) {
+            return false;
+        }
+        at = end;
+    }
+    return true;
+}
+
 /* The console's font, if the screen wants another: every tile drawn is
  * then stale, and drawn again from it as its line comes. True if it has the
  * font. */
@@ -532,7 +744,8 @@ static bool send_cursor(nesp_term_screen_t *screen, batch_t *batch)
 static bool make_runs(nesp_term_screen_t *screen, batch_t *batch)
 {
     nesp_term_console_t *console = &screen->console;
-    if (!send_setup(console, batch) || !send_font(screen, batch)) {
+    if (!send_setup(console, batch) || !send_font(screen, batch)
+        || !send_colours(screen, batch)) {
         return false;
     }
     for (;;) {
@@ -600,9 +813,15 @@ static void clear_screen(nesp_term_screen_t *screen)
 
 /* A character at the cursor, and the cursor on, to the next line after the
  * last column. */
+static uint8_t *cursor_colours(nesp_term_screen_t *screen)
+{
+    return screen->colours[(screen->top + screen->row) % NESP_TERM_LINES];
+}
+
 static void print(nesp_term_screen_t *screen, uint8_t cell)
 {
     cursor_line(screen)[screen->column] = cell;
+    cursor_colours(screen)[screen->column] = screen->colour;
     if (++screen->column == NESP_TERM_COLUMNS) {
         screen->column = 0;
         new_line(screen);
@@ -667,6 +886,9 @@ static void put_petscii(nesp_term_screen_t *screen, uint8_t code)
             screen->column--;
             memmove(line + screen->column, line + screen->column + 1,
                     NESP_TERM_COLUMNS - 1u - screen->column);
+            memmove(cursor_colours(screen) + screen->column,
+                    cursor_colours(screen) + screen->column + 1,
+                    NESP_TERM_COLUMNS - 1u - screen->column);
             line[NESP_TERM_COLUMNS - 1] = BLANK;
         } else if (screen->row > 0) {
             screen->row--;
@@ -676,6 +898,8 @@ static void put_petscii(nesp_term_screen_t *screen, uint8_t code)
         return;
     case 0x94:                                  /* INST: a space opened at the cursor */
         memmove(line + screen->column + 1, line + screen->column,
+                NESP_TERM_COLUMNS - 1u - screen->column);
+        memmove(cursor_colours(screen) + screen->column + 1, cursor_colours(screen) + screen->column,
                 NESP_TERM_COLUMNS - 1u - screen->column);
         line[screen->column] = BLANK;
         return;
@@ -884,6 +1108,9 @@ static void forget_console(nesp_term_screen_t *screen)
     }
     console->at.cursor_y = NO_CURSOR;
     console->at.shown = screen->top;
+    console->at.palettes[0] = console->at.palettes[1] = TEXT;
+    console->at.palettes[2] = console->at.palettes[3] = BACKGROUND;
+    memset(console->at.attributes, SQUARES, sizeof(console->at.attributes));
     screen->before = *console;
 }
 
@@ -1092,6 +1319,7 @@ bool nesp_term_connect(nesp_term_t *term, const char *host, uint16_t port, uint8
     term->screen->lower = false;
     term->screen->locked = false;
     term->screen->reversed = false;
+    term->screen->colour = LIGHT_BLUE;
     term->demo_rate = 0;
     char line[48];                  /* a line of the screen, and room to spare */
     snprintf(line, sizeof(line), "CONNECTING TO %.24s:%u", host, (unsigned)port);
@@ -1755,6 +1983,8 @@ static void activate(void *ctx)
         }
         memset(term->screen, 0, sizeof(*term->screen));
         memset(term->screen->cells, BLANK, sizeof(term->screen->cells));
+        memset(term->screen->colours, LIGHT_BLUE, sizeof(term->screen->colours));
+        term->screen->colour = LIGHT_BLUE;
         term->screen->emulation = term->emulation;
     }
     forget_console(term->screen);

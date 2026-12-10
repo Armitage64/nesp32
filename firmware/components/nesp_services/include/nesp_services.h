@@ -571,6 +571,10 @@ typedef struct {
     uint16_t setup;                 /* bytes of the screen's fixed part sent so far */
     uint32_t shown;                 /* the line at the top of the console's screen */
     uint8_t font;                   /* the font it draws groups from (TERM_FONT_*) */
+    /* Its colours: each background palette's text colour (an NES colour),
+     * and the attribute table's bytes. */
+    uint8_t palettes[4];
+    uint8_t attributes[64];
     bool settled;                   /* it has the whole screen; nothing changed since */
 } nesp_term_place_t;
 
@@ -603,6 +607,7 @@ typedef struct {
      * top + 24, and the screen's worth before them is kept too, for a
      * console behind; line n in cells[n % NESP_TERM_LINES]. */
     uint8_t cells[NESP_TERM_LINES][NESP_TERM_COLUMNS];
+    uint8_t colours[NESP_TERM_LINES][NESP_TERM_COLUMNS];    /* each cell's, a C64's 0 to 15 */
     uint32_t top;
     uint8_t row;                    /* the cursor */
     uint8_t column;
