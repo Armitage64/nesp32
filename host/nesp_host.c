@@ -1327,6 +1327,21 @@ uint8_t host_term_link(const host_t *host)
     return host->stick.term.link;
 }
 
+/* The terminal's screen's colours: each cell's, a C64's 0 to 15, its 25
+ * lines of 40. False: no screen yet. */
+bool host_term_colours(host_t *host, uint8_t *colours)
+{
+    const nesp_term_screen_t *screen = host->stick.term.screen;
+    if (screen == NULL) {
+        return false;
+    }
+    for (unsigned row = 0; row < NESP_TERM_ROWS; row++) {
+        memcpy(colours + row * NESP_TERM_COLUMNS,
+               screen->colours[(screen->top + row) % NESP_TERM_LINES], NESP_TERM_COLUMNS);
+    }
+    return true;
+}
+
 uint8_t host_term_petscii_key(uint8_t key, bool ctrl, bool alt)
 {
     return nesp_term_petscii_key(key, ctrl, alt);

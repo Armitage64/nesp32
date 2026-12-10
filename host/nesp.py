@@ -99,6 +99,8 @@ def library():
         lib.host_term_link.argtypes = [ctypes.c_void_p]
         lib.host_term_screen.restype = ctypes.c_bool
         lib.host_term_screen.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+        lib.host_term_colours.restype = ctypes.c_bool
+        lib.host_term_colours.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
         lib.host_term_petscii_key.restype = ctypes.c_uint8
         lib.host_term_petscii_key.argtypes = [ctypes.c_uint8, ctypes.c_bool, ctypes.c_bool]
         for name in ("host_kbd_state", "host_kbd_pair_index"):
@@ -781,6 +783,14 @@ class Stick:
             return None
         rows = [list(cells.raw[at:at + 40]) for at in range(0, 40 * 25, 40)]
         return rows, state.raw[0], state.raw[1], bool(state.raw[2]), bool(state.raw[3])
+
+    def term_colours(self):
+        """TERM's terminal's colours: 25 rows of 40, a C64's 0 to 15; None
+        before its first hello."""
+        colours = ctypes.create_string_buffer(40 * 25)
+        if not self._lib.host_term_colours(self._host, colours):
+            return None
+        return [list(colours.raw[at:at + 40]) for at in range(0, 40 * 25, 40)]
 
     def term_petscii_key(self, key, ctrl=False, alt=False):
         """What a key sends in PETSCII: 0 for nothing."""
