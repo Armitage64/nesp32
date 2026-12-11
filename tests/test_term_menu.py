@@ -202,7 +202,7 @@ def test_an_entry_can_be_taken_out(session):
     session.type(p.NESP_KEY_ENTER)
     session.choose("bbs.example:23")
     # On an entry, the screen says what Delete does.
-    assert any(line.startswith("Enter: call it. Delete: take it out.")
+    assert any(line.startswith("Enter: connect  Delete: remove entry")
                for line in session.screen())
     session.type(p.NESP_KEY_DELETE)
     assert any(line.startswith("  (empty)") for line in session.screen())

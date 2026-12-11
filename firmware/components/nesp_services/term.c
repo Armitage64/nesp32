@@ -2784,7 +2784,7 @@ static void menu_draw(nesp_term_t *term)
     /* What was said, or on a phone book entry what can be done with it. */
     menu_text(screen, ROW_SAID, 0,
               term->menu_said[0] || item < ITEM_ENTRY ? term->menu_said
-                                                      : "Enter: call it. Delete: take it out.",
+                                                      : "Enter: connect  Delete: remove entry",
               false);
     screen->menu_cells[item_row(item)][0] = '>';
     screen->menu_cursor = item == ITEM_HOST || item == ITEM_PORT;
