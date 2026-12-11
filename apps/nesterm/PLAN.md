@@ -889,6 +889,68 @@ Mesen or hardware):
   text in many colours a line does not, and NESterm's own demo, with its
   lines in four colours, is such a screen.
 
+### More colour, and colours that hold: sprites (measured, not built)
+
+What a page in colour could have beyond the four palettes, and whether it
+could also end the colours changing while a page comes (the hold above
+helps only when a page comes faster than the console draws it). Measured
+2026-12-10 on the computer only, with scripts that model the console
+rather than run the firmware: on RapidFire's captures and the other
+BBS's, some 45 screens.
+
+- **Sprites as colour patches**: the four sprite palettes are 12 more
+  colours. Each 8 by 8 tile of text whose square's palette shows it worst
+  gets a sprite over it, in the sprite palette that shows most of the
+  rest; 6 a text row (a scanline has 8, the cursor and sprite 0 may take
+  two). Each sprite is a tile of its own, which the tables are short of
+  already; that is not counted below, nor the ROM's work (the sprites
+  moved with each scroll, OAM written when they change).
+- **Whole screens, each known before it is drawn**: the lit pixels shown
+  in their own colour.
+
+  | | the other BBS | RapidFire |
+  |---|---|---|
+  | Adaptive palettes, as now | 98.0% | 97.1% |
+  | Fixed palettes, no sprites | 87.5% | 81.6% |
+  | Fixed palettes, 6 sprites a row | 96.5% | 91.5% |
+  | Fixed palettes, any number of sprites | 97.1% | 92.9% |
+  | Adaptive palettes, 6 sprites a row | 100.0% | 99.8% |
+
+  Fixed palettes (8 of 3 is 24 places, more than a C64's 15 colours
+  besides black) would never be chosen again, so nothing drawn would
+  change colour and no page need be held; chosen from one BBS's screens
+  and measured on the other's (chosen from both, they measured 98.0%, a
+  fit to the test), they show less than adaptive palettes, and best with
+  each colour once in the background palettes. Adaptive palettes with
+  sprites show nearly all.
+- **As a page comes, at 2400 baud** (4 bytes a frame; the console drawing
+  6 characters a frame, a full screen in 162 frames as measured): pixels
+  already drawn that changed colour, the frames they changed in, and the
+  share in their own colour at each page's end, on seven captures:
+
+  | | pixels changed | frames | own colour |
+  |---|---|---|---|
+  | Adaptive, held after a clear (as now) | 353 to 1,937 | 8 to 24 | 96.1 to 98.6% |
+  | The same, not held | 364 to 4,227 | 9 to 43 | 95.6 to 98.6% |
+  | Adaptive palettes and sprites | 42 to 746 | 4 to 43 | 98.5 to 100% |
+  | Mixed: nothing drawn may change colour | 28 to 645 | 1 to 5 | 88.1 to 96.9% |
+
+  In the mixed scheme a palette keeps the colours drawn pixels show
+  through it, a square with text drawn keeps its palette, and a drawn
+  sprite its place; a new colour takes a free place or a sprite, else
+  shows as the nearest colour there is. What still changes is pixels
+  shown as a nearest colour, becoming their own when a free place takes
+  it. Choosing afresh once the line has been quiet 15 frames helps only
+  the page the line stops on (rf1: 92.3% to 99.9%): at 2400 baud a BBS
+  sends page after page with no pause between.
+- **At RapidFire's pace** (120 bytes a frame) the model finds next to no
+  change with any of them, where the firmware itself, measured with the
+  console's own drawing, changed thousands of pixels without the hold
+  (above): the model is not good enough there, and is not used for it.
+- **So**: adaptive palettes with sprites would give nearly every pixel its
+  colour and change fewer drawn pixels than now, at either speed, but not
+  none; holding every drawn colour costs too much colour. Not decided.
+
 ## ANSI, later
 
 - An ANSI interpreter (cursor addressing, erase, SGR's colours and
