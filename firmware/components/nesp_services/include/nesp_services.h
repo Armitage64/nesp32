@@ -608,11 +608,28 @@ typedef struct {
      * at again until something of it changes. */
     uint32_t done[NESP_TERM_RING];
     uint32_t ahead_done;
+    uint32_t sprites_done[NESP_TERM_RING];   /* the same, of each row's sprites */
     /* The colour sprites, slots TERM_SPRITE_FIRST on, as OAM has them: Y
      * ($FF: hidden), tile (of the second table, held), attributes, X. */
     uint8_t sprites[NESP_TERM_SPRITES][4];
     nesp_term_place_t at;
 } nesp_term_console_t;
+
+/* A line's pixels counted: for each of its tiles, the left and right
+ * character's colour and lit pixels; kept with what they were counted
+ * from, and a stamp new each time they are counted. */
+typedef struct {
+    bool valid;
+    bool menu;
+    uint8_t font;
+    uint32_t line;
+    uint32_t stamp;
+    uint8_t codes[NESP_TERM_COLUMNS];
+    uint8_t colours[NESP_TERM_COLUMNS];
+    uint8_t raw[NESP_TERM_COLUMNS];     /* the terminal's colour bytes, as they were */
+    uint8_t colour[NESP_TERM_TILE_COLUMNS][2];
+    uint8_t count[NESP_TERM_TILE_COLUMNS][2];
+} nesp_term_counted_t;
 
 typedef struct {
     nesp_term_console_t console;
@@ -679,6 +696,8 @@ typedef struct {
      * square's palette lacks, by colour and count (0: none); the sprite
      * palettes chosen, and a key of what from; and the sprite each tile is
      * to have (its sprite palette + 1, 0 for none). */
+    nesp_term_counted_t counted[NESP_TERM_RING];    /* by ring row */
+    uint32_t stamps;
     uint8_t residue_colour[NESP_TERM_ROWS][NESP_TERM_TILE_COLUMNS][2];
     uint8_t residue_count[NESP_TERM_ROWS][NESP_TERM_TILE_COLUMNS][2];
     uint32_t sprite_key;
@@ -711,6 +730,7 @@ typedef struct {
     uint32_t frames;
     /* For the watch: since its last line, WRITES asked, the last batch sent
      * again, asked for again smaller, and a batch made when asked. */
+    bool ticked;                    /* a board's: ticks come, and batches are made in them */
     uint32_t asks;
     uint32_t agains;
     uint32_t smallers;

@@ -72,6 +72,31 @@ static uint8_t line_period = NESP_PERIOD;   /* the line's rate, in the console's
 static int64_t last_heard;          /* when the UART last had a byte */
 static portMUX_TYPE stats_lock = portMUX_INITIALIZER_UNLOCKED;
 static link_stats_t shared_stats;
+/* What a request can be kept waiting by, for the log every TIMING_MS: the
+ * slowest of the services' ticks (one runs while the console is between
+ * requests, and a request that comes during it waits) and how many took
+ * longer than TICK_LONG_US; and the slowest a handler took to make a reply. */
+#define TIMING_MS 2000
+#define TICK_LONG_US 2000
+static uint32_t tick_max_us;
+static uint32_t ticks_long;
+static uint32_t feed_max_us;
+static int64_t timing_since;
+
+static void note_timing(void)
+{
+    int64_t now = esp_timer_get_time();
+    if (now - timing_since < TIMING_MS * 1000LL) {
+        return;
+    }
+    if (tick_max_us > TICK_LONG_US || feed_max_us > TICK_LONG_US) {
+        ESP_LOGI(TAG, "slowest tick %lu us, %lu over %u us; slowest reply made in %lu us",
+                 (unsigned long)tick_max_us, (unsigned long)ticks_long, TICK_LONG_US,
+                 (unsigned long)feed_max_us);
+    }
+    timing_since = now;
+    tick_max_us = feed_max_us = ticks_long = 0;
+}
 
 static void publish_stats(bool heard)
 {
@@ -162,7 +187,10 @@ static void hear(const uart_event_t *event, int64_t arrived)
         nesp_stick_event(&stick, pending[0], pending[1]);
     }
     uint32_t before = stick.link.counters.requests;
+    int64_t fed = esp_timer_get_time();
     size_t length = nesp_stick_feed(&stick, heard, (size_t)count, reply);
+    uint32_t feed_us = (uint32_t)(esp_timer_get_time() - fed);
+    feed_max_us = feed_us > feed_max_us ? feed_us : feed_max_us;
     if (length != 0) {
         int64_t took = esp_timer_get_time() - arrived;
         if (took < MIN_TURNAROUND_US) {
@@ -214,7 +242,12 @@ static void link_task(void *arg)
             }
             publish_stats(false);
         }
-        bool soon = nesp_stick_tick(&stick, (uint32_t)(esp_timer_get_time() / 1000));
+        int64_t ticked = esp_timer_get_time();
+        bool soon = nesp_stick_tick(&stick, (uint32_t)(ticked / 1000));
+        uint32_t tick_us = (uint32_t)(esp_timer_get_time() - ticked);
+        tick_max_us = tick_us > tick_max_us ? tick_us : tick_max_us;
+        ticks_long += tick_us > TICK_LONG_US;
+        note_timing();
         /* Bytes with no request in them yet: look again once the line has
          * had time to go quiet. */
         soon = soon || (stick.link.burst != 0 && !stick.link.burst_good);

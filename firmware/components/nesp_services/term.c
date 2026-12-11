@@ -351,6 +351,66 @@ static void halves(uint8_t font, const uint8_t codes[NESP_TERM_CODES], unsigned 
     }
 }
 
+/* A shown line's pixels counted, by tile: counted again only if its text,
+ * colours or font have changed since (the console's frames would
+ * otherwise count every line's every pixel a batch, too slow on a board:
+ * replies late). */
+static const nesp_term_counted_t *counted(nesp_term_screen_t *screen, uint32_t line)
+{
+    nesp_term_counted_t *kept = &screen->counted[ring_row(line)];
+    uint8_t font = screen_font(screen);
+    /* As they are, first: the menu's rows and the terminal's. */
+    const uint8_t *now_codes =
+        screen->menu_on ? screen->menu_cells[(line - screen->console.at.shown) % NESP_TERM_ROWS]
+                        : screen->cells[line % NESP_TERM_LINES];
+    if (kept->valid && kept->line == line && kept->font == font && kept->menu == screen->menu_on
+        && memcmp(kept->codes, now_codes, NESP_TERM_COLUMNS) == 0
+        && (screen->menu_on || memcmp(kept->raw, screen->colours[line % NESP_TERM_LINES],
+                                      NESP_TERM_COLUMNS) == 0)) {
+        return kept;
+    }
+    if (!screen->menu_on) {
+        memcpy(kept->raw, screen->colours[line % NESP_TERM_LINES], NESP_TERM_COLUMNS);
+    }
+    group_t codes[NESP_TERM_GROUPS];
+    uint8_t colours[NESP_TERM_COLUMNS];
+    line_groups(screen, line, codes);
+    line_colours(screen, line, colours);
+    kept->valid = true;
+    kept->line = line;
+    kept->font = font;
+    kept->menu = screen->menu_on;
+    kept->stamp = ++screen->stamps;
+    memcpy(kept->codes, codes, NESP_TERM_COLUMNS);
+    memcpy(kept->colours, colours, NESP_TERM_COLUMNS);
+    for (unsigned column = 0; column < TILES; column++) {
+        unsigned group = column / 3, part = column % 3;
+        uint8_t left[8], right[8];
+        halves(font, codes[group], part, left, right);
+        unsigned counts[2] = {0, 0};
+        for (unsigned y = 0; y < 8; y++) {
+            counts[0] += (unsigned)__builtin_popcount(left[y]);
+            counts[1] += (unsigned)__builtin_popcount(right[y]);
+        }
+        for (unsigned side = 0; side < 2; side++) {
+            kept->colour[column][side] = colours[4 * group + part + side];
+            kept->count[column][side] = (uint8_t)counts[side];
+        }
+    }
+    return kept;
+}
+
+/* A key of the shown lines' counts: their stamps, and where they are. */
+static uint32_t counts_key(nesp_term_screen_t *screen)
+{
+    uint32_t stamps[NESP_TERM_ROWS + 1];
+    for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
+        stamps[shown] = counted(screen, screen->console.at.shown + shown)->stamp;
+    }
+    stamps[NESP_TERM_ROWS] = screen->console.at.shown;
+    return key_of(KEY_START, stamps, sizeof(stamps));
+}
+
 /* --- colour ------------------------------------------------------------------------ */
 
 /* Each tile of the text is a picture of its own in both planes, each
@@ -443,32 +503,21 @@ static unsigned index_in(const uint8_t colours[3], unsigned colour)
 static void tally_squares(nesp_term_screen_t *screen)
 {
     const nesp_term_console_t *console = &screen->console;
-    uint8_t font = screen_font(screen);
     memset(screen->tally, 0, sizeof(screen->tally));
     memset(screen->present, 0, sizeof(screen->present));
     for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
         uint32_t line = console->at.shown + shown;
         unsigned row = ring_row(line);
-        group_t codes[NESP_TERM_GROUPS];
-        uint8_t colours[NESP_TERM_COLUMNS];
-        line_groups(screen, line, codes);
-        line_colours(screen, line, colours);
+        const nesp_term_counted_t *kept = counted(screen, line);
         for (unsigned column = 0; column < TILES; column++) {
-            unsigned group = column / 3, part = column % 3;
-            uint8_t left[8], right[8];
-            halves(font, codes[group], part, left, right);
             unsigned square = square_of(row, column);
-            unsigned counts[2] = {0, 0};
-            for (unsigned y = 0; y < 8; y++) {
-                counts[0] += (unsigned)__builtin_popcount(left[y]);
-                counts[1] += (unsigned)__builtin_popcount(right[y]);
-            }
             for (unsigned side = 0; side < 2; side++) {
-                if (counts[side] == 0) {
+                unsigned count = kept->count[column][side];
+                if (count == 0) {
                     continue;
                 }
-                unsigned colour = colours[4 * group + part + side];
-                unsigned sum = screen->tally[square][colour] + counts[side];
+                unsigned colour = kept->colour[column][side];
+                unsigned sum = screen->tally[square][colour] + count;
                 screen->tally[square][colour] = (uint8_t)(sum > 255 ? 255 : sum);
                 screen->present[square] |= (uint16_t)(1u << colour);
             }
@@ -623,8 +672,7 @@ static void colours_wanted(nesp_term_screen_t *screen, uint8_t palettes[4][3],
                            uint8_t attributes[64])
 {
     const nesp_term_console_t *console = &screen->console;
-    tally_squares(screen);
-    uint32_t key = key_of(KEY_START, screen->tally, sizeof(screen->tally));
+    uint32_t key = counts_key(screen);
     key = key_of(key, console->at.palettes, sizeof(console->at.palettes));
     key = key_of(key, console->at.attributes, sizeof(console->at.attributes));
     if (key == screen->colour_key) {
@@ -632,6 +680,7 @@ static void colours_wanted(nesp_term_screen_t *screen, uint8_t palettes[4][3],
         memcpy(attributes, screen->colour_attributes, sizeof(screen->colour_attributes));
         return;
     }
+    tally_squares(screen);
     memcpy(palettes, console->at.palettes, sizeof(console->at.palettes));
     uint16_t sets[4] = {0};
     for (unsigned at = 0; at < 4; at++) {
@@ -923,17 +972,13 @@ static void name_place(nesp_term_screen_t *screen, unsigned table, uint8_t *name
 }
 
 /* A key of what a line's tiles are drawn from, in its ring row and a table. */
-static uint32_t line_key(const nesp_term_screen_t *screen, uint32_t line, unsigned table)
+static uint32_t line_key(nesp_term_screen_t *screen, uint32_t line, unsigned table)
 {
     const nesp_term_console_t *console = &screen->console;
-    group_t codes[NESP_TERM_GROUPS];
-    uint8_t colours[NESP_TERM_COLUMNS];
-    line_groups(screen, line, codes);
-    line_colours(screen, line, colours);
     unsigned down = ring_row(line) / 2;
+    uint32_t stamp = counted(screen, line)->stamp;
     uint8_t more[4] = {console->at.font, (uint8_t)table, (uint8_t)down, 0};
-    uint32_t key = key_of(KEY_START, codes, sizeof(codes));
-    key = key_of(key, colours, sizeof(colours));
+    uint32_t key = key_of(KEY_START, &stamp, sizeof(stamp));
     key = key_of(key, more, sizeof(more));
     key = key_of(key, console->at.palettes, sizeof(console->at.palettes));
     return key_of(key, console->at.attributes + (down / 2) * 8, 8);
@@ -1195,31 +1240,19 @@ static uint16_t set_of(const uint8_t colours[3])
 static void tally_residues(nesp_term_screen_t *screen)
 {
     const nesp_term_console_t *console = &screen->console;
-    uint8_t font = screen_font(screen);
     memset(screen->residue_count, 0, sizeof(screen->residue_count));
     for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
         uint32_t line = console->at.shown + shown;
         unsigned row = ring_row(line);
-        group_t codes[NESP_TERM_GROUPS];
-        uint8_t colours[NESP_TERM_COLUMNS];
-        line_groups(screen, line, codes);
-        line_colours(screen, line, colours);
+        const nesp_term_counted_t *kept = counted(screen, line);
         for (unsigned column = 0; column < TILES; column++) {
-            unsigned group = column / 3, part = column % 3;
             uint16_t has = set_of(console->at.palettes[palette_of(console->at.attributes,
                                                                   square_of(row, column))]);
-            uint8_t left[8], right[8];
-            halves(font, codes[group], part, left, right);
-            unsigned counts[2] = {0, 0};
-            for (unsigned y = 0; y < 8; y++) {
-                counts[0] += (unsigned)__builtin_popcount(left[y]);
-                counts[1] += (unsigned)__builtin_popcount(right[y]);
-            }
             for (unsigned side = 0; side < 2; side++) {
-                unsigned colour = colours[4 * group + part + side];
-                if (counts[side] && !(has & (1u << colour))) {
+                unsigned colour = kept->colour[column][side];
+                if (kept->count[column][side] && !(has & (1u << colour))) {
                     screen->residue_colour[shown][column][side] = (uint8_t)colour;
-                    screen->residue_count[shown][column][side] = (uint8_t)counts[side];
+                    screen->residue_count[shown][column][side] = kept->count[column][side];
                 }
             }
         }
@@ -1410,11 +1443,12 @@ static int by_score(const void *a, const void *b)
 static void plan_sprites(nesp_term_screen_t *screen)
 {
     nesp_term_console_t *console = &screen->console;
-    tally_residues(screen);
-    uint32_t key = key_of(KEY_START, screen->residue_count, sizeof(screen->residue_count));
-    key = key_of(key, screen->residue_colour, sizeof(screen->residue_colour));
+    uint32_t key = counts_key(screen);
+    key = key_of(key, console->at.palettes, sizeof(console->at.palettes));
+    key = key_of(key, console->at.attributes, sizeof(console->at.attributes));
     key = key_of(key, console->at.sprite_palettes, sizeof(console->at.sprite_palettes));
     if (key != screen->sprite_key) {
+        tally_residues(screen);
         uint16_t sets[4];
         for (unsigned at = 0; at < 4; at++) {
             sets[at] = (uint16_t)(set_of(console->at.sprite_palettes[at]) | sprite_fixed_set(at));
@@ -1570,7 +1604,15 @@ static bool send_sprite_row(nesp_term_screen_t *screen, batch_t *batch, unsigned
     uint8_t y = sprite_y(shown);
     uint32_t line = console->at.shown + shown;
     unsigned table = shown < NESP_TERM_SPLIT ? 0 : 1;
-    bool whole = console->done[ring_row(line)] == line_key(screen, line, table);
+    unsigned row = ring_row(line);
+    uint32_t stamp = counted(screen, line)->stamp;
+    uint32_t row_key = key_of(KEY_START, &stamp, sizeof(stamp));
+    row_key = key_of(row_key, &y, sizeof(y));
+    row_key = key_of(row_key, &console->at.font, sizeof(console->at.font));
+    row_key = key_of(row_key, screen->sprite_want[shown], TILES);
+    row_key = key_of(row_key, console->at.sprite_palettes, sizeof(console->at.sprite_palettes));
+    bool same = console->sprites_done[row] == row_key;
+    bool whole = console->done[row] == line_key(screen, line, table);
     bool kept[TILES] = {false};
     bool had[TILES] = {false};
     for (unsigned slot = 0; slot < NESP_TERM_SPRITES; slot++) {
@@ -1584,6 +1626,10 @@ static bool send_sprite_row(nesp_term_screen_t *screen, batch_t *batch, unsigned
             had[column] = true;
         }
         if (column < TILES && screen->sprite_want[shown][column] == which + 1 && !kept[column]) {
+            if (same) {
+                kept[column] = true;    /* nothing of it has changed since it was looked at */
+                continue;
+            }
             uint8_t picture[TILE_BYTES], how;
             sprite_picture(screen, shown, column, which, picture, &how);
             if (shows(console, 1, sprite[1], picture)) {
@@ -1669,6 +1715,7 @@ static bool send_sprite_row(nesp_term_screen_t *screen, batch_t *batch, unsigned
         sprite_run(batch, slot, oam);
         memcpy(console->sprites[slot], oam, 4);
     }
+    console->sprites_done[row] = row_key;
     return true;
 }
 
@@ -2329,6 +2376,13 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
         term->sent--;
         again = false;
         term->smallers++;
+        if (term->ticked) {
+            /* Made in the next tick, for what it asks: making it now could
+             * keep the console waiting past its frame. Nothing new now. */
+            reply->data[0] = applied;
+            reply->len = 1;
+            return;
+        }
     }
     if (again) {
         /* The last batch did not reach the console: the same again. */
@@ -2344,6 +2398,11 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
             if (term->prepared) {
                 screen->console = screen->unprepared;   /* made for more than it asks */
                 term->prepared = false;
+                if (term->ticked) {
+                    reply->data[0] = applied;   /* made again in the next tick */
+                    reply->len = 1;
+                    return;
+                }
             }
             screen->before = screen->console;
             pump(term);
@@ -3168,6 +3227,7 @@ static bool tick(void *ctx, uint32_t now_ms)
         menu_draw(term);
     }
     watch(term, now_ms);
+    term->ticked = true;
     prepare(term);
     return term->demo_rate != 0 || term->link != NESP_TERM_IDLE;
 }
