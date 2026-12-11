@@ -68,6 +68,16 @@ _Static_assert(NESP_TERM_CODES == 4, "4 characters of 6 are 3 tiles of 8");
 #define TEXT 0x30
 #define FIRST_COLOUR 1              /* a C64's white: TEXT */
 #define WATCH_MS 2000
+/* The parts of TERM's work timed for the watch, on a board with a clock:
+ * the slowest of each since its last line. A tick, and in it the keys and
+ * buttons, the connection, the settings screen, and the batch made ahead:
+ * its copy of the console's state, and its making. A reply to WRITES, and
+ * in it the copies of the console's state, and a batch made then. */
+enum {
+    TIME_TICK, TIME_KEYS, TIME_CONNECTION, TIME_MENU, TIME_TICK_COPY, TIME_TICK_MAKE,
+    TIME_REPLY, TIME_REPLY_COPY, TIME_REPLY_MAKE,
+};
+#define TERM_TICK_LONG_US 2000
 /* A page after a clear is held until its text has stopped coming for so
  * many frames (RapidFire's came in two pieces 137 ms apart), or at most
  * so many. */
@@ -2294,6 +2304,31 @@ static void forget_console(nesp_term_screen_t *screen)
     screen->before = *console;
 }
 
+/* The board's clock in microseconds, 0 on one with none. */
+static uint32_t clock_us(const nesp_term_t *term)
+{
+    return term->hal->now_us != NULL ? term->hal->now_us(term->hal->ctx) : 0;
+}
+
+/* A part of the work, begun at from, done: the slowest so far kept. */
+static uint32_t timed(nesp_term_t *term, unsigned part, uint32_t from)
+{
+    uint32_t took = clock_us(term) - from;
+    if (took > term->slowest[part]) {
+        term->slowest[part] = took;
+    }
+    return took;
+}
+
+/* The console's state copied, with the time it took added to *spent. */
+static void copy_console(const nesp_term_t *term, nesp_term_console_t *to,
+                         const nesp_term_console_t *from, uint32_t *spent)
+{
+    uint32_t at = clock_us(term);
+    *to = *from;
+    *spent += clock_us(term) - at;
+}
+
 /* A batch made, in term->batch after its number, as the next sent. */
 static void send_made(nesp_term_t *term, size_t len, size_t work)
 {
@@ -2319,10 +2354,16 @@ static void prepare(nesp_term_t *term)
     if (room > NESP_TERM_ROOM_MAX) {
         room = NESP_TERM_ROOM_MAX;
     }
-    screen->unprepared = screen->console;
+    uint32_t copying = 0;
+    copy_console(term, &screen->unprepared, &screen->console, &copying);
+    if (copying > term->slowest[TIME_TICK_COPY]) {
+        term->slowest[TIME_TICK_COPY] = copying;
+    }
+    uint32_t making = clock_us(term);
     pump(term);
     size_t left = term->asked_work;
     size_t len = make_batch(screen, term->prepared_batch, room, &left);
+    timed(term, TIME_TICK_MAKE, making);
     if (len == 0) {
         return;
     }
@@ -2332,7 +2373,10 @@ static void prepare(nesp_term_t *term)
     term->prepared_work = (uint8_t)(term->asked_work - left);
 }
 
-static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_t *reply)
+/* WRITES answered: the time its copies of the console's state took
+ * added to *copying. */
+static void answer(nesp_term_t *term, const nesp_request_t *request, nesp_reply_t *reply,
+                   uint32_t *copying)
 {
     if (request->len != 3 && request->len != 4) {
         reply->status = NESP_ST_BAD_ARG;
@@ -2377,7 +2421,7 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
         /* The last batch did not reach the console, and it asks for less:
          * the console as it was before it, and a smaller one in its place.
          * Its reply was too long for the frame, or so the console guesses. */
-        screen->console = screen->before;
+        copy_console(term, &screen->console, &screen->before, copying);
         term->prepared = false;     /* it was made after the batch taken back */
         term->sent--;
         again = false;
@@ -2396,13 +2440,14 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
     } else if (applied == term->sent) {
         if (term->prepared && term->prepared_room <= room && term->prepared_work <= work) {
             /* Made ahead: it is only sent. */
-            screen->before = screen->unprepared;
+            copy_console(term, &screen->before, &screen->unprepared, copying);
             memcpy(term->batch + 1, term->prepared_batch, term->prepared_len);
             term->prepared = false;
             send_made(term, term->prepared_len, term->prepared_work);
         } else {
             if (term->prepared) {
-                screen->console = screen->unprepared;   /* made for more than it asks */
+                /* made for more than it asks */
+                copy_console(term, &screen->console, &screen->unprepared, copying);
                 term->prepared = false;
             }
             if (board) {
@@ -2410,10 +2455,12 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
                 reply->len = 1;
                 return;
             }
-            screen->before = screen->console;
+            copy_console(term, &screen->before, &screen->console, copying);
+            uint32_t making = clock_us(term);
             pump(term);
             size_t left = work;
             size_t len = make_batch(screen, term->batch + 1, room, &left);
+            timed(term, TIME_REPLY_MAKE, making);
             if (len == 0) {
                 reply->data[0] = applied;   /* nothing new */
                 reply->len = 1;
@@ -2428,6 +2475,17 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
     }
     memcpy(reply->data, term->batch, term->batch_len);
     reply->len = term->batch_len;
+}
+
+static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_t *reply)
+{
+    uint32_t from = clock_us(term);
+    uint32_t copying = 0;
+    answer(term, request, reply, &copying);
+    if (copying > term->slowest[TIME_REPLY_COPY]) {
+        term->slowest[TIME_REPLY_COPY] = copying;
+    }
+    timed(term, TIME_REPLY, from);
 }
 
 static void handle(void *ctx, const nesp_request_t *request, nesp_reply_t *reply)
@@ -3207,7 +3265,7 @@ static void watch(nesp_term_t *term, uint32_t now_ms)
     }
     term->watched_ms = now_ms;
     nesp_term_screen_t *screen = term->screen;
-    char line[176];
+    char line[224];
     snprintf(line, sizeof(line),
              "term: %lu batches, %lu bytes; %lu asked, %lu again, %lu smaller, %lu made when asked; "
              "%lu lines behind, %u bytes waiting; demo %u a second",
@@ -3220,6 +3278,23 @@ static void watch(nesp_term_t *term, uint32_t now_ms)
     term->batches = 0;
     term->bytes = 0;
     term->asks = term->agains = term->smallers = term->made_asked = 0;
+    if (hal->now_us != NULL) {
+        /* The slowest of its work, to tell TERM's from the rest of the
+         * board's when the link's ticks are long. */
+        const uint32_t *t = term->slowest;
+        snprintf(line, sizeof(line),
+                 "term time: slowest tick %lu us, %lu over %u (keys %lu, connection %lu, "
+                 "menu %lu, copy %lu, make %lu); slowest reply %lu us (copies %lu, make %lu)",
+                 (unsigned long)t[TIME_TICK], (unsigned long)term->ticks_long,
+                 (unsigned)TERM_TICK_LONG_US, (unsigned long)t[TIME_KEYS],
+                 (unsigned long)t[TIME_CONNECTION], (unsigned long)t[TIME_MENU],
+                 (unsigned long)t[TIME_TICK_COPY], (unsigned long)t[TIME_TICK_MAKE],
+                 (unsigned long)t[TIME_REPLY], (unsigned long)t[TIME_REPLY_COPY],
+                 (unsigned long)t[TIME_REPLY_MAKE]);
+        hal->watch(hal->ctx, line);
+        memset(term->slowest, 0, sizeof(term->slowest));
+        term->ticks_long = 0;
+    }
     if (screen->waiting_count > 0 || term->out_len > 0) {
         /* Text not yet on the screen, or keys not yet sent: what holds it. */
         snprintf(line, sizeof(line),
@@ -3240,18 +3315,26 @@ static bool tick(void *ctx, uint32_t now_ms)
     if (term->screen == NULL) {
         return false;
     }
+    uint32_t from = clock_us(term);
     settings_read(term);
+    uint32_t at = clock_us(term);
     keys(term);
     buttons(term);
+    timed(term, TIME_KEYS, at);
     allow(term, now_ms);
+    at = clock_us(term);
     connection(term);
+    timed(term, TIME_CONNECTION, at);
     demo(term, now_ms);
     if (term->screen->menu_on) {
+        at = clock_us(term);
         menu_draw(term);
+        timed(term, TIME_MENU, at);
     }
     watch(term, now_ms);
     term->ticked = true;
     prepare(term);
+    term->ticks_long += timed(term, TIME_TICK, from) > TERM_TICK_LONG_US;
     return term->demo_rate != 0 || term->link != NESP_TERM_IDLE;
 }
 

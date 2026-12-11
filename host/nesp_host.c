@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "nesp_services.h"
 
@@ -538,6 +539,14 @@ static void hal_show(void *ctx, uint8_t row, const char *text)
     }
 }
 
+static uint32_t hal_now_us(void *ctx)
+{
+    (void)ctx;
+    struct timespec now;
+    timespec_get(&now, TIME_UTC);
+    return (uint32_t)((uint64_t)now.tv_sec * 1000000u + (uint64_t)now.tv_nsec / 1000u);
+}
+
 static void hal_watch(void *ctx, const char *text)
 {
     host_t *host = ctx;
@@ -1024,6 +1033,7 @@ host_t *host_new(void)
     host->hal.make_read = hal_make_read;
     host->hal.show = hal_show;
     host->hal.watch = hal_watch;
+    host->hal.now_us = hal_now_us;
     host->hal.peer_state = hal_peer_state;
     host->hal.peer_listen = hal_peer_listen;
     host->hal.peer_call = hal_peer_call;
