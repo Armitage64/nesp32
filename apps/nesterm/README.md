@@ -111,9 +111,14 @@ not on the settings screen.
   rf3: 352 frames, 211 at full speed, simulated), the colours chosen
   again as a page trickles in (`PLAN.md`, "Speed set"). Not a problem
   at full speed.
-- The board's ticks still reach some 28 ms now and then (choosing the
-  palettes, searching the tiles), and a request in one waits: split
-  them over ticks.
+- The board's ticks still reach some 28 ms now and then, and a request
+  that comes during one waits: 0 to 5 exchanges in 120 lost (StickS3 on
+  the MiSTer, 2026-12-11), so a frame or so in a hundred. TERM's own
+  work, which on this computer is at most 85 us a tick: most likely the
+  console's state (some 11 KB, in PSRAM) copied two or three times a
+  batch, to take a lost batch back, sweeping the cache. The fix would be
+  to undo a lost batch's changes from a record of them in place of the
+  copies.
 - A real NES since phase 1; and the bridge with a real BBS in Mesen.
 - The settings screen's colours and Backspace's code.
 - ANSI and VT100, the cartridge, 80 columns and SSH: the plan's later
