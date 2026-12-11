@@ -238,7 +238,7 @@ nothing done on the nesp32.
 | `$14` | WEATHER | the weather at a place, as rows for the screen | done |
 | `$15` | BSKY | Bluesky: an account's posts as lines, and favorites | done |
 | `$16` | TAPE | Family BASIC's data recorder: programs and screens kept as files | done |
-| `$18` | TERM | NESterm: a terminal's screen, as characters for the console to draw and writes to its PPU | the screen, with a demo text; no connection yet |
+| `$18` | TERM | NESterm: a terminal's screen, as characters for the console to draw and writes to its PPU | a telnet or raw TCP terminal, PETSCII or ASCII, in colour |
 | `$80`-`$FF` | | experiments and other people's | |
 
 Multi-byte numbers are low byte first, except the CRC.
@@ -1819,11 +1819,9 @@ font, and makes the writes in its vblank. How the screen is laid out is in
 
 The screens are the nesp32's: first its settings screen, where a host is
 typed and called (telnet or raw TCP), and the terminal once connected.
-Its Demo text line types a text into the terminal instead, 240
-characters a second (no faster than the console shows it); with no
-connection, what is typed on the Bluetooth keyboard comes to the screen,
-Escape stops and starts the demo, and F1 to F4 set it to 120, 240, 480
-and 960 a second.
+With no connection, what is typed on the Bluetooth keyboard comes to the
+screen. (A demo text, typed into the terminal at a set rate, is the
+tests' alone (the host library's `host_term_demo`), not on the settings screen.)
 
 ## 6. Timing
 

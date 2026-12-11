@@ -77,29 +77,25 @@ StickS3). NESterm starts at its settings screen:
 | Change its value | Left, Right | Left, Right |
 | Type a host or port | the keys; Backspace | |
 | Do it (Connect, Hang up, Save, an entry of the phone book) | Enter | A, Start |
-| Take an entry out of the phone book | Delete | |
+| Take an entry out of the phone book (the screen says so on one) | Delete | |
 | Back to the terminal | Escape, Ctrl and Escape | B, Select |
 
 In the terminal, Ctrl and Escape, or Select, opens the settings screen
-again. A connection stays up while it shows: the BBS's text waits, and
+again, on "Back to the terminal" while connected. A connection stays up
+while it shows: the BBS's text waits, and
 comes once the terminal is back. Its settings take effect at once but for
 host, port and protocol, which are the next connection's; a change of
 Terminal clears the screen. PETSCII's character set is the BBS's to
 choose, as on a C64: a connection starts in upper case and graphics.
 
 Connected, the keys are a C64's (`PLAN.md`, "The keyboard"). With no
-connection:
+connection what is typed comes to the screen, as an echo would.
 
-| Key | |
-|---|---|
-| Letters, digits, signs | typed on the screen |
-| Enter, Backspace | a new line; the last character off |
-| Escape | the demo stops, or starts again |
-| F1 to F4 | the demo at 120, 240, 480 or 960 characters a second |
-
-At 480 and 960 the screen falls behind the demo's text, which fills its
-lines: it shows the text in its order, as a slower terminal would, every
-line of it, and the demo waits for it (`PLAN.md`, "How fast").
+Text faster than the screen shows it waits on the nesp32: the screen
+shows it in its order, as a slower terminal would, every line of it
+(`PLAN.md`, "How fast"). Speed (Maximum, or 300 to 9600 baud) holds it
+back further, as a modem would. The demo text the tests type with is
+not on the settings screen.
 
 ## Not done
 
@@ -108,18 +104,7 @@ line of it, and the demo waits for it (`PLAN.md`, "How fast").
   screen stays blank.
 - The background's colour as a setting. (Colour proper and colour
   sprites are built: `PLAN.md`, "Colour".)
-- The settings screen:
-  - The demo text taken out, and its item: no longer needed, and offline
-    Escape starts and stops it, so a stray Escape (or a keyboard
-    reconnecting) starts it unasked.
-  - The help line at the bottom taken out.
-  - Speed's "As fast as it draws" called "Maximum".
-  - Opened while connected, "Back to the terminal" chosen first, not
-    "Hang up".
-  - Taking an entry out of the phone book shown on the screen, and done
-    with the controller too: now only the keyboard's Delete does it, on
-    the entry, and nothing says so.
-- Speed set to 9600 draws slower than "As fast as it draws" (RapidFire's
+- Speed set to 9600 draws slower than Maximum (RapidFire's
   rf3: 352 frames, 211 at full speed, simulated), the colours chosen
   again as a page trickles in (`PLAN.md`, "Speed set"). Not a problem
   at full speed.
