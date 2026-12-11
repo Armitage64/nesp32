@@ -2661,6 +2661,8 @@ enum {
 };
 #define VALUE_COLUMN 13
 #define ROW_SAID 23
+#define ARROW_LEFT '<'                  /* round a setting that Left and Right change */
+#define ARROW_RIGHT '>'
 
 static const char *const item_names[ITEM_ENTRY] = {
     "Host", "Port", "Protocol", "Terminal", "Speed", "Echo", "Enter",
@@ -2771,6 +2773,14 @@ static void menu_draw(nesp_term_t *term)
             break;
         }
         menu_text(screen, item_row(item), VALUE_COLUMN, value, false);
+        if (item == term->menu_item && item >= ITEM_PROTOCOL && item <= ITEM_ENTER) {
+            /* Left and Right change it: arrows round it say so. */
+            size_t end = VALUE_COLUMN + strlen(value) + 1;
+            screen->menu_cells[item_row(item)][VALUE_COLUMN - 2] = ARROW_LEFT;
+            if (end < NESP_TERM_COLUMNS) {
+                screen->menu_cells[item_row(item)][end] = ARROW_RIGHT;
+            }
+        }
     }
     menu_text(screen, 16, 0, "Phone book", false);
     for (unsigned at = 0; at < settings->count; at++) {

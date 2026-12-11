@@ -93,9 +93,9 @@ def test_a_host_and_port_typed_and_the_settings_changed(session):
     session.type(p.NESP_KEY_DOWN, p.NESP_KEY_RIGHT)         # the protocol
     assert session.line("Host").rstrip().endswith("bbs.example")
     assert session.line("Port").rstrip().endswith("6400")
-    assert session.line("Protocol").rstrip().endswith("Raw TCP")
+    assert session.line("Protocol").rstrip(" >").endswith("Raw TCP")
     session.press(DOWN, DOWN, RIGHT, RIGHT)                  # the speed, by the controller
-    assert session.line("Speed").rstrip().endswith("1200 baud")
+    assert session.line("Speed").rstrip(" >").endswith("1200 baud")
     assert session.line("Charset") is None                   # the BBS chooses the set
 
 
@@ -253,3 +253,16 @@ def test_no_demo_and_no_help_line(session):
     for _ in range(120):
         session.frames()
     assert not any(line.strip() for line in session.screen()[:5]), "something typed itself"
+
+
+def test_arrows_round_a_setting_left_and_right_change(session):
+    """The chosen line, if Left and Right change it, has its value between
+    < and >; other lines and the host have none."""
+    session.choose("Speed")
+    assert session.line("Speed").rstrip() == "> Speed    < Maximum >"
+    assert session.line("Echo").rstrip() == "  Echo       Off"
+    session.type(p.NESP_KEY_RIGHT)
+    assert session.line("Speed").rstrip() == "> Speed    < 300 baud >"
+    session.choose("Host")
+    assert session.line("Host").rstrip() == "> Host"
+    assert not any("<" in line for line in session.screen())
