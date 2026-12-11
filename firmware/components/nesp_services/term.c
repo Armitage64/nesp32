@@ -2798,7 +2798,7 @@ static void menu_draw(nesp_term_t *term)
      * back here; on a phone book entry, what can be done with it. */
     const char *said = term->menu_said;
     if (!said[0] && item >= ITEM_ENTRY) {
-        said = "Enter: connect  Delete: remove entry";
+        said = "Enter: Connect  Delete: Remove entry";
     } else if (!said[0] && item == ITEM_CONNECT && term->link == NESP_TERM_IDLE) {
         said = "Ctrl-Esc: Return to Menu";
     }
