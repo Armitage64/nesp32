@@ -77,6 +77,11 @@ _Static_assert(NESP_TERM_CODES == 4, "4 characters of 6 are 3 tiles of 8");
  * a PETSCII screen's colour codes besides): slower, the page would be held
  * to its end for nothing, as at 2400 baud (4 bytes a frame). */
 #define HOLD_FAST (8 * NESP_TERM_RATE_FRAMES)
+/* The line the cursor is on is drawn at most every so many frames: text
+ * coming a few characters a frame (a speed set, a slow line) would have
+ * its groups drawn again with each, half again as many bytes at 9600
+ * baud. A key typed after a pause still shows at once. */
+#define TYPING_EVERY 6
 
 /* The demo's text, typed again and again. */
 static const char demo_text[] =
@@ -1036,8 +1041,18 @@ static bool send_line(nesp_term_screen_t *screen, batch_t *batch, unsigned shown
     nesp_term_console_t *console = &screen->console;
     uint32_t line = console->at.shown + shown;
     unsigned row = ring_row(line);
-    return send_tiles(screen, batch, line, shown < NESP_TERM_SPLIT ? 0 : 1, console->names[row],
-                      false, &console->done[row]);
+    unsigned table = shown < NESP_TERM_SPLIT ? 0 : 1;
+    if (line == screen->top + screen->row && !screen->menu_on) {
+        if (console->done[row] == line_key(screen, line, table)) {
+            return true;
+        }
+        if (screen->frame - screen->typing_drawn < TYPING_EVERY) {
+            screen->typing_waits = true;    /* not now: the batch is not the last */
+            return true;
+        }
+        screen->typing_drawn = screen->frame;
+    }
+    return send_tiles(screen, batch, line, table, console->names[row], false, &console->done[row]);
 }
 
 static void forget_ahead(nesp_term_console_t *console)
@@ -1823,6 +1838,7 @@ static bool send_cursor(nesp_term_screen_t *screen, batch_t *batch)
 static bool make_runs(nesp_term_screen_t *screen, batch_t *batch)
 {
     nesp_term_console_t *console = &screen->console;
+    screen->typing_waits = false;
     /* A clear before the colours: the old text would change colour first. */
     if (!send_setup(console, batch) || !send_clear(screen, batch)) {
         return false;
@@ -1855,7 +1871,7 @@ static bool make_runs(nesp_term_screen_t *screen, batch_t *batch)
             return false;
         }
     }
-    return send_cursor(screen, batch);
+    return send_cursor(screen, batch) && !screen->typing_waits;
 }
 
 /* The next batch, into out, of up to room bytes and *work groups of the
@@ -2300,6 +2316,8 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
         return;
     }
     term->frames++;
+    term->asks++;
+    screen->frame = term->frames;
     term->came[term->frames % NESP_TERM_RATE_FRAMES] = 0;
     bool again = applied == (uint8_t)(term->sent - 1) && term->batch_len > 0;
     if (again && ((size_t)term->batch_len - 1 > room || term->batch_work > work)) {
@@ -2310,9 +2328,11 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
         term->prepared = false;     /* it was made after the batch taken back */
         term->sent--;
         again = false;
+        term->smallers++;
     }
     if (again) {
         /* The last batch did not reach the console: the same again. */
+        term->agains++;
     } else if (applied == term->sent) {
         if (term->prepared && term->prepared_room <= room && term->prepared_work <= work) {
             /* Made ahead: it is only sent. */
@@ -2334,6 +2354,7 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
                 reply->len = 1;
                 return;
             }
+            term->made_asked++;
             send_made(term, len, work - left);
         }
     } else {
@@ -3116,15 +3137,19 @@ static void watch(nesp_term_t *term, uint32_t now_ms)
     }
     term->watched_ms = now_ms;
     nesp_term_screen_t *screen = term->screen;
-    char line[112];
+    char line[176];
     snprintf(line, sizeof(line),
-             "term: %lu batches, %lu bytes; %lu lines behind, %u bytes waiting; demo %u a second",
+             "term: %lu batches, %lu bytes; %lu asked, %lu again, %lu smaller, %lu made when asked; "
+             "%lu lines behind, %u bytes waiting; demo %u a second",
              (unsigned long)term->batches, (unsigned long)term->bytes,
+             (unsigned long)term->asks, (unsigned long)term->agains,
+             (unsigned long)term->smallers, (unsigned long)term->made_asked,
              (unsigned long)(screen->top - screen->console.at.shown),
              (unsigned)screen->waiting_count, (unsigned)term->demo_rate);
     hal->watch(hal->ctx, line);
     term->batches = 0;
     term->bytes = 0;
+    term->asks = term->agains = term->smallers = term->made_asked = 0;
 }
 
 static bool tick(void *ctx, uint32_t now_ms)

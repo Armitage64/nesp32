@@ -560,3 +560,24 @@ def test_a_page_on_a_slow_line_is_not_held(term):
         if shown_at is None and any(any(line) for line in console.ppu.lit()[:8]):
             shown_at = frame
     assert shown_at is not None and shown_at < 8, shown_at
+
+
+def test_the_line_being_typed_is_drawn_every_few_frames_not_every_character(term):
+    """Text a character a frame (a slow line, or a speed set) drew the
+    cursor's line again with each: at 2400 baud three times the bytes of
+    the same screen sent at once. Now at most every 6 frames; and all of
+    it in the end."""
+    console = Console(term)
+    terminal = Terminal()
+    console.settle()
+    text = b"one character a frame, as a slow line brings"
+    drawn = 0
+    for at in range(len(text)):
+        term.term_feed(text[at:at + 1])
+        terminal.feed(text[at:at + 1])
+        before = console.bytes
+        console.step()
+        drawn += console.bytes - before > 3     # more than the cursor moved (3 bytes)
+    console.settle()
+    same(console, terminal)
+    assert drawn <= len(text) // 6 + 2, drawn

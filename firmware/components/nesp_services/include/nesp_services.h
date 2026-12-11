@@ -637,6 +637,11 @@ typedef struct {
      * text is still coming: its colours are chosen from all of it, not
      * from its first lines and then again, the drawn text changing colour. */
     bool holding;
+    /* The frame (WRITES's count) now, and when the cursor's line was last
+     * drawn; and whether it waits to be drawn again. */
+    uint32_t frame;
+    uint32_t typing_drawn;
+    bool typing_waits;
     uint8_t row;                    /* the cursor */
     uint8_t column;
     uint8_t emulation;              /* NESP_TERM_*: what the cells' codes are */
@@ -704,6 +709,12 @@ typedef struct {
     /* Frames, counted by WRITES (the console asks once a frame): when text
      * last came, and when the last clear was put on the screen. */
     uint32_t frames;
+    /* For the watch: since its last line, WRITES asked, the last batch sent
+     * again, asked for again smaller, and a batch made when asked. */
+    uint32_t asks;
+    uint32_t agains;
+    uint32_t smallers;
+    uint32_t made_asked;
     uint32_t heard_frame;
     uint32_t held_from;
     uint32_t clears_seen;
