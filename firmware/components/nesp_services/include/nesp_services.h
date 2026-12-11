@@ -581,6 +581,7 @@ typedef struct {
     uint8_t sprite_palettes[4][3];
     bool settled;                   /* it has the whole screen; nothing changed since */
     uint32_t cleared;               /* the terminal's clears it has had (nesp_term_screen_t's) */
+    uint32_t wiped;                 /* and its wipes */
 } nesp_term_place_t;
 
 #define NESP_TERM_TILE_COLUMNS 30   /* a row of text's tiles: 240 pixels */
@@ -629,6 +630,9 @@ typedef struct {
      * came after the clear is drawn. */
     uint32_t clears;
     uint32_t clear_top;
+    /* Wipes: the settings screen opened or closed, the console's screen
+     * blanked at once, as a clear's is, before the other is drawn. */
+    uint32_t wipes;
     /* The page after a clear, held back (the clear itself shown) while its
      * text is still coming: its colours are chosen from all of it, not
      * from its first lines and then again, the drawn text changing colour. */
