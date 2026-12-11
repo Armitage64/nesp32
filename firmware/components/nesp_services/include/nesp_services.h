@@ -520,7 +520,7 @@ typedef struct {
 #define NESP_TERM_LINES (2 * NESP_TERM_ROWS)    /* the terminal's lines kept */
 #define NESP_TERM_WAITING 8192      /* bytes of text waiting for the terminal */
 #define NESP_TERM_RATE_FRAMES 32    /* frames the line's speed is measured over */
-#define NESP_TERM_TIMES 9           /* parts of its work timed for the watch */
+#define NESP_TERM_TIMES 17          /* parts of its work timed for the watch */
 
 /* What the terminal makes of the bytes that come (nesp_term_t's emulation). */
 #define NESP_TERM_PETSCII 0         /* a C64's: its cells are screen codes */
