@@ -23,7 +23,17 @@ typedef struct {
     uint32_t hunts;                 /* times the clock was changed for the other */
     uint8_t region;                 /* the console's clock (NESP_REGION_*), as heard */
     bool settled;                   /* a request has been good at it */
+    /* In the last window of LINK_TIMING_MS: the slowest of the services'
+     * ticks, how many took over LINK_TICK_LONG_US, and the slowest reply's
+     * making; and the window's number, new each window. */
+    uint32_t tick_max_us;
+    uint32_t ticks_long;
+    uint32_t feed_max_us;
+    uint32_t timing_window;
 } link_stats_t;
+
+#define LINK_TIMING_MS 2000
+#define LINK_TICK_LONG_US 2000
 
 /* Open the UART, so that TX rests at mark, at the link's rate for a console
  * of this region (NESP_REGION_*): the one last settled on. Call it before
