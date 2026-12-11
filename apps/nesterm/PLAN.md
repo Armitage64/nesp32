@@ -1003,6 +1003,22 @@ on hardware):
 - **Not yet**: on hardware; the time the choosing takes on a board; the
   background palettes' choosing knowing that sprites can show what they
   lack.
+- **On the MiSTer** (2026-12-11): colour good, and little enough of it
+  changing; drawing noticeably slower; and the old screen showed while
+  the new was drawn, after a clear and when the settings were opened or
+  closed. In the simulation, a clear wiped the old rows a few a batch (5
+  frames), and the settings had no clear at all (the old screen showed
+  for 43 frames opening them and 107 closing). Now a clear, and the
+  settings opened or closed (a wipe), blank the screen in one vblank: the
+  background palettes the background's colour and the sprites hidden;
+  the names are cleared unseen, and the palettes come back, chosen
+  afresh, with the new screen. Only the frame of the key itself shows the
+  old screen now (simulation). The palettes cost a clear 18 bytes more.
+- **Where a batch's bytes go**, RapidFire's session replayed: the text's
+  groups 42.5%; the row crossing the split, drawn again in the top table
+  at each step, 32.3%, and its names sent ahead, 13.7%; the sprites'
+  tiles 3.7% and their places 3.4%; the rest 4.4%. Making a batch on this
+  computer: median 83 us, the most 239 us (62 and 186 before sprites).
 
 ## ANSI, later
 

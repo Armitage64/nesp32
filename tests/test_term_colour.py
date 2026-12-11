@@ -280,3 +280,45 @@ def test_a_page_after_a_clear_is_drawn_once_all_of_it_has_come(term):
         assert recoloured(picture, after, console.ppu.background) == 0, frame
         picture = after
     assert differences(console.ppu, Shown(term)) == []
+
+
+def blank_soon(console, frames=3):
+    """The console's screen has nothing lit within so many frames."""
+    for _ in range(frames):
+        console.step()
+        if not any(any(line) for line in console.ppu.lit()):
+            return True
+    return False
+
+
+def colourful_page(seed):
+    rng = random.Random(seed)
+    out = bytearray()
+    for _ in range(20):
+        for _ in range(COLUMNS - 1):
+            out += bytes((rng.choice([WHITE, RED, YELLOW, LIGHT_BLUE, 0x1E, 0x9F, 0x81, 0x95]),
+                          rng.choice((0xA6, 0xA0, 0xB0))))
+        out.append(RETURN)
+    return bytes(out)
+
+
+def test_a_clear_and_the_settings_blank_the_screen_at_once(term):
+    """On the MiSTer the old screen showed while the new was drawn, after a
+    clear (its rows wiped a few a frame) and the settings opened or closed
+    (drawn over it row by row). Now the screen goes blank at once (its
+    palettes the background's, its sprites hidden) before anything new."""
+    console = Console(term)
+    term.term_feed(colourful_page(1))
+    console.settle()
+    term.term_feed(bytes([CLR]) + colourful_page(2))
+    assert blank_soon(console), "the clear"
+    console.settle()
+    term.kbd_type(bytes((p.NESP_KEY_SELECT,)))
+    term.tick(5000)
+    assert blank_soon(console), "the settings opened"
+    console.settle()
+    term.kbd_type(bytes((p.NESP_KEY_ESCAPE,)))
+    term.tick(6000)
+    assert blank_soon(console), "the settings closed"
+    console.settle()
+    assert differences(console.ppu, Shown(term)) == []

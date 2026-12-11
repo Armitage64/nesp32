@@ -1701,15 +1701,36 @@ static bool any_sprite(const nesp_term_console_t *console)
 /* A clear of the terminal's screen, on the console's: once it shows the
  * line that was at the top then, every row's names cleared, before any of
  * what came after is drawn (which would otherwise come a line at a time
- * over what was there). True once it has had it, or need not yet. */
+ * over what was there); and a wipe, the same at once. The screen goes
+ * blank in one vblank: its palettes all the background's colour and its
+ * sprites hidden (the names take some frames, 4 rows a batch); the
+ * palettes come back, chosen afresh, with what is drawn after. True once
+ * it has had it, or need not yet. */
 static bool send_clear(nesp_term_screen_t *screen, batch_t *batch)
 {
     nesp_term_console_t *console = &screen->console;
-    if (console->at.cleared == screen->clears || console->at.shown < screen->clear_top
-        || screen->menu_on) {
+    bool clear = console->at.cleared != screen->clears && console->at.shown >= screen->clear_top
+                 && !screen->menu_on;
+    bool wipe = console->at.wiped != screen->wipes;
+    if (!clear && !wipe) {
         return true;
     }
-    if (console->at.shown == screen->clear_top) {
+    if (wipe || console->at.shown == screen->clear_top) {
+        bool coloured = false;
+        for (unsigned at = 0; at < 4; at++) {
+            for (unsigned place = 0; place < 3; place++) {
+                coloured |= console->at.palettes[at][place] != NO_COLOUR;
+            }
+        }
+        if (coloured) {
+            uint8_t blank[15];
+            memset(blank, BACKGROUND, sizeof(blank));
+            if (copy(batch, NESP_TERM_RUN_COPY, PALETTE + 1, blank, sizeof(blank))
+                < sizeof(blank)) {
+                return false;
+            }
+            memset(console->at.palettes, NO_COLOUR, sizeof(console->at.palettes));
+        }
         if (any_sprite(console)) {
             if (!fits(batch, 1, 0)) {
                 return false;
@@ -1737,7 +1758,10 @@ static bool send_clear(nesp_term_screen_t *screen, batch_t *batch)
             console->done[row] = 0;
         }
     }
-    console->at.cleared = screen->clears;
+    if (clear) {
+        console->at.cleared = screen->clears;
+    }
+    console->at.wiped = screen->wipes;
     return true;
 }
 
@@ -2197,6 +2221,7 @@ static void forget_console(nesp_term_screen_t *screen)
     console->at.shown = screen->top;
     memset(console->at.palettes, NO_COLOUR, sizeof(console->at.palettes));
     console->at.palettes[0][0] = FIRST_COLOUR;
+    console->at.wiped = screen->wipes;  /* blank already */
     memset(console->at.sprite_palettes, NO_COLOUR, sizeof(console->at.sprite_palettes));
     console->at.sprite_palettes[0][2] = FIRST_COLOUR;  /* the cursor's */
     memset(console->sprites, 0, sizeof(console->sprites));
@@ -2711,7 +2736,8 @@ static void menu_open(nesp_term_t *term)
 {
     term->screen->menu_on = true;
     /* Drawn again even if its text is what it was when last shown: the
-     * console shows the terminal's now. */
+     * console shows the terminal's now, which goes first. */
+    term->screen->wipes++;
     term->screen->console.at.settled = false;
     term->menu_said[0] = '\0';
     if (!item_there(term, term->menu_item)) {
@@ -2730,6 +2756,7 @@ static void menu_close(nesp_term_t *term)
         clear_screen(screen);
     }
     screen->menu_on = false;
+    screen->wipes++;
     screen->console.at.settled = false;
     settings_keep(term);
     pump(term);

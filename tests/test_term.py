@@ -272,7 +272,9 @@ def test_a_cleared_screen_costs_a_few_fills(term):
     terminal.feed(b"\x0c")
     console.settle()
     same(console, terminal)
-    assert console.bytes - before < 4 * ROWS + 16
+    # A fill a row, and the palettes blanked first (18 bytes), so that it
+    # goes in one vblank.
+    assert console.bytes - before < 4 * ROWS + 18 + 16
 
 
 def test_backspace_and_wrap(term):
