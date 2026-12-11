@@ -396,6 +396,23 @@ extern "C" void app_main(void)
             radio_set_battery(level >= 0 && level <= 100 ? (uint8_t)level : 0xFF);
             battery(level);
         }
+        {
+            // The link's slowest tick and reply of its last window, once
+            // a window, when either was long: logged here, not by the link
+            // task, which would keep the console waiting while it prints.
+            static uint32_t timing_seen;
+            link_stats_t timing;
+            link_stats(&timing);
+            if (timing.timing_window != timing_seen) {
+                timing_seen = timing.timing_window;
+                if (timing.tick_max_us > LINK_TICK_LONG_US
+                    || timing.feed_max_us > LINK_TICK_LONG_US) {
+                    ESP_LOGI("link", "slowest tick %lu us, %lu over %u us; slowest reply made in %lu us",
+                             (unsigned long)timing.tick_max_us, (unsigned long)timing.ticks_long,
+                             (unsigned)LINK_TICK_LONG_US, (unsigned long)timing.feed_max_us);
+                }
+            }
+        }
         if (now - report_at >= REPORT_MS) {
             // For whoever is watching the log: what the two busy tasks
             // have left of their stacks, and what memory there is.
