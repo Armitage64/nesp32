@@ -106,8 +106,26 @@ line of it, and the demo waits for it (`PLAN.md`, "How fast").
 - Messages before the nesp32 answers (`NO ANSWER FROM THE NESP32`, `THE
   NESP32 NEEDS AN UPDATE`, `NESTERM NEEDS A BLUETOOTH KEYBOARD`): the
   screen stays blank.
-- Colour proper, more than a colour a square (`PLAN.md`, "Colour"); the
-  background's colour as a setting.
+- The background's colour as a setting. (Colour proper and colour
+  sprites are built: `PLAN.md`, "Colour".)
+- The settings screen:
+  - The demo text taken out, and its item: no longer needed, and offline
+    Escape starts and stops it, so a stray Escape (or a keyboard
+    reconnecting) starts it unasked.
+  - The help line at the bottom taken out.
+  - Speed's "As fast as it draws" called "Maximum".
+  - Opened while connected, "Back to the terminal" chosen first, not
+    "Hang up".
+  - Taking an entry out of the phone book shown on the screen, and done
+    with the controller too: now only the keyboard's Delete does it, on
+    the entry, and nothing says so.
+- Speed set to 9600 draws slower than "As fast as it draws" (RapidFire's
+  rf3: 352 frames, 211 at full speed, simulated), the colours chosen
+  again as a page trickles in (`PLAN.md`, "Speed set"). Not a problem
+  at full speed.
+- The board's ticks still reach some 28 ms now and then (choosing the
+  palettes, searching the tiles), and a request in one waits: split
+  them over ticks.
 - A real NES since phase 1; and the bridge with a real BBS in Mesen.
 - The settings screen's colours and Backspace's code.
 - ANSI and VT100, the cartridge, 80 columns and SSH: the plan's later
