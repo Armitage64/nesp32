@@ -1091,11 +1091,11 @@ static bool send_line(nesp_term_screen_t *screen, batch_t *batch, unsigned shown
         if (console->done[row] == line_key(screen, line, table)) {
             return true;
         }
-        if (screen->frame - screen->typing_drawn < TYPING_EVERY) {
+        if (screen->frame - console->at.typing_drawn < TYPING_EVERY) {
             screen->typing_waits = true;    /* not now: the batch is not the last */
             return true;
         }
-        screen->typing_drawn = screen->frame;
+        console->at.typing_drawn = screen->frame;
     }
     return send_tiles(screen, batch, line, table, console->names[row], false, &console->done[row]);
 }
@@ -2350,6 +2350,13 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
     uint8_t applied = request->data[0];
     size_t room = request->data[1];
     size_t work = request->data[2];
+    /* A board ticks between requests, and makes batches in its ticks: none
+     * is made while the console waits, which on a StickS3 kept it up to
+     * 24 ms, past its frame (and a line being typed, made so again and
+     * again, never reached it). Not the first, which no tick has had what
+     * it asks to make for. */
+    bool board = term->ticked && term->asked_work != 0;
+    term->ticked = false;
     term->asked_room = request->data[1];
     term->asked_work = request->data[2];
     if (room > NESP_TERM_ROOM_MAX) {
@@ -2376,7 +2383,7 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
         term->sent--;
         again = false;
         term->smallers++;
-        if (term->ticked) {
+        if (board) {
             /* Made in the next tick, for what it asks: making it now could
              * keep the console waiting past its frame. Nothing new now. */
             reply->data[0] = applied;
@@ -2398,11 +2405,11 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
             if (term->prepared) {
                 screen->console = screen->unprepared;   /* made for more than it asks */
                 term->prepared = false;
-                if (term->ticked) {
-                    reply->data[0] = applied;   /* made again in the next tick */
-                    reply->len = 1;
-                    return;
-                }
+            }
+            if (board) {
+                reply->data[0] = applied;   /* made in the next tick: nothing new now */
+                reply->len = 1;
+                return;
             }
             screen->before = screen->console;
             pump(term);
@@ -3209,6 +3216,18 @@ static void watch(nesp_term_t *term, uint32_t now_ms)
     term->batches = 0;
     term->bytes = 0;
     term->asks = term->agains = term->smallers = term->made_asked = 0;
+    if (screen->waiting_count > 0 || term->out_len > 0) {
+        /* Text not yet on the screen, or keys not yet sent: what holds it. */
+        snprintf(line, sizeof(line),
+                 "term held: menu %d, settled %d, prepared %d, holding %d, typing waits %d; "
+                 "top %lu, console %lu, before %lu; speed %u, allowance %lu; link %u, out %u",
+                 screen->menu_on, screen->console.at.settled, term->prepared, screen->holding,
+                 screen->typing_waits, (unsigned long)screen->top,
+                 (unsigned long)screen->console.at.shown, (unsigned long)screen->before.at.shown,
+                 (unsigned)term->settings.speed, (unsigned long)term->allowance,
+                 (unsigned)term->link, (unsigned)term->out_len);
+        hal->watch(hal->ctx, line);
+    }
 }
 
 static bool tick(void *ctx, uint32_t now_ms)
