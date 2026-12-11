@@ -6,19 +6,57 @@ screen is 40 columns by 25 rows, as a Commodore 64's is, drawn in CHR RAM
 with a font of its own, and the first BBSes it is for are the Commodore
 ones, which speak PETSCII. ANSI comes later.
 
-**Status: phases 1 to 3 built; a PETSCII BBS used over telnet on the
-MiSTer with SNAC; not yet tried on a real NES past phase 1.** On the
-MiSTer with SNAC and a StickS3 (2026-12-10): a 40-column C64 BBS called
-from the settings screen, its text drawn smoothly and quickly, its
-PETSCII art right (graphics, both character sets, the cursor's
-positioning), Select to the settings screen and back with the session
-going on, and the demo shown whole and in order at up to 960 characters
-a second. Since: colour's first version, a colour a square (phase 6),
-tried on the MiSTer and not good enough; then colour proper, each tile a
-picture in both planes (its steps 1 and 2, below), on the computer and
-py65 only. Not yet: ANSI and VT100 (phase 7), the
-cartridge (phase 8), 80 columns and SSH (the stretch goals), and the
-messages the ROM shows before the nesp32 answers.
+**Status (2026-12-11): phases 1 to 3 and colour (phase 6) built, used
+with PETSCII BBSes over telnet on the MiSTer with SNAC and a StickS3,
+and good there; not yet tried on a real NES past phase 1.** On the MiSTer
+(2026-12-10 and 11): C64 BBSes (RapidFire among them) called from the
+settings screen, their PETSCII art right in colour, little of it
+changing colour as it is drawn, at a good speed at Speed's Maximum;
+"everything worked perfectly" once the board's time was cut (below).
+Not yet: the tile fallback (colour proper's step 3), ANSI and VT100
+(phase 7), the cartridge (phase 8), 80 columns and SSH (the stretch
+goals), and the messages the ROM shows before the nesp32 answers.
+
+### Where it stands, and next (2026-12-11)
+
+Branch `nesterm`, pushed; no pull request yet (it needs a line in
+`CHANGELOG.md` under Unreleased, and `make test` and `make test-apps
+APPS=nesterm` run first). The firmware and the ROM go together: a ROM
+from before the colour sprites (`2423f50`) does not read the batches of
+a firmware after it.
+
+- **Built and good on the MiSTer**: colour proper (each tile a picture
+  in both planes, four held background palettes) with colour sprites
+  (6 a row, 62 in all: 95.5% of lit pixels in their own colour without
+  them, 99.8% with, simulated); a clear, and the settings opened or
+  closed, blank the screen at once; a page after a clear held until its
+  text stops coming, on a fast line only; white text on black; the
+  board's work a batch cut so that replies are in time (0 to 5
+  exchanges in 120 lost, from 17 to 37%).
+- **The settings screen**: no demo (it is the tests' alone), no help
+  line; Speed is Maximum, 300, 1200 or 2400 baud; opened while
+  connected it starts on Back to the terminal; a setting Left and Right
+  change shows between `<` and `>`; hints at the bottom on Connect and on
+  a phone book entry (Delete takes one out). Tested on the computer and
+  seen in Mesen; flashed and tried on the MiSTer only in part.
+- **To do**, in `README.md`, "Not done": the board's long ticks (a
+  frame or so in a hundred lost; the console's state copied in PSRAM to
+  take a lost batch back, most likely: undo from a record of changes
+  instead); the tile fallback; a real NES; messages before the nesp32
+  answers; the background's colour as a setting; ANSI, VT100, 80
+  columns, SSH, the cartridge.
+- **Speed-ups weighed and not done**: rendering off in the top border's
+  lines, for a longer vblank (the most, and the most risk); the row
+  crossing the split given the same tile numbers in both tables (up to
+  14% of the bytes of scrolling text); a shorter sprite run (3 to 4%).
+  The speed at Maximum was judged good enough.
+- **For looking at the board**: `firmware/deploy.sh watch` (safe, no
+  restart). TERM's line every 2 s says batches, bytes, WRITES asked,
+  sent again, asked again smaller, made when asked (0 on a board now),
+  lines behind and bytes waiting; `term held` says what holds text or
+  keys when any wait; the link's slowest tick and reply come from the
+  main loop when over 2 ms. The MiSTer's Bluetooth keyboard sometimes
+  fails to come back (`NimBLE ... status=13`), apart from NESterm.
 
 | Phase | What | Where it has run |
 |---|---|---|
@@ -27,12 +65,45 @@ messages the ROM shows before the nesp32 answers.
 | 2 | The terminal in PETSCII, telnet and raw TCP, the settings screen and phone book | the computer, Mesen (the bridge has a real socket), the MiSTer with a real BBS |
 | 3 | PETSCII's two character sets, drawn for 6 by 8 | py65 (every code of each font), Mesen, the MiSTer with a BBS's art |
 | 6 | Colour, version 1: a colour a square of 16 by 16 | the computer, Mesen, the MiSTer (not good enough) |
-| 6 | Colour proper, steps 1 and 2: up to 3 colours a square and 12 a screen | the computer, py65 |
+| 6 | Colour proper, steps 1 and 2: up to 3 colours a square and 12 a screen | the computer, py65, Mesen, the MiSTer (good) |
+| 6 | Colour sprites: the colours a square's palette lacks | the computer, py65, Mesen, the MiSTer (good) |
+| 6 | Colour proper, step 3: the fallback for a screen over a table's tiles | not built |
 
 ## What has been learned
 
 What the building and the trying showed, that the plan did not foresee or
 had wrong. Each is in its place below too.
+
+- **The board's time is the console's** (2026-12-11): the nesp32's link
+  task answers the console and runs the services' ticks too, and the
+  console waits a few milliseconds for a reply. Work that took 85 us a
+  tick on the computer took 10 to 28 ms on a StickS3 (its state in
+  PSRAM), and a third of the busy screens' exchanges were lost. What
+  fixed it: no batch made while the console waits (made ahead in the
+  tick; "nothing new" otherwise); each line's pixels counted once and
+  kept; nothing looked at again that has not changed. Measure on the
+  board (the watch line's counts) before believing the computer's
+  times; and log from another task, never the link's.
+- **Whatever a lost batch changed must go back with it.** When the
+  line being typed was last drawn was kept outside the console's state;
+  a lost batch left it as drawn, and the line waited, again and again,
+  for up to 50 s on the MiSTer.
+- **Colours chosen as a page comes change as it comes.** A BBS sends a
+  page in pieces; palettes chosen from its first lines were chosen again
+  as the rest came, and the drawn text changed colour. Holding the page
+  until its text stops coming helps only on a line faster than the
+  console draws; on a slow one (2400 baud) it held to its limit and
+  drew a third of the page anyway. Sprites lessen how often palettes
+  must change, but most of what is left is the art scrolling.
+- **A model is not the firmware.** A Python model of the colours said
+  sprites would change fewer pixels; the firmware's own code, measured,
+  changed about as many. Fixed palettes looked better than adaptive
+  until chosen from one BBS and measured on another. Measure the real
+  code, on data it was not tuned on.
+- **No Speed above what the console draws**: it draws some 120 to 370
+  characters a second, 1200 to 3600 baud's worth; 9600 could only slow
+  it (its pages trickled in and their colours were chosen again), and is
+  gone.
 
 - **The link cannot carry tiles** (phase 1, on a real NES): about 11
   bytes a character kept up with 1200 baud and no more. The console
