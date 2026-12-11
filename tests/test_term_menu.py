@@ -54,6 +54,15 @@ class Session:
                 return read_screen(self.console.ppu)
         raise AssertionError("still drawing")
 
+    def choose(self, start):
+        """Up, a line at a time, until the line that starts so is chosen."""
+        for _ in range(40):
+            line = self.line(start)
+            if line is not None and line.startswith("> "):
+                return
+            self.type(p.NESP_KEY_UP)
+        raise AssertionError("no line %r to choose" % start)
+
     def line(self, start):
         """The screen's line that starts so, after the marker's column."""
         for line in self.screen():
@@ -155,9 +164,8 @@ def test_ctrl_and_escape_open_it_and_escape_closes_it(session):
 def test_hang_up_from_it(session):
     online(session)
     session.press(SELECT)
-    for _ in range(7):
-        session.type(p.NESP_KEY_DOWN)
-    assert session.line("Hang up").startswith("> ")
+    assert session.line("Back to the terminal").startswith("> ")   # first, online
+    session.choose("Hang up")
     session.type(p.NESP_KEY_ENTER)
     assert session.stick.term_link == IDLE
     assert session.line("Connect") is not None
@@ -165,9 +173,7 @@ def test_hang_up_from_it(session):
 
 def test_the_phone_book_is_kept_and_an_entry_fills_in_its_settings(session, stick_factory):
     session.type(*"bbs.example")
-    for _ in range(9):
-        session.type(p.NESP_KEY_DOWN)
-    assert session.line("Save to the phone book").startswith("> ")
+    session.choose("Save to the phone book")
     session.type(p.NESP_KEY_ENTER)
     assert any(line.startswith("Saved.") for line in session.screen())
     assert any("bbs.example:23 PETSCII" in line for line in session.screen())
@@ -184,33 +190,29 @@ def test_the_phone_book_is_kept_and_an_entry_fills_in_its_settings(session, stic
     for _ in range(11):
         fresh.type(p.NESP_KEY_BACKSPACE)
     assert fresh.line("Host").rstrip() == "> Host"
-    fresh.type(p.NESP_KEY_UP, p.NESP_KEY_UP, p.NESP_KEY_UP, p.NESP_KEY_UP)
-    for _ in range(ITEMS_TO_FIRST_ENTRY):
-        fresh.type(p.NESP_KEY_DOWN)
-    assert fresh.line("bbs.example:23").startswith("> ")
+    fresh.choose("bbs.example:23")
     fresh.type(p.NESP_KEY_ENTER)
     assert fresh.line("Host").rstrip().endswith("bbs.example")
     assert fresh.line("Connect").startswith("> ")
 
 
-ITEMS_TO_FIRST_ENTRY = 11 + 4       # from the Host line, Up four times wraps to it
-
-
 def test_an_entry_can_be_taken_out(session):
     session.type(*"bbs.example")
-    for _ in range(9):
-        session.type(p.NESP_KEY_DOWN)
-    session.type(p.NESP_KEY_ENTER, p.NESP_KEY_DOWN, p.NESP_KEY_DOWN)
-    assert session.line("bbs.example:23").startswith("> ")
+    session.choose("Save to the phone book")
+    session.type(p.NESP_KEY_ENTER)
+    session.choose("bbs.example:23")
+    # On an entry, the screen says what Delete does.
+    assert any(line.startswith("Enter: call it. Delete: take it out.")
+               for line in session.screen())
     session.type(p.NESP_KEY_DELETE)
     assert any(line.startswith("  (empty)") for line in session.screen())
+    assert any(line.startswith("Taken out of the phone book.") for line in session.screen())
 
 
 def test_echo_shows_what_is_typed_at_once(session):
     online(session)
     session.press(SELECT)
-    for _ in range(5):
-        session.type(p.NESP_KEY_DOWN)
+    session.choose("Echo")
     session.type(p.NESP_KEY_RIGHT)              # echo on
     session.press(B)
     session.type("x")
@@ -221,8 +223,7 @@ def test_echo_shows_what_is_typed_at_once(session):
 def test_the_display_speed_holds_the_text_back(session):
     online(session)
     session.press(SELECT)
-    for _ in range(4):
-        session.type(p.NESP_KEY_DOWN)
+    session.choose("Speed")
     session.type(p.NESP_KEY_RIGHT)              # 300 baud: 30 characters a second
     session.press(B)
     stick = session.stick
@@ -237,3 +238,18 @@ def stick_factory():
     def make():
         return nesp.Stick()
     return make
+
+
+def test_no_demo_and_no_help_line(session):
+    """The demo is gone from the settings, offline Escape no longer starts
+    it, and the help line at the bottom is gone. Speed's first choice is
+    Maximum."""
+    screen = session.screen()
+    assert not any("Demo" in line for line in screen)
+    assert not any(line.startswith("Arrows:") for line in screen)
+    assert session.line("Speed").rstrip().endswith("Maximum")
+    session.type(p.NESP_KEY_ESCAPE)             # back to the terminal, offline
+    session.type(p.NESP_KEY_ESCAPE)             # once started the demo
+    for _ in range(120):
+        session.frames()
+    assert not any(line.strip() for line in session.screen()[:5]), "something typed itself"

@@ -106,7 +106,6 @@ static const char demo_text[] =
     "\xAD" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xC0" "\xBD\r\n"
     "\x9A" "\r\n";
 
-static const uint16_t demo_rates[] = {120, 240, 480, 960};
 #define DEMO_RATE 240               /* 2400 baud */
 #define DEMO_AHEAD 256              /* the most it keeps waiting for the terminal */
 
@@ -2648,7 +2647,7 @@ static void connection(nesp_term_t *term)
  * console draws. */
 static const uint16_t speeds[] = {0, 30, 120, 240, 960};
 static const char *const speed_names[] = {
-    "As fast as it draws", "300 baud", "1200 baud", "2400 baud", "9600 baud",
+    "Maximum", "300 baud", "1200 baud", "2400 baud", "9600 baud",
 };
 #define SPEEDS (sizeof(speeds) / sizeof(*speeds))
 
@@ -2656,7 +2655,7 @@ static const char *const speed_names[] = {
 enum {
     ITEM_HOST, ITEM_PORT, ITEM_PROTOCOL, ITEM_EMULATION, ITEM_SPEED,
     ITEM_ECHO, ITEM_ENTER,
-    ITEM_CONNECT, ITEM_BACK, ITEM_SAVE, ITEM_DEMO,
+    ITEM_CONNECT, ITEM_BACK, ITEM_SAVE,
     ITEM_ENTRY,                     /* and one for each of the book's entries */
     ITEMS = ITEM_ENTRY + NESP_TERM_BOOK,
 };
@@ -2665,7 +2664,7 @@ enum {
 
 static const char *const item_names[ITEM_ENTRY] = {
     "Host", "Port", "Protocol", "Terminal", "Speed", "Echo", "Enter",
-    "Connect", "Back to the terminal", "Save to the phone book", "Demo text",
+    "Connect", "Back to the terminal", "Save to the phone book",
 };
 
 /* A controller's buttons, as WRITES brings them. */
@@ -2691,9 +2690,6 @@ static unsigned item_row(unsigned item)
 
 static bool item_there(const nesp_term_t *term, unsigned item)
 {
-    if (item == ITEM_DEMO) {
-        return term->link == NESP_TERM_IDLE;
-    }
     if (item >= ITEM_ENTRY) {
         return item - ITEM_ENTRY < term->settings.count;
     }
@@ -2784,9 +2780,12 @@ static void menu_draw(nesp_term_t *term)
     if (settings->count == 0) {
         menu_text(screen, 17, 2, "(empty)", false);
     }
-    menu_text(screen, ROW_SAID, 0, term->menu_said, false);
-    menu_text(screen, 24, 0, "Arrows: choose, change. Enter, A: do it", false);
     unsigned item = term->menu_item;
+    /* What was said, or on a phone book entry what can be done with it. */
+    menu_text(screen, ROW_SAID, 0,
+              term->menu_said[0] || item < ITEM_ENTRY ? term->menu_said
+                                                      : "Enter: call it. Delete: take it out.",
+              false);
     screen->menu_cells[item_row(item)][0] = '>';
     screen->menu_cursor = item == ITEM_HOST || item == ITEM_PORT;
     screen->menu_row = (uint8_t)item_row(item);
@@ -2827,7 +2826,9 @@ static void menu_open(nesp_term_t *term)
     term->screen->wipes++;
     term->screen->console.at.settled = false;
     term->menu_said[0] = '\0';
-    if (!item_there(term, term->menu_item)) {
+    if (term->link != NESP_TERM_IDLE) {
+        term->menu_item = ITEM_BACK;    /* online: back to it, not hang up, first */
+    } else if (!item_there(term, term->menu_item)) {
         term->menu_item = ITEM_HOST;
     }
     menu_draw(term);
@@ -2856,6 +2857,7 @@ static void menu_move(nesp_term_t *term, int step)
         item = (item + ITEMS + (unsigned)step) % ITEMS;
     } while (!item_there(term, item));
     term->menu_item = (uint8_t)item;
+    term->menu_said[0] = '\0';         /* what was said was of the line left */
 }
 
 static void menu_change(nesp_term_t *term, int step)
@@ -2934,11 +2936,6 @@ static void menu_do(nesp_term_t *term)
         return;
     case ITEM_SAVE:
         menu_save(term);
-        return;
-    case ITEM_DEMO:
-        menu_close(term);
-        term->demo_rate = DEMO_RATE;
-        term->demo_started = false;
         return;
     default:
         break;
@@ -3167,21 +3164,8 @@ static void keys(nesp_term_t *term)
             continue;
         }
         /* Online, what is typed goes to the server, whose echo brings it
-         * back. Otherwise it comes to the screen as an echo would; and
-         * Escape and F1 to F4 are the demo's. */
+         * back. Otherwise it comes to the screen as an echo would. */
         bool online = term->link == NESP_TERM_ONLINE;
-        if (!online && !with_ctrl && !with_alt) {
-            if (key == NESP_KEY_ESCAPE) {
-                term->demo_rate = term->demo_rate ? 0 : DEMO_RATE;
-                term->demo_started = false;
-                continue;
-            }
-            if (key >= NESP_KEY_F1 && key <= NESP_KEY_F4) {
-                term->demo_rate = demo_rates[key - NESP_KEY_F1];
-                term->demo_started = false;
-                continue;
-            }
-        }
         uint8_t bytes[2];
         size_t len = key_bytes(term, key, with_ctrl, with_alt, bytes);
         if (online) {
@@ -3288,7 +3272,7 @@ void nesp_term_service(nesp_service_t *service, nesp_term_t *term, const nesp_ha
 {
     memset(term, 0, sizeof(*term));
     term->hal = hal;
-    term->demo_first = DEMO_RATE;
+    term->demo_first = 0;           /* the demo is the tests' alone (host_term_demo) */
     term->menu_first = true;
     term->settings.now.port = 23;
     memset(service, 0, sizeof(*service));
