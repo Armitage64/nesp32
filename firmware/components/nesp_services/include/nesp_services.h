@@ -582,6 +582,9 @@ typedef struct {
     bool settled;                   /* it has the whole screen; nothing changed since */
     uint32_t cleared;               /* the terminal's clears it has had (nesp_term_screen_t's) */
     uint32_t wiped;                 /* and its wipes */
+    /* The frame the cursor's line was last drawn in a batch: taken back
+     * with a batch that did not reach the console, as the rest is. */
+    uint32_t typing_drawn;
 } nesp_term_place_t;
 
 #define NESP_TERM_TILE_COLUMNS 30   /* a row of text's tiles: 240 pixels */
@@ -657,7 +660,6 @@ typedef struct {
     /* The frame (WRITES's count) now, and when the cursor's line was last
      * drawn; and whether it waits to be drawn again. */
     uint32_t frame;
-    uint32_t typing_drawn;
     bool typing_waits;
     uint8_t row;                    /* the cursor */
     uint8_t column;
@@ -730,7 +732,7 @@ typedef struct {
     uint32_t frames;
     /* For the watch: since its last line, WRITES asked, the last batch sent
      * again, asked for again smaller, and a batch made when asked. */
-    bool ticked;                    /* a board's: ticks come, and batches are made in them */
+    bool ticked;                    /* a tick since the last WRITES: a board's, batches made in them */
     uint32_t asks;
     uint32_t agains;
     uint32_t smallers;
