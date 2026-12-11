@@ -13,26 +13,27 @@ share.
 
 ## Status
 
-Phases 1 to 3 of the plan: the screen drawn by the console, the
-terminal in PETSCII over telnet with its settings screen and phone book,
-and PETSCII's two character sets, graphics and all, drawn for 6 by 8
-(`fonts/`; `make fonts` draws them to `build/fonts.png`). A C64 BBS's
-art shows right on the MiSTer with SNAC, in one colour; colour's first
-version is built since, a colour for each square of 16 by 16 pixels,
-two to a screen well (`PLAN.md`, "Colour"). What the building and
-trying taught is in `PLAN.md`, "What has been learned".
+Phases 1 to 3 of the plan and colour: the screen drawn by the console,
+the terminal in PETSCII over telnet with its settings screen and phone
+book, PETSCII's two character sets, graphics and all, drawn for 6 by 8
+(`fonts/`; `make fonts` draws them to `build/fonts.png`), and colour:
+each tile a picture of its own, four palettes held, and sprites for the
+colours a square's palette lacks. C64 BBSes' art shows right, in colour,
+on the MiSTer with SNAC (2026-12-11). Where it stands and what is next:
+`PLAN.md`, "Where it stands, and next"; what the building and trying
+taught: `PLAN.md`, "What has been learned".
 
 | Part | State |
 |---|---|
 | TERM's screen in the firmware | tested on the computer (`tests/test_term.py` at the top of nesp32) |
 | The ROM against it | tested on py65 over the simulated line: its drawing byte for byte against the model of it, and the screen against the text; run in Mesen through the bridge at 240 to 960 characters a second, where the text is drawn right and whole |
 | A real NES | phase 1 ran there, too slow and out of order (`PLAN.md`, "How fast"); phase 1b, the console drawing, not tried yet |
-| The MiSTer with SNAC | with a StickS3 (2026-12-10): the demo drawn and scrolled smoothly, whole and in order at 120 to 960 characters a second; a C64 BBS over telnet, its art right in one colour |
+| The MiSTer with SNAC | with a StickS3 (2026-12-10): the demo drawn and scrolled smoothly, whole and in order at 120 to 960 characters a second; a C64 BBS over telnet, its art right in one colour. 2026-12-11: C64 BBSes' art in colour, with sprites, right and steady; clears and the settings blank the screen at once; the board's replies in time (0 to 5 exchanges in 120 lost) |
 | PETSCII | the interpreter and the keyboard's codes, tested on the computer (`tests/test_term_petscii.py`); a 40-column PETSCII BBS on the MiSTer: its text, its art and the cursor's positioning right, once the BBS's change of character set was taken as a C64 takes it |
 | The PETSCII fonts | both sets drawn (`fonts/petscii-upper.txt`, `petscii-lower.txt`), the ROM's drawing of every code of each font byte for byte as the model's (py65), the demo's box of graphics in Mesen, a BBS's art on the MiSTer |
-| Colour, version 1 | tested on the computer (`tests/test_term_colour.py`) and the demo in Mesen; not yet on hardware |
+| Colour | colour proper and colour sprites: tested on the computer (`tests/test_term_colour.py`), py65 (the ROM's sprites against the model) and Mesen; good on the MiSTer with SNAC (2026-12-11). The fallback for a screen over a table's tiles not built |
 | Telnet and raw TCP | tested on the computer against a stand-in BBS (`tests/test_term_telnet.py`); a real BBS on the MiSTer with SNAC and a StickS3 (2026-12-10); in Mesen through the bridge, on a socket of the computer's |
-| The settings screen and phone book | tested on the computer (`tests/test_term_menu.py`) and in Mesen; on the MiSTer with SNAC, Select opened it and the session went on after it (2026-12-10) |
+| The settings screen and phone book | tested on the computer (`tests/test_term_menu.py`) and in Mesen; on the MiSTer with SNAC, Select opened it and the session went on after it (2026-12-10), Ctrl-Esc too (2026-12-11). Its changes of 2026-12-11 (no demo, Maximum to 2400 baud, `<` and `>`, hints) on the computer and in Mesen |
 
 ## Building
 
