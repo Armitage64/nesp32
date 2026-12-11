@@ -13,6 +13,7 @@ from term_ppu import (COLUMNS, ROWS, SPLIT_LINE, Ppu, Terminal, differences, exp
 TERM = p.NESP_SVC_TERM
 ROOM = 36                           # what NESterm's ROM asks for
 WORK = 8                            # tiles: what NESterm's ROM asks for
+HOLD_QUIET = 15                     # frames a page after a clear waits for more of its text
 
 
 class Console:
@@ -53,12 +54,19 @@ class Console:
         return True
 
     def settle(self, most=2000, check=None):
-        """Frames until there is nothing more: how many."""
+        """Frames until there is nothing more: how many. A page after a
+        clear is held while its text may still be coming (HOLD_QUIET
+        frames), so nothing for a frame is not yet the end."""
+        quiet = 0
         for frame in range(most):
-            if not self.step():
-                return frame
-            if check:
-                check(self)
+            if self.step():
+                quiet = 0
+                if check:
+                    check(self)
+                continue
+            quiet += 1
+            if quiet > HOLD_QUIET:
+                return frame - HOLD_QUIET
         raise AssertionError("still sending after %d frames" % most)
 
 
@@ -82,7 +90,7 @@ def test_the_fixed_part_first_then_an_empty_screen(term):
     console = Console(term)
     console.settle()
     ppu = console.ppu
-    assert ppu.background == 0x0F and ppu.text_colour == 0x21    # black, light blue
+    assert ppu.background == 0x0F and ppu.text_colour == 0x30    # black, white
     assert bytes(ppu.vram[0x23C0:0x2400]) == bytes(64)     # every square palette 0
     assert ppu.scroll == 0
     assert ppu.border_clear()
@@ -501,8 +509,7 @@ def test_a_clear_clears_the_screen_before_what_comes_after_is_drawn(term):
     terminal = Terminal()
     terminal.feed(b"new")
     for _ in range(200):
-        if not console.step():
-            break
+        console.step()
         lit = console.ppu.lit()
         if any(any(line) for line in lit[:8]):          # the new text shows
             assert not any(any(line) for line in lit[8:]), "the old text is still there"

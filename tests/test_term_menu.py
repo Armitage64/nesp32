@@ -105,6 +105,18 @@ def test_connect_calls_and_shows_the_terminal(session):
     assert any("CONNECTED" in line for line in session.screen())
 
 
+def test_the_settings_screen_shows_again_when_opened_again_unchanged(session):
+    """Closed and opened with nothing in it changed: still drawn again,
+    over the terminal's screen."""
+    assert session.line("Host") is not None
+    session.press(B)
+    assert not session.stick.term_menu_on
+    assert session.line("Host") is None
+    session.press(SELECT)
+    assert session.stick.term_menu_on
+    assert session.line("Host") is not None
+
+
 def online(session):
     stick = session.stick
     stick.term_settings_first(False)

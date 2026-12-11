@@ -856,15 +856,31 @@ Mesen or hardware):
     are cleared, before the colours change and before what came after it
     is drawn.
   - **Ctrl-Escape's settings screen did not show**, though it was open.
-    It draws right on the computer; the likeliest cause is the nesp32
-    too slow to make a batch with the whole screen changed, missing its
-    reply each time, and the smaller batch asked for again no quicker to
-    make. Now the next batch is made ahead, in the tick a board gives
-    the services after each reply (the console asks for no more until its
-    next frame), and WRITES only sends it; made again only if the console
-    asks for less than it was made for.
-  - **The background is black**, not a C64's blue, as asked. A C64's
-    black text, on it, does not show, as its blue does not on a C64.
+    The next batch is now made ahead, in the tick a board gives the
+    services after each reply, and WRITES only sends it; made again only
+    if the console asks for less than it was made for. After that
+    Ctrl-Escape worked on the MiSTer with a Bluetooth keyboard, and not
+    in Mesen: there the settings screen, closed and opened again with
+    nothing in it changed, was not drawn at all (it was marked to be
+    drawn only when its text changed). Fixed, and seen in Mesen.
+  - **The background is black**, not a C64's blue, as asked, and the
+    text starts white (as asked, since light blue is dim on black). A
+    C64's black text does not show on it.
+  - **PETSCII screens changed colour as they were drawn.** A BBS sends a
+    page in pieces (RapidFire's first: 512 bytes, then 484 bytes 137 ms
+    later), and the console began at the first: the palettes were chosen
+    from the page's first lines, drawn, and chosen again as the rest
+    came, the drawn text taking the new colours until its tiles were
+    drawn again. Now, after a clear, the clear is shown at once and the
+    page is held until its text has stopped coming for 15 frames, or 90
+    at most; then its colours are chosen from all of it. Pixels that
+    changed from one colour to another while RapidFire's captured
+    screens were drawn, fed 120 bytes a frame, frames that scroll left
+    out, without the hold and with it: 18,393 and 875; 20,718 and 456;
+    28,221 and 713; 9,620 and 9,046; 34,704 and 34,052. What is left in
+    the last two is the palettes chosen again as art longer than the
+    screen scrolls: one change, then some 20 frames while the tiles that
+    had the old palette are drawn again. In the simulation only.
 - **The Plus2 has no PSRAM**: its 38 KB come from internal RAM, if it
   has them; not tried.
 - **Not yet: the fallback.** A screen over a table's tiles leaves the

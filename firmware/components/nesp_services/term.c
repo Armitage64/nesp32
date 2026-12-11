@@ -63,10 +63,15 @@ _Static_assert(NESP_TERM_CODES == 4, "4 characters of 6 are 3 tiles of 8");
 #define ROOM_LEAST (GROUP_HEAD + NESP_TERM_GROUP_BYTES + 2)
 #define BLANK 0x20                  /* the code of a space, ASCII's and a C64's screen code alike */
 #define NO_CURSOR 0xFF
-#define BACKGROUND 0x0F             /* black; the text starts light blue, as a C64's */
-#define TEXT 0x21
-#define LIGHT_BLUE 14               /* a C64's colour as it starts: TEXT */
+#define BACKGROUND 0x0F             /* black; the text starts white, to be read on it */
+#define TEXT 0x30
+#define FIRST_COLOUR 1              /* a C64's white: TEXT */
 #define WATCH_MS 2000
+/* A page after a clear is held until its text has stopped coming for so
+ * many frames (RapidFire's came in two pieces 137 ms apart), or at most
+ * so many. */
+#define HOLD_QUIET 15
+#define HOLD_MOST 90
 
 /* The demo's text, typed again and again. */
 static const char demo_text[] =
@@ -189,7 +194,7 @@ static unsigned mark_row(uint32_t shown)
 /* --- the fixed part, sent first ------------------------------------------------ */
 
 static const uint8_t palette[32] = {
-    BACKGROUND, TEXT, BACKGROUND, BACKGROUND,   /* palette 0: light blue, as a C64 starts */
+    BACKGROUND, TEXT, BACKGROUND, BACKGROUND,   /* palette 0: white, the text's first colour */
     BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND,
     BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND,
     BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND,
@@ -307,12 +312,12 @@ static void line_groups(const nesp_term_screen_t *screen, uint32_t line,
     memcpy(want, screen->cells[line % NESP_TERM_LINES], NESP_TERM_COLUMNS);
 }
 
-/* Each cell's colour, a C64's: the settings screen's are all light blue. */
+/* Each cell's colour, a C64's: the settings screen's are all white. */
 static void line_colours(const nesp_term_screen_t *screen, uint32_t line,
                          uint8_t colours[NESP_TERM_COLUMNS])
 {
     for (unsigned column = 0; column < NESP_TERM_COLUMNS; column++) {
-        colours[column] = screen->menu_on ? LIGHT_BLUE
+        colours[column] = screen->menu_on ? FIRST_COLOUR
                                           : screen->colours[line % NESP_TERM_LINES][column] & 15;
     }
 }
@@ -1205,8 +1210,13 @@ static bool make_runs(nesp_term_screen_t *screen, batch_t *batch)
 {
     nesp_term_console_t *console = &screen->console;
     /* A clear before the colours: the old text would change colour first. */
-    if (!send_setup(console, batch) || !send_clear(screen, batch) || !send_font(screen, batch)
-        || !send_colours(screen, batch)) {
+    if (!send_setup(console, batch) || !send_clear(screen, batch)) {
+        return false;
+    }
+    if (screen->holding && console->at.cleared == screen->clears && !screen->menu_on) {
+        return false;               /* the page's text still coming: nothing of it yet */
+    }
+    if (!send_font(screen, batch) || !send_colours(screen, batch)) {
         return false;
     }
     for (;;) {
@@ -1534,6 +1544,16 @@ static void pump(nesp_term_t *term)
     if (put_any) {
         screen->console.at.settled = false;
     }
+    if (screen->clears != term->clears_seen) {
+        term->clears_seen = screen->clears;
+        term->held_from = term->frames;
+        term->hold_on = true;
+    }
+    if (term->hold_on && (term->frames - term->held_from >= HOLD_MOST
+                          || term->frames - term->heard_frame >= HOLD_QUIET)) {
+        term->hold_on = false;
+    }
+    screen->holding = term->hold_on;
 }
 
 size_t nesp_term_room(const nesp_term_t *term)
@@ -1555,6 +1575,7 @@ size_t nesp_term_feed(nesp_term_t *term, const uint8_t *data, size_t len)
         screen->waiting_count++;
     }
     if (len > 0) {
+        term->heard_frame = term->frames;
         pump(term);
     }
     return len;
@@ -1568,12 +1589,12 @@ static void forget_console(nesp_term_screen_t *screen)
 {
     nesp_term_console_t *console = &screen->console;
     /* Blank: its tiles' pictures are, its names 0, every square palette 0,
-     * which is light blue (the setup's). */
+     * which is white (the setup's). */
     memset(console, 0, sizeof(*console));
     console->at.cursor_y = NO_CURSOR;
     console->at.shown = screen->top;
     memset(console->at.palettes, NO_COLOUR, sizeof(console->at.palettes));
-    console->at.palettes[0][0] = LIGHT_BLUE;
+    console->at.palettes[0][0] = FIRST_COLOUR;
     screen->before = *console;
 }
 
@@ -1644,6 +1665,7 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
         reply->status = NESP_ST_BAD_ARG;
         return;
     }
+    term->frames++;
     bool again = applied == (uint8_t)(term->sent - 1) && term->batch_len > 0;
     if (again && ((size_t)term->batch_len - 1 > room || term->batch_work > work)) {
         /* The last batch did not reach the console, and it asks for less:
@@ -1830,7 +1852,7 @@ bool nesp_term_connect(nesp_term_t *term, const char *host, uint16_t port, uint8
     term->screen->lower = false;
     term->screen->locked = false;
     term->screen->reversed = false;
-    term->screen->colour = LIGHT_BLUE;
+    term->screen->colour = FIRST_COLOUR;
     term->demo_rate = 0;
     char line[48];                  /* a line of the screen, and room to spare */
     snprintf(line, sizeof(line), "CONNECTING TO %.24s:%u", host, (unsigned)port);
@@ -2078,6 +2100,9 @@ static void settings_keep(nesp_term_t *term)
 static void menu_open(nesp_term_t *term)
 {
     term->screen->menu_on = true;
+    /* Drawn again even if its text is what it was when last shown: the
+     * console shows the terminal's now. */
+    term->screen->console.at.settled = false;
     term->menu_said[0] = '\0';
     if (!item_there(term, term->menu_item)) {
         term->menu_item = ITEM_HOST;
@@ -2495,8 +2520,8 @@ static void activate(void *ctx)
         }
         memset(term->screen, 0, sizeof(*term->screen));
         memset(term->screen->cells, BLANK, sizeof(term->screen->cells));
-        memset(term->screen->colours, LIGHT_BLUE, sizeof(term->screen->colours));
-        term->screen->colour = LIGHT_BLUE;
+        memset(term->screen->colours, FIRST_COLOUR, sizeof(term->screen->colours));
+        term->screen->colour = FIRST_COLOUR;
         term->screen->emulation = term->emulation;
     }
     forget_console(term->screen);
@@ -2504,6 +2529,9 @@ static void activate(void *ctx)
     term->batch_len = 0;
     term->prepared = false;
     term->asked_room = term->asked_work = 0;
+    term->clears_seen = term->screen->clears;
+    term->hold_on = false;
+    term->screen->holding = false;
     term->demo_rate = term->demo_first;
     term->demo_started = false;
     /* The settings screen first, unless a connection is up: drawn at the
