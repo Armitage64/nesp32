@@ -516,6 +516,7 @@ typedef struct {
 #define NESP_TERM_CODES 4           /* characters in a group */
 #define NESP_TERM_LINES (2 * NESP_TERM_ROWS)    /* the terminal's lines kept */
 #define NESP_TERM_WAITING 8192      /* bytes of text waiting for the terminal */
+#define NESP_TERM_RATE_FRAMES 32    /* frames the line's speed is measured over */
 
 /* What the terminal makes of the bytes that come (nesp_term_t's emulation). */
 #define NESP_TERM_PETSCII 0         /* a C64's: its cells are screen codes */
@@ -685,6 +686,9 @@ typedef struct {
     uint32_t held_from;
     uint32_t clears_seen;
     bool hold_on;
+    /* Bytes of text that came in each of the last frames, by frame % this:
+     * how fast the line is. */
+    uint16_t came[NESP_TERM_RATE_FRAMES];
     /* Text that types itself, for trying the screen with nothing behind it:
      * so many characters a second, 0 for none. */
     uint16_t demo_rate;

@@ -72,6 +72,10 @@ _Static_assert(NESP_TERM_CODES == 4, "4 characters of 6 are 3 tiles of 8");
  * so many. */
 #define HOLD_QUIET 15
 #define HOLD_MOST 90
+/* Only on a line faster than the console draws (some 6 characters a frame,
+ * a PETSCII screen's colour codes besides): slower, the page would be held
+ * to its end for nothing, as at 2400 baud (4 bytes a frame). */
+#define HOLD_FAST (8 * NESP_TERM_RATE_FRAMES)
 
 /* The demo's text, typed again and again. */
 static const char demo_text[] =
@@ -1547,7 +1551,11 @@ static void pump(nesp_term_t *term)
     if (screen->clears != term->clears_seen) {
         term->clears_seen = screen->clears;
         term->held_from = term->frames;
-        term->hold_on = true;
+        unsigned came = 0;
+        for (unsigned at = 0; at < NESP_TERM_RATE_FRAMES; at++) {
+            came += term->came[at];
+        }
+        term->hold_on = came >= HOLD_FAST;
     }
     if (term->hold_on && (term->frames - term->held_from >= HOLD_MOST
                           || term->frames - term->heard_frame >= HOLD_QUIET)) {
@@ -1576,6 +1584,8 @@ size_t nesp_term_feed(nesp_term_t *term, const uint8_t *data, size_t len)
     }
     if (len > 0) {
         term->heard_frame = term->frames;
+        uint16_t *came = &term->came[term->frames % NESP_TERM_RATE_FRAMES];
+        *came = (uint16_t)(*came + len > 0xFFFF ? 0xFFFF : *came + len);
         pump(term);
     }
     return len;
@@ -1666,6 +1676,7 @@ static void writes(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
         return;
     }
     term->frames++;
+    term->came[term->frames % NESP_TERM_RATE_FRAMES] = 0;
     bool again = applied == (uint8_t)(term->sent - 1) && term->batch_len > 0;
     if (again && ((size_t)term->batch_len - 1 > room || term->batch_work > work)) {
         /* The last batch did not reach the console, and it asks for less:
@@ -2531,6 +2542,7 @@ static void activate(void *ctx)
     term->asked_room = term->asked_work = 0;
     term->clears_seen = term->screen->clears;
     term->hold_on = false;
+    memset(term->came, 0, sizeof(term->came));
     term->screen->holding = false;
     term->demo_rate = term->demo_first;
     term->demo_started = false;

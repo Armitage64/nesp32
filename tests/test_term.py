@@ -540,3 +540,21 @@ def test_batches_made_ahead_in_the_tick_draw_the_same_screen(term):
         if not console.step():
             break
     same(console, terminal)
+
+
+def test_a_page_on_a_slow_line_is_not_held(term):
+    """At 2400 baud (4 bytes a frame) the console draws faster than the
+    text comes: a page after a clear is drawn as it comes, not held."""
+    console = Console(term)
+    for line in range(30):
+        term.term_feed(b"before %d\r\n" % line)
+        console.step()
+    console.settle()
+    text = b"\x0c" + b"the new page, slowly\r\n" * 4
+    shown_at = None
+    for frame in range(60):
+        term.term_feed(text[4 * frame:4 * frame + 4])
+        console.step()
+        if shown_at is None and any(any(line) for line in console.ppu.lit()[:8]):
+            shown_at = frame
+    assert shown_at is not None and shown_at < 8, shown_at
