@@ -229,6 +229,9 @@ typedef struct {
      * figures a service keeps of how it is going, which its screen has no
      * room for. */
     void (*watch)(void *ctx, const char *text);
+    /* May be NULL. A clock in microseconds, for the watch's figures of how
+     * long a service's work takes. */
+    uint32_t (*now_us)(void *ctx);
     /* One connection to another nesp32, a stream of bytes each way (PEER).
      * None of these waits: the listening, the calling and the sending
      * itself are another task's.
@@ -517,6 +520,7 @@ typedef struct {
 #define NESP_TERM_LINES (2 * NESP_TERM_ROWS)    /* the terminal's lines kept */
 #define NESP_TERM_WAITING 8192      /* bytes of text waiting for the terminal */
 #define NESP_TERM_RATE_FRAMES 32    /* frames the line's speed is measured over */
+#define NESP_TERM_TIMES 9           /* parts of its work timed for the watch */
 
 /* What the terminal makes of the bytes that come (nesp_term_t's emulation). */
 #define NESP_TERM_PETSCII 0         /* a C64's: its cells are screen codes */
@@ -737,6 +741,11 @@ typedef struct {
     uint32_t agains;
     uint32_t smallers;
     uint32_t made_asked;
+    /* For the watch, on a board with a clock: since its last line, the
+     * slowest of each part of TERM's work in microseconds (term.c's
+     * TIME_*), and its ticks over TERM_TICK_LONG_US. */
+    uint32_t slowest[NESP_TERM_TIMES];
+    uint32_t ticks_long;
     uint32_t heard_frame;
     uint32_t held_from;
     uint32_t clears_seen;

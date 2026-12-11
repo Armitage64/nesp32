@@ -34,6 +34,7 @@
 #include "conn.h"
 #include "client.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "fetch.h"
 #include "make.h"
 #include "keyboard.h"
@@ -261,6 +262,12 @@ static void hal_app(void *ctx, const char *id, uint8_t version)
 /* Memory for something big. From the PSRAM if the board has it; a piece
  * small enough not to starve Wi-Fi and TLS may come from the chip's own. */
 #define INTERNAL_MOST (64 * 1024)
+
+static uint32_t hal_now_us(void *ctx)
+{
+    (void)ctx;
+    return (uint32_t)esp_timer_get_time();
+}
 
 static void hal_watch(void *ctx, const char *text)
 {
@@ -923,6 +930,7 @@ const nesp_hal_t *radio_hal(void)
     hal.file_name = store_file_name;
     hal.show = hal_show;
     hal.watch = hal_watch;
+    hal.now_us = hal_now_us;
     hal.peer_state = conn_state;
     hal.peer_listen = conn_listen;
     hal.peer_call = conn_call;
