@@ -3,6 +3,8 @@ picture of its own in both planes, up to three colours a square of 16 by
 16 and twelve a screen; four palettes of three, chosen greedily and held;
 tiles alike shared."""
 
+import random
+
 import nesp_proto as p
 import pytest
 from term_ppu import COLUMNS, LEFT, ROWS, SPLIT_LINE, TEXT_TOP, differences
@@ -55,9 +57,9 @@ def settle(term, stream):
     return console
 
 
-def test_text_is_light_blue_until_a_colour_comes(term):
+def test_text_is_white_until_a_colour_comes(term):
     console = settle(term, petscii("hello") + bytes([RETURN]))
-    assert shown_colours(console, 0)[0] == {NES["light blue"]}
+    assert shown_colours(console, 0)[0] == {NES["white"]}
 
 
 def test_two_colours_each_show_as_they_are(term):
@@ -145,10 +147,10 @@ def test_the_settings_screen_is_in_the_text_colour(term):
     console.settle()
     for row in range(2, 9):
         for colours in shown_colours(console, row):
-            assert colours <= {NES["light blue"]}, row
+            assert colours <= {NES["white"]}, row
 
 
-def test_a_new_connection_starts_light_blue(term):
+def test_a_new_connection_starts_white(term):
     term.term_feed(bytes([RED]))
     assert term.term_connect("bbs.example", 23)
     term.term_feed(petscii("x"))
@@ -161,7 +163,7 @@ def test_a_new_connection_starts_light_blue(term):
     console.settle()
     shown = Shown(term)
     row = shown.row if shown.column else shown.row - 1
-    assert NES["light blue"] in set().union(*shown_colours(console, row))
+    assert NES["white"] in set().union(*shown_colours(console, row))
 
 
 LIGHT_RED, GREY, BLUE = 0x96, 0x98, 0x1F
@@ -217,3 +219,39 @@ def test_what_is_drawn_keeps_its_colour_as_more_comes(term):
         term.term_feed(block(BLUE, 1))
         console.settle()
         assert [shown_colours(console, row) for row in range(10)] == before
+
+
+def recoloured(before, after, background):
+    """Pixels lit in both pictures, in different colours."""
+    return sum(1 for row_a, row_b in zip(before, after) for (a, _), (b, _) in zip(row_a, row_b)
+               if a != b and a != background and b != background)
+
+
+def test_a_page_after_a_clear_is_drawn_once_all_of_it_has_come(term):
+    """On the MiSTer, a PETSCII screen's colours changed as it was drawn:
+    a BBS sends a page in pieces (RapidFire's first, 137 ms apart), and its
+    first lines' colours were chosen, drawn, then chosen again as more
+    came. Now the page is held, the clear shown, until its text stops
+    coming: nothing drawn changes colour, and all of it comes in the end."""
+    rng = random.Random(5)
+    colours = [0x05, 0x1C, 0x1E, 0x1F, 0x81, 0x95, 0x96, 0x9C, 0x9E, 0x9F]
+    lines = []
+    for line in range(24):
+        cells = bytearray()
+        for _ in range(COLUMNS - 1):
+            cells += bytes((rng.choice(colours[line // 6 * 2:line // 6 * 2 + 4]),
+                            rng.choice((0xA6, 0xA0))))
+        lines.append(bytes(cells) + bytes([RETURN]))
+    console = Console(term)
+    console.settle()
+    pieces = [bytes([CLR]) + b"".join(lines[:6])] + [b"".join(lines[at:at + 6])
+                                                     for at in (6, 12, 18)]
+    picture = console.ppu.picture()
+    for frame in range(400):
+        if frame % 6 == 0 and pieces:
+            term.term_feed(pieces.pop(0))
+        console.step()
+        after = console.ppu.picture()
+        assert recoloured(picture, after, console.ppu.background) == 0, frame
+        picture = after
+    assert differences(console.ppu, Shown(term)) == []

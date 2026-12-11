@@ -622,6 +622,10 @@ typedef struct {
      * came after the clear is drawn. */
     uint32_t clears;
     uint32_t clear_top;
+    /* The page after a clear, held back (the clear itself shown) while its
+     * text is still coming: its colours are chosen from all of it, not
+     * from its first lines and then again, the drawn text changing colour. */
+    bool holding;
     uint8_t row;                    /* the cursor */
     uint8_t column;
     uint8_t emulation;              /* NESP_TERM_*: what the cells' codes are */
@@ -674,6 +678,13 @@ typedef struct {
     uint8_t prepared_batch[NESP_TERM_ROOM_MAX];
     uint8_t asked_room;             /* the last WRITES's */
     uint8_t asked_work;
+    /* Frames, counted by WRITES (the console asks once a frame): when text
+     * last came, and when the last clear was put on the screen. */
+    uint32_t frames;
+    uint32_t heard_frame;
+    uint32_t held_from;
+    uint32_t clears_seen;
+    bool hold_on;
     /* Text that types itself, for trying the screen with nothing behind it:
      * so many characters a second, 0 for none. */
     uint16_t demo_rate;
