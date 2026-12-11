@@ -106,6 +106,31 @@ def test_six_colours_each_show_as_they_are(term):
     each_as_it_is(term, console, rows=12)
 
 
+def test_sprites_show_the_colours_a_square_s_palette_lacks(term):
+    """Two lines, every character a colour of six by turns: a square has
+    four or five, its palette three. A sprite over each tile shows the
+    rest, as many as a row may have (TERM_SPRITES_A_ROW): the screen
+    shows more characters right than with no sprites."""
+    cycle = [WHITE, RED, YELLOW, LIGHT_BLUE, 0x1E, 0x9F]
+    stream = b""
+    for line in range(2):
+        for column in range(COLUMNS - 1):
+            stream += bytes([cycle[(column + 3 * line) % 6]]) + petscii("w")
+        stream += bytes([RETURN])
+    console = settle(term, stream)
+    colours = term.term_colours()
+    right = sum(1 for row in range(2) for column, shown in enumerate(shown_colours(console, row))
+                if column < COLUMNS - 1 and shown == {C64_NES[colours[row][column]]})
+    sprites = [s for s in console.ppu.oam[p.NESP_TERM_SPRITE_FIRST:] if s[0] != 0xFF]
+    assert sprites, "no sprites"
+    for row in range(2):
+        on_row = sum(1 for s in sprites if (s[0] + 1) // 8 - p.NESP_TERM_TOP == row)
+        assert on_row <= p.NESP_TERM_SPRITES_A_ROW
+    # With no sprites, 44 of the 78 characters show their own colour; with
+    # them 52 (measured), the 6 a row the limit.
+    assert right >= 50, right
+
+
 def test_places_alike_share_a_tile(term):
     """The same text in the same colour, twice, in one table: the same
     tiles, named twice, drawn once."""
