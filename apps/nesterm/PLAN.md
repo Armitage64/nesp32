@@ -881,6 +881,10 @@ Mesen or hardware):
     the last two is the palettes chosen again as art longer than the
     screen scrolls: one change, then some 20 frames while the tiles that
     had the old palette are drawn again. In the simulation only.
+    Held only on a line faster than the console draws: over 8 bytes a
+    frame in the 32 frames before the clear (480 a second). At 2400 baud
+    (4 a frame) the hold ran to its 90 frames every time and then drew a
+    third of the page, and changed about as many pixels as no hold.
 - **The Plus2 has no PSRAM**: its 38 KB come from internal RAM, if it
   has them; not tried.
 - **Not yet: the fallback.** A screen over a table's tiles leaves the
