@@ -1039,6 +1039,27 @@ on hardware):
   console (simulation, before sprites): a page after a clear some 370
   characters a second, text in one colour scrolling 240 to 300, in
   colour 120 to 150: 1200 to 3600 baud.
+- **The board's time, found and cut** (2026-12-11, the StickS3 on the
+  MiSTer, a BBS): the link task runs the services' ticks too, and the
+  log (now the link's slowest tick and reply when over 2 ms) had TERM's
+  ticks up to 19.5 ms, a reply made in up to 19.9 ms, and the setup
+  ROM's link test a slowest reply of 26.9 ms; on busy screens 17 to 37%
+  of the exchanges were lost. Each batch counted every pixel of the
+  screen twice and hashed some 7 KB to know what had changed: now each
+  shown line's counts are kept until its text changes, and the keys
+  come from their stamps; a row's sprites are not looked at again while
+  nothing of them changes; and on a board (a tick since the last
+  request) no batch is made while the console waits: one made ahead
+  that does not fit what it asks is made again in the next tick, and it
+  is told nothing new. A first try of that left the line being typed
+  undrawn for up to 50 s (when it was last drawn was not taken back
+  with a lost batch); fixed. Then (2026-12-11, the same): replies made
+  in 0.9 to 1.6 ms; 0 to 3 exchanges in 120 lost, the busiest windows
+  none or one, 96 batches and 2,800 bytes in 2 s (2,000 to 2,600
+  before; Mesen some 3,600); lines and typing as they should be. Ticks
+  still take up to 28 ms now and then, and a request in one waits: the
+  palettes' choosing and the tiles' search, split over ticks, next. The
+  log also says, when text or keys wait, what holds them.
 
 ## ANSI, later
 
