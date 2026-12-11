@@ -693,6 +693,12 @@ typedef struct {
      * 255), and which colours it has. */
     uint8_t tally[NESP_TERM_SQUARES][16];
     uint16_t present[NESP_TERM_SQUARES];
+    /* The palettes' search: the squares with anything lit, by number; each
+     * one's pixels by the candidate colours, most used first (the rest 0);
+     * and each one's best of the palettes not being replaced. */
+    uint8_t search_lit[NESP_TERM_SQUARES];
+    uint8_t search_tally[NESP_TERM_SQUARES][16];
+    uint16_t search_base[NESP_TERM_SQUARES];
     /* The last colours chosen, and a key of what they were chosen from. */
     uint32_t colour_key;
     uint8_t colour_palettes[4][3];
@@ -711,6 +717,10 @@ typedef struct {
     uint8_t sprite_want[NESP_TERM_ROWS][NESP_TERM_TILE_COLUMNS];
     uint16_t sprite_lit[NESP_TERM_ROWS * NESP_TERM_TILE_COLUMNS];   /* the choosing's lists */
     uint16_t sprite_base[NESP_TERM_ROWS * NESP_TERM_TILE_COLUMNS];
+    /* Each tile on the list's two sides: its colour as a set (0: none),
+     * and its count. */
+    uint16_t sprite_side_set[NESP_TERM_ROWS * NESP_TERM_TILE_COLUMNS][2];
+    uint8_t sprite_side_count[NESP_TERM_ROWS * NESP_TERM_TILE_COLUMNS][2];
     uint16_t sprite_picks[NESP_TERM_ROWS * NESP_TERM_TILE_COLUMNS][3];
 } nesp_term_screen_t;
 
