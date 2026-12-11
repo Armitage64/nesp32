@@ -8,7 +8,9 @@
 ; they share, in CHR RAM, each character's pixels in the planes the nesp32
 ; says (its colour in its square's palette), into the tile numbers it
 ; says. The rest of a batch is writes to the PPU, the scroll, a step of
-; the scroll and the cursor.
+; the scroll, the cursor, and colour sprites: tiles of the text in colours
+; their square's palette lacks, a sprite over each in a sprite palette
+; that has them, taken into the sprites as the batch is drawn.
 ;
 ; A frame:
 ;
@@ -54,6 +56,7 @@ BACKGROUND     = $0F            ; the colour until the nesp32's palette comes (t
 HIT_ATTRIBUTES = $01            ; sprite 0 in front of the mark, in palette 1: the background's colour
 SPRITE_NONE    = $FF
 BLINK          = $10            ; the cursor is on for 16 frames and off for 16
+SPRITE_TOP     = 8 * NESP_TERM_TOP - 1     ; the first row of text's sprites' Y
 
 .ifndef ROOM
 ROOM       = 36                 ; bytes a batch may have: its exchange fits after the split, with the nesp32 answering in up to 1 ms (simulated)
@@ -567,7 +570,9 @@ main_wait:
 @run:
     ldx from
     cpx nesp_reply_len
-    bcs @done
+    bcc :+
+    jmp @done                   ; too far to branch
+:
     lda nesp_reply,x
     cmp #NESP_TERM_RUN_GROUP
     beq @group
@@ -575,11 +580,23 @@ main_wait:
     beq @font
     cmp #NESP_TERM_RUN_AHEAD
     beq @ahead
+    cmp #NESP_TERM_RUN_SPRITE
+    bne :+
+    jmp @sprite
+:
+    cmp #NESP_TERM_RUN_SPRITES_OFF
+    bne :+
+    jmp @sprites_off
+:
+    cmp #NESP_TERM_RUN_STEP
+    bne @not_step
+    jsr move_sprites            ; up a row with the text, shown with the step
+    ldy #2
+    bne @copy
+@not_step:
     ; Any other run, as it is: its length from its kind.
     ldy #2
     cmp #NESP_TERM_RUN_SCROLL
-    beq @copy
-    cmp #NESP_TERM_RUN_STEP
     beq @copy
     iny
     cmp #NESP_TERM_RUN_CURSOR
@@ -635,6 +652,37 @@ main_wait:
     inx
     stx from
     jmp @run
+@sprite:                        ; into the sprites, which the next NMI copies: drawing's alone
+    lda nesp_reply + 1,x
+    asl a
+    asl a
+    tay
+    lda nesp_reply + 2,x
+    sta oam,y
+    lda nesp_reply + 3,x
+    sta oam + 1,y
+    lda nesp_reply + 4,x
+    sta oam + 2,y
+    lda nesp_reply + 5,x
+    sta oam + 3,y
+    txa
+    clc
+    adc #6
+    sta from
+    jmp @run
+@sprites_off:
+    ldy #4 * NESP_TERM_SPRITE_FIRST
+    lda #SPRITE_NONE
+@hide:
+    sta oam,y
+    iny
+    iny
+    iny
+    iny
+    bne @hide
+    inx
+    stx from
+    jmp @run
 @done:
     ldy out
     lda #END
@@ -644,6 +692,32 @@ main_wait:
     lda #1
     sta drawn
 @none:
+    rts
+.endproc
+.assert NESP_TERM_SPRITE_FIRST + NESP_TERM_SPRITES = 64, error, "the colour sprites are the rest of OAM"
+
+; The colour sprites up a row, as the step after them moves the text:
+; those it takes above the text hidden. X is kept.
+.proc move_sprites
+    ldy #4 * NESP_TERM_SPRITE_FIRST
+@sprite:
+    lda oam,y
+    cmp #SPRITE_NONE
+    beq @next
+    cmp #SPRITE_TOP + 8
+    bcs @up
+    lda #SPRITE_NONE
+    bne @set
+@up:
+    sbc #8                      ; carry set
+@set:
+    sta oam,y
+@next:
+    iny
+    iny
+    iny
+    iny
+    bne @sprite
     rts
 .endproc
 

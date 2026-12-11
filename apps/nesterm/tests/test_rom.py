@@ -168,9 +168,25 @@ def test_the_console_draws_every_code_as_the_model_does(rom):
     # The mark, where the setup puts it at scroll 0, then steps around the ring.
     mark = 0x2000 + 32 * (p.NESP_TERM_TOP + p.NESP_TERM_SPLIT - 1) + 31
     batches.append(bytes((0x20 | mark >> 8, mark & 0xFF, 1, p.NESP_TERM_MARK_TILE)))
+    # Colour sprites: put in slots at random rows, moved up by each step
+    # (those it takes above the text hidden), and all hidden at once.
+    first, slots = p.NESP_TERM_SPRITE_FIRST, p.NESP_TERM_SPRITES
+
+    def sprites(count):
+        runs = b""
+        for _ in range(count):
+            slot = rng.randrange(first, first + slots)
+            y = 8 * (p.NESP_TERM_TOP + rng.randrange(p.NESP_TERM_ROWS)) - 1
+            runs += bytes((p.NESP_TERM_RUN_SPRITE, slot, y, rng.randrange(2, 0xFE),
+                           rng.randrange(4), 8 + 8 * rng.randrange(30)))
+        return runs
+    batches.append(sprites(5))
     for scroll in range(1, p.NESP_TERM_RING + 3):
         batches.append(groups(scroll % p.NESP_TERM_RING, 1, 0, [0x48, 0x49, 0x21, 0x20], rng)
+                       + sprites(scroll % 3)
                        + bytes((p.NESP_TERM_RUN_STEP, scroll % p.NESP_TERM_RING)))
+        if scroll == 20:
+            batches.append(bytes((p.NESP_TERM_RUN_SPRITES_OFF,)) + sprites(2))
     longest_draw = longest_apply = 0
     for number, runs in enumerate(batches, 1):
         c.memory[reply - 1] = 1 + len(runs)
@@ -185,6 +201,13 @@ def test_the_console_draws_every_code_as_the_model_does(rom):
         model.apply(runs)
         assert c.vram[:0x2800] == model.vram[:0x2800], number
         assert c.byte("scroll_y") == 8 * model.scroll, number
+        oam = 0x200                     # nesterm.s's oam (an equate, not a label)
+        for slot in range(first, 64):
+            sprite = list(c.memory[oam + 4 * slot:oam + 4 * slot + 4])
+            if model.oam[slot][0] == 0xFF:
+                assert sprite[0] == 0xFF, (number, slot)
+            else:
+                assert sprite == model.oam[slot], (number, slot)
     print("WORK %d: drawing %d cycles, the NMI's writes %d" % (work, longest_draw, longest_apply))
     # The drawing is done between the NMI and the split, on the line before
     # SPLIT_LINE: from the vblank's start, less the NMI.

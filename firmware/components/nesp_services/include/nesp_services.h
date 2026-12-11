@@ -576,6 +576,9 @@ typedef struct {
      * none, the background's), and the attribute table's bytes. */
     uint8_t palettes[4][3];
     uint8_t attributes[64];
+    /* The sprite palettes' three each, the same way: the first's third is
+     * the cursor's white, the second's first sprite 0's background. */
+    uint8_t sprite_palettes[4][3];
     bool settled;                   /* it has the whole screen; nothing changed since */
     uint32_t cleared;               /* the terminal's clears it has had (nesp_term_screen_t's) */
 } nesp_term_place_t;
@@ -604,6 +607,9 @@ typedef struct {
      * at again until something of it changes. */
     uint32_t done[NESP_TERM_RING];
     uint32_t ahead_done;
+    /* The colour sprites, slots TERM_SPRITE_FIRST on, as OAM has them: Y
+     * ($FF: hidden), tile (of the second table, held), attributes, X. */
+    uint8_t sprites[NESP_TERM_SPRITES][4];
     nesp_term_place_t at;
 } nesp_term_console_t;
 
@@ -660,6 +666,18 @@ typedef struct {
     uint8_t colour_palettes[4][3];
     uint8_t colour_attributes[64];
     uint32_t tiles_short;           /* places that wanted a tile, and a table had none */
+    /* The sprites' working: each shown tile's two characters' pixels its
+     * square's palette lacks, by colour and count (0: none); the sprite
+     * palettes chosen, and a key of what from; and the sprite each tile is
+     * to have (its sprite palette + 1, 0 for none). */
+    uint8_t residue_colour[NESP_TERM_ROWS][NESP_TERM_TILE_COLUMNS][2];
+    uint8_t residue_count[NESP_TERM_ROWS][NESP_TERM_TILE_COLUMNS][2];
+    uint32_t sprite_key;
+    uint8_t sprite_palettes[4][3];
+    uint8_t sprite_want[NESP_TERM_ROWS][NESP_TERM_TILE_COLUMNS];
+    uint16_t sprite_lit[NESP_TERM_ROWS * NESP_TERM_TILE_COLUMNS];   /* the choosing's lists */
+    uint16_t sprite_base[NESP_TERM_ROWS * NESP_TERM_TILE_COLUMNS];
+    uint16_t sprite_picks[NESP_TERM_ROWS * NESP_TERM_TILE_COLUMNS][3];
 } nesp_term_screen_t;
 
 typedef struct {

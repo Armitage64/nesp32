@@ -613,6 +613,14 @@ TERM_RUN_STEP = 0xC4    # then the ring's row at the top of the screen, one on: 
                         # AHEAD runs gave, and the mark moves to the split's row
 TERM_RUN_AHEAD = 0xC5   # then the first column (0 to 29), COUNT, and COUNT names: kept by the
                         # console for the row crossing the split, which its next step writes
+TERM_RUN_SPRITE = 0xC6  # then a sprite's slot (TERM_SPRITE_FIRST on) and its 4 OAM bytes: Y,
+                        # tile, attributes, X. Taken into the console's sprites as the batch
+                        # is made ready, shown with its writes. A step moves the colour
+                        # sprites up 8 pixels, and hides those it takes above the text
+TERM_RUN_SPRITES_OFF = 0xC7     # every colour sprite hidden (a clear)
+TERM_SPRITE_FIRST = 2   # the colour sprites' first slot: sprite 0 and the cursor are 0 and 1
+TERM_SPRITES = 62       # colour sprites: tiles of the text in colours their square's palette lacks
+TERM_SPRITES_A_ROW = 6  # the most on a row of text (a line has 8: sprite 0 and the cursor besides)
 TERM_SECOND = 0x80      # a group run's row: its tiles are the second pattern table's
 TERM_TILES_ONLY = 0x40  # and: only its tiles drawn, its names not written (the row crossing the split)
 TERM_GROUP_BYTES = 10

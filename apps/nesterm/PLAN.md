@@ -953,7 +953,56 @@ BBS's, some 45 screens.
   (above): the model is not good enough there, and is not used for it.
 - **So**: adaptive palettes with sprites would give nearly every pixel its
   colour and change fewer drawn pixels than now, at either speed, but not
-  none; holding every drawn colour costs too much colour. Not decided.
+  none; holding every drawn colour costs too much colour.
+- **Decided** (Armitage64, 2026-12-10): adaptive palettes with sprites,
+  the page held after a clear only on a fast line.
+
+**Built** (2026-12-10; the computer, py65 and one look in Mesen, not yet
+on hardware):
+
+- **The runs**: `SPRITE` (`$C6`: a slot and its OAM bytes) and
+  `SPRITES_OFF` (`$C7`), taken into the console's sprites as the batch is
+  drawn, before the split, so that the next vblank's copy shows them with
+  the batch's writes. A step moves the colour sprites up a row and hides
+  those that leave the text, on the console and in the nesp32's copy
+  alike, for no bytes. The ROM's own test checks its sprites against the
+  model through sprite runs, steps and a `SPRITES_OFF`.
+- **The sprite palettes**: the cursor is now colour 3 of the first, which
+  leaves it two colours; sprite 0's dot is colour 1 of the second, which
+  leaves it two; the other two have three: ten colours, not the twelve
+  measured above.
+- **Choosing** as measured: the pixels each tile's square's palette lacks;
+  the sprite palettes by the background's rule, except that a palette a
+  sprite shows in is never changed (when one was, every sprite in it
+  changed colour at once: rf5 at 2400 baud, 27,003 pixels changed, then
+  12,349); then the tiles that gain most, those that have one first, up
+  to 6 a row and 62 in all, at least 4 pixels each.
+- **Sent** row by row, before the row's own tiles, so that pixels come in
+  their colour and not the nearest first; and a sprite is put only over a
+  tile not yet drawn, or in place of one it had. A tile drawn without one
+  (no tile free, or no slot) does not gain one later, which would change
+  its colour. Its tile is had only while the second table keeps 8 free
+  for the text.
+- **Measured** (the firmware's own code, on this computer): lit pixels
+  in their own colour, each screen once drawn, on seven captures: 95.5%
+  without sprites, 99.1% with (the worst screen 79.4% and 94.3%). Pixels
+  drawn that changed colour, RapidFire's captures:
+
+  | | 120 bytes a frame, held | 4 bytes a frame (2400 baud) |
+  |---|---|---|
+  | rf2 | 875, then 308 | 12,318, then 11,447 |
+  | rf3 | 9,046, then 6,555 | |
+  | the first screen | 456, then 9,034 | 18,403, then 22,795 |
+  | rf4 | 713, then 982 | 20,803, then 21,853 |
+  | rf5 | 34,052, then 33,092 | 11,961, then 12,349 |
+
+  So about as many changes as before, not fewer as the model said: most
+  are the background palettes chosen again as the text scrolls (the first
+  screen's 9,034 is one such, at its first step, which the sprites' bytes
+  moved to a worse moment), which sprites do not touch.
+- **Not yet**: on hardware; the time the choosing takes on a board; the
+  background palettes' choosing knowing that sprites can show what they
+  lack.
 
 ## ANSI, later
 

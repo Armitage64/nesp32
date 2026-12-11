@@ -43,6 +43,7 @@
  * many bytes it may be.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "nesp_services.h"
@@ -202,10 +203,10 @@ static const uint8_t palette[32] = {
     BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND,
     BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND,
     BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND,
-    BACKGROUND, TEXT, TEXT, TEXT,               /* the sprites': the cursor */
-    BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND, /* sprite 0, over the mark */
-    BACKGROUND, TEXT, TEXT, TEXT,
-    BACKGROUND, TEXT, TEXT, TEXT,
+    BACKGROUND, BACKGROUND, BACKGROUND, TEXT,   /* the sprites': the cursor (colour 3) */
+    BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND, /* sprite 0, over the mark (colour 1) */
+    BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND, /* and the rest the colour sprites' */
+    BACKGROUND, BACKGROUND, BACKGROUND, BACKGROUND,
 };
 
 /* Tile 1 of each table, the mark: a dot at the bottom left, in plane 0. It
@@ -215,10 +216,11 @@ static const uint8_t palette[32] = {
 static const uint8_t mark[16] = {0, 0, 0, 0, 0, 0, 0, 0x80};
 
 /* Tiles $FE and $FF of the second table, the sprites': sprite 0's dot at
- * its top left, and the cursor, a block as wide as a character. */
+ * its top left, and the cursor, a block as wide as a character, in colour
+ * 3 (the first sprite palette's white; its other two are colour sprites'). */
 static const uint8_t sprites[32] = {
     0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0, 0, 0, 0, 0, 0, 0, 0,
+    0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC, 0xFC,
 };
 
 typedef struct {
@@ -1048,6 +1050,8 @@ static void forget_ahead(nesp_term_console_t *console)
     console->ahead_done = 0;
 }
 
+static void step_sprites(nesp_term_console_t *console);
+
 /* The console's screen one line on. The row crossing the split, from the
  * bottom table to the top, has its tiles drawn in the top table first,
  * without its names, and the console is given the names to keep (AHEAD
@@ -1113,10 +1117,585 @@ static bool send_step(nesp_term_screen_t *screen, batch_t *batch)
     console->done[leaving] = 0;
     console->at.shown++;
     console->at.scroll = (uint8_t)(console->at.shown % NESP_TERM_RING);
+    step_sprites(console);
     batch->out[batch->len++] = NESP_TERM_RUN_STEP;
     batch->out[batch->len++] = console->at.scroll;
     batch->work -= NESP_TERM_WORK_STEP;
     return true;
+}
+
+/* --- colour sprites -------------------------------------------------------------- */
+
+/* A tile of the text in colours its square's palette lacks gets a sprite
+ * over it, in a sprite palette that has them: its pixels of those colours,
+ * in front. The four sprite palettes are chosen as the background's are,
+ * from the pixels the background's palettes leave wrong, and held the same
+ * way; then the tiles that gain most have one, the ones that have one
+ * already first, up to TERM_SPRITES_A_ROW a row of text and TERM_SPRITES in
+ * all. A sprite's tile is the second table's, drawn by a group run of only
+ * that tile, and is had only while the table keeps SPRITE_RESERVE free for
+ * the text. The console moves the sprites up with each step, as this
+ * does. */
+#define SPRITE_RESERVE 8            /* the second table's tiles left for the text */
+#define SPRITE_LEAST 4              /* pixels a sprite must show right */
+#define SPRITE_COLOURS 8            /* the most-wrong colours sprite palettes are made of */
+#define HIDDEN 0xFF
+#define SPRITE_TOP (8 * NESP_TERM_TOP - 1)  /* the first row of text's sprites' Y */
+#define SPRITE_BYTES 6              /* a sprite run */
+
+static uint8_t sprite_y(unsigned shown)
+{
+    return (uint8_t)(8 * (NESP_TERM_TOP + shown) - 1);
+}
+
+/* Whether a sprite palette's place is fixed: the first's third is the
+ * cursor's white, the second's first sprite 0's background. */
+static bool sprite_place_fixed(unsigned at, unsigned place)
+{
+    return (at == 0 && place == 2) || (at == 1 && place == 0);
+}
+
+static uint16_t sprite_fixed_set(unsigned at)
+{
+    return at == 0 ? (uint16_t)(1u << FIRST_COLOUR) : 0;
+}
+
+static unsigned sprite_room(unsigned at)
+{
+    return at < 2 ? 2 : 3;
+}
+
+static uint16_t set_of(const uint8_t colours[3])
+{
+    uint16_t set = 0;
+    for (unsigned place = 0; place < 3; place++) {
+        if (colours[place] != NO_COLOUR) {
+            set |= (uint16_t)(1u << colours[place]);
+        }
+    }
+    return set;
+}
+
+/* Each shown tile's pixels its square's palette (the console's) lacks. */
+static void tally_residues(nesp_term_screen_t *screen)
+{
+    const nesp_term_console_t *console = &screen->console;
+    uint8_t font = screen_font(screen);
+    memset(screen->residue_count, 0, sizeof(screen->residue_count));
+    for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
+        uint32_t line = console->at.shown + shown;
+        unsigned row = ring_row(line);
+        group_t codes[NESP_TERM_GROUPS];
+        uint8_t colours[NESP_TERM_COLUMNS];
+        line_groups(screen, line, codes);
+        line_colours(screen, line, colours);
+        for (unsigned column = 0; column < TILES; column++) {
+            unsigned group = column / 3, part = column % 3;
+            uint16_t has = set_of(console->at.palettes[palette_of(console->at.attributes,
+                                                                  square_of(row, column))]);
+            uint8_t left[8], right[8];
+            halves(font, codes[group], part, left, right);
+            unsigned counts[2] = {0, 0};
+            for (unsigned y = 0; y < 8; y++) {
+                counts[0] += (unsigned)__builtin_popcount(left[y]);
+                counts[1] += (unsigned)__builtin_popcount(right[y]);
+            }
+            for (unsigned side = 0; side < 2; side++) {
+                unsigned colour = colours[4 * group + part + side];
+                if (counts[side] && !(has & (1u << colour))) {
+                    screen->residue_colour[shown][column][side] = (uint8_t)colour;
+                    screen->residue_count[shown][column][side] = (uint8_t)counts[side];
+                }
+            }
+        }
+    }
+}
+
+/* A tile's wrong pixels a set of colours shows right. */
+static unsigned residue_in(const nesp_term_screen_t *screen, unsigned shown, unsigned column,
+                           uint16_t set)
+{
+    unsigned sum = 0;
+    for (unsigned side = 0; side < 2; side++) {
+        if (screen->residue_count[shown][column][side]
+            && (set & (1u << screen->residue_colour[shown][column][side]))) {
+            sum += screen->residue_count[shown][column][side];
+        }
+    }
+    return sum;
+}
+
+/* Whether a sprite shows in a sprite palette: one that does is not
+ * changed, which would change the colour of what it shows. */
+static bool sprite_palette_used(const nesp_term_console_t *console, unsigned at)
+{
+    for (unsigned slot = 0; slot < NESP_TERM_SPRITES; slot++) {
+        if (console->sprites[slot][0] != HIDDEN && (console->sprites[slot][2] & 3) == at) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The sprite palettes: term.c's rule for the background's, on the wrong
+ * pixels, each tile its best (no limit to a row here). */
+static void choose_sprite_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
+{
+    uint16_t *lit = screen->sprite_lit;
+    unsigned count = 0;
+    uint32_t used[16] = {0};
+    for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
+        for (unsigned column = 0; column < TILES; column++) {
+            bool any = false;
+            for (unsigned side = 0; side < 2; side++) {
+                if (screen->residue_count[shown][column][side]) {
+                    used[screen->residue_colour[shown][column][side]] +=
+                        screen->residue_count[shown][column][side];
+                    any = true;
+                }
+            }
+            if (any) {
+                lit[count++] = (uint16_t)(shown * TILES + column);
+            }
+        }
+    }
+    if (count == 0) {
+        return;
+    }
+    uint8_t top[SPRITE_COLOURS];
+    unsigned colours = 0;
+    while (colours < SPRITE_COLOURS) {
+        unsigned most = NO_COLOUR;
+        for (unsigned colour = 0; colour < 16; colour++) {
+            if (used[colour] > 0 && (most == NO_COLOUR || used[colour] > used[most])) {
+                most = colour;
+            }
+        }
+        if (most == NO_COLOUR) {
+            break;
+        }
+        top[colours++] = (uint8_t)most;
+        used[most] = 0;
+    }
+    uint16_t *base = screen->sprite_base;
+    for (unsigned round = 0; round < 4; round++) {
+        /* Each tile's best of all four, and what each set gives. */
+        uint32_t gives[4] = {0};
+        for (unsigned index = 0; index < count; index++) {
+            unsigned shown = lit[index] / TILES, column = lit[index] % TILES;
+            unsigned best = 0, second = 0, who = 4;
+            for (unsigned at = 0; at < 4; at++) {
+                unsigned right = sets[at] ? residue_in(screen, shown, column, sets[at]) : 0;
+                if (right > best) {
+                    second = best;
+                    best = right;
+                    who = at;
+                } else if (right > second) {
+                    second = right;
+                }
+            }
+            if (who < 4) {
+                gives[who] += best - second;
+            }
+        }
+        unsigned weakest = 0;
+        for (unsigned at = 1; at < 4; at++) {
+            if (gives[at] < gives[weakest]) {
+                weakest = at;
+            }
+        }
+        uint32_t without = 0;
+        for (unsigned index = 0; index < count; index++) {
+            unsigned shown = lit[index] / TILES, column = lit[index] % TILES;
+            unsigned most = 0;
+            for (unsigned at = 0; at < 4; at++) {
+                if (at != weakest && sets[at]) {
+                    unsigned right = residue_in(screen, shown, column, sets[at]);
+                    most = right > most ? right : most;
+                }
+            }
+            base[index] = (uint16_t)most;
+            without += most;
+        }
+        /* The candidates for the weakest: its fixed colours and up to its
+         * room of the most-wrong. */
+        uint16_t fixed = sprite_fixed_set(weakest);
+        unsigned room = sprite_room(weakest);
+        uint16_t best_set = 0;
+        uint32_t best = without;
+        unsigned size = colours < room ? colours : room;
+        for (unsigned bits = 1; bits < (1u << colours); bits++) {
+            if ((unsigned)__builtin_popcount(bits) != size) {
+                continue;
+            }
+            uint16_t set = fixed;
+            for (unsigned at = 0; at < colours; at++) {
+                if (bits & (1u << at)) {
+                    set |= (uint16_t)(1u << top[at]);
+                }
+            }
+            uint32_t right = 0;
+            for (unsigned index = 0; index < count; index++) {
+                unsigned own = residue_in(screen, lit[index] / TILES, lit[index] % TILES, set);
+                right += own > base[index] ? own : base[index];
+            }
+            if (right > best) {
+                best = right;
+                best_set = set;
+            }
+        }
+        if (!best_set || best_set == sets[weakest] || best <= without
+            || (gives[weakest] > 0 && best - without <= 2 * gives[weakest] + CHALLENGE_LEAST)
+            || sprite_palette_used(&screen->console, weakest)) {
+            break;
+        }
+        sets[weakest] = best_set;
+    }
+}
+
+/* A sprite palette's places to be a set, those it keeps where they are,
+ * its fixed places as they are. */
+static void place_sprite_colours(uint8_t colours[3], unsigned at, uint16_t set)
+{
+    for (unsigned place = 0; place < 3; place++) {
+        if (!sprite_place_fixed(at, place) && colours[place] != NO_COLOUR
+            && !(set & (1u << colours[place]))) {
+            colours[place] = NO_COLOUR;
+        }
+    }
+    for (unsigned colour = 0; colour < 16; colour++) {
+        if (!(set & (1u << colour)) || colours[0] == colour || colours[1] == colour
+            || colours[2] == colour) {
+            continue;
+        }
+        for (unsigned place = 0; place < 3; place++) {
+            if (!sprite_place_fixed(at, place) && colours[place] == NO_COLOUR) {
+                colours[place] = (uint8_t)colour;
+                break;
+            }
+        }
+    }
+}
+
+typedef struct {
+    uint16_t score;
+    uint8_t shown;
+    uint8_t column;
+    uint8_t palette;
+} sprite_pick_t;
+
+static int by_score(const void *a, const void *b)
+{
+    const sprite_pick_t *x = a, *y = b;
+    return (int)y->score - (int)x->score;
+}
+
+/* The sprite palettes the console is to have, and the sprite each shown
+ * tile is to have (screen->sprite_want). */
+static void plan_sprites(nesp_term_screen_t *screen)
+{
+    nesp_term_console_t *console = &screen->console;
+    tally_residues(screen);
+    uint32_t key = key_of(KEY_START, screen->residue_count, sizeof(screen->residue_count));
+    key = key_of(key, screen->residue_colour, sizeof(screen->residue_colour));
+    key = key_of(key, console->at.sprite_palettes, sizeof(console->at.sprite_palettes));
+    if (key != screen->sprite_key) {
+        uint16_t sets[4];
+        for (unsigned at = 0; at < 4; at++) {
+            sets[at] = (uint16_t)(set_of(console->at.sprite_palettes[at]) | sprite_fixed_set(at));
+        }
+        choose_sprite_palettes(screen, sets);
+        memcpy(screen->sprite_palettes, console->at.sprite_palettes,
+               sizeof(screen->sprite_palettes));
+        for (unsigned at = 0; at < 4; at++) {
+            place_sprite_colours(screen->sprite_palettes[at], at, sets[at]);
+        }
+        screen->sprite_key = key;
+    }
+    /* The tiles that have a sprite now, by place. */
+    uint8_t now[NESP_TERM_ROWS][TILES];
+    memset(now, 0, sizeof(now));
+    for (unsigned slot = 0; slot < NESP_TERM_SPRITES; slot++) {
+        const uint8_t *sprite = console->sprites[slot];
+        if (sprite[0] == HIDDEN) {
+            continue;
+        }
+        unsigned shown = (unsigned)(sprite[0] + 1) / 8 - NESP_TERM_TOP;
+        unsigned column = (unsigned)(sprite[3] - 8) / 8;
+        if (shown < NESP_TERM_ROWS && column < TILES) {
+            now[shown][column] = (uint8_t)((sprite[2] & 3) + 1);
+        }
+    }
+    _Static_assert(sizeof(sprite_pick_t) == sizeof(screen->sprite_picks[0]), "a pick's room");
+    sprite_pick_t *picks = (sprite_pick_t *)(void *)screen->sprite_picks;
+    unsigned count = 0;
+    for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
+        for (unsigned column = 0; column < TILES; column++) {
+            if (!screen->residue_count[shown][column][0] && !screen->residue_count[shown][column][1]) {
+                continue;
+            }
+            unsigned best = 0, pick = 0;
+            for (unsigned at = 0; at < 4; at++) {
+                unsigned right = residue_in(screen, shown, column, set_of(screen->sprite_palettes[at]));
+                if (right > best || (right == best && right && now[shown][column] == at + 1)) {
+                    best = right;
+                    pick = at;
+                }
+            }
+            if (best < SPRITE_LEAST) {
+                continue;
+            }
+            unsigned score = best * (now[shown][column] == pick + 1 ? 2 : 1);
+            picks[count++] = (sprite_pick_t){(uint16_t)score, (uint8_t)shown, (uint8_t)column,
+                                             (uint8_t)pick};
+        }
+    }
+    qsort(picks, count, sizeof(picks[0]), by_score);
+    memset(screen->sprite_want, 0, sizeof(screen->sprite_want));
+    uint8_t in_row[NESP_TERM_ROWS] = {0};
+    unsigned taken = 0;
+    for (unsigned index = 0; index < count && taken < NESP_TERM_SPRITES; index++) {
+        const sprite_pick_t *pick = &picks[index];
+        if (in_row[pick->shown] >= NESP_TERM_SPRITES_A_ROW) {
+            continue;
+        }
+        in_row[pick->shown]++;
+        taken++;
+        screen->sprite_want[pick->shown][pick->column] = (uint8_t)(pick->palette + 1);
+    }
+}
+
+static bool send_sprite_palettes(nesp_term_screen_t *screen, batch_t *batch)
+{
+    nesp_term_console_t *console = &screen->console;
+    if (memcmp(screen->sprite_palettes, console->at.sprite_palettes,
+               sizeof(screen->sprite_palettes)) == 0) {
+        return true;
+    }
+    uint8_t entries[15];
+    for (unsigned at = 0; at < 4; at++) {
+        for (unsigned place = 0; place < 3; place++) {
+            uint8_t colour = screen->sprite_palettes[at][place];
+            entries[4 * at + place] = colour == NO_COLOUR ? BACKGROUND : nes_colours[colour];
+        }
+        if (at < 3) {
+            entries[4 * at + 3] = BACKGROUND;   /* $3F14 and on: the background's 0s, unused */
+        }
+    }
+    if (copy(batch, NESP_TERM_RUN_COPY, PALETTE + 0x11, entries, sizeof(entries))
+        < sizeof(entries)) {
+        return false;
+    }
+    memcpy(console->at.sprite_palettes, screen->sprite_palettes, sizeof(screen->sprite_palettes));
+    return true;
+}
+
+/* A sprite's picture over a shown tile, in a sprite palette: the tile's
+ * characters' pixels in its colours, at their places; and how a group
+ * draws it. */
+static void sprite_picture(const nesp_term_screen_t *screen, unsigned shown, unsigned column,
+                           unsigned which, uint8_t picture[TILE_BYTES], uint8_t *how)
+{
+    const nesp_term_console_t *console = &screen->console;
+    uint32_t line = console->at.shown + shown;
+    group_t codes[NESP_TERM_GROUPS];
+    uint8_t colours[NESP_TERM_COLUMNS];
+    line_groups(screen, line, codes);
+    line_colours(screen, line, colours);
+    unsigned group = column / 3, part = column % 3;
+    uint8_t left[8], right[8];
+    halves(console->at.font, codes[group], part, left, right);
+    unsigned places[2] = {0, 0};
+    for (unsigned side = 0; side < 2; side++) {
+        if (!screen->residue_count[shown][column][side]) {
+            continue;
+        }
+        unsigned colour = colours[4 * group + part + side];
+        for (unsigned place = 0; place < 3; place++) {
+            if (console->at.sprite_palettes[which][place] == colour) {
+                places[side] = place + 1;
+            }
+        }
+    }
+    for (unsigned y = 0; y < 8; y++) {
+        picture[y] = (uint8_t)(((places[0] & 1) ? left[y] : 0) | ((places[1] & 1) ? right[y] : 0));
+        picture[8 + y] = (uint8_t)(((places[0] & 2) ? left[y] : 0)
+                                   | ((places[1] & 2) ? right[y] : 0));
+    }
+    *how = (uint8_t)(((places[0] & 1) ? NESP_TERM_HOW_LEFT_0 : 0)
+                     | ((places[0] & 2) ? NESP_TERM_HOW_LEFT_1 : 0)
+                     | ((places[1] & 1) ? NESP_TERM_HOW_RIGHT_0 : 0)
+                     | ((places[1] & 2) ? NESP_TERM_HOW_RIGHT_1 : 0));
+}
+
+static unsigned free_tiles(const nesp_term_console_t *console, unsigned table)
+{
+    unsigned count = 0;
+    for (unsigned name = FIRST_TILE; name <= LAST_TILE; name++) {
+        count += console->tiles[table][name].uses == 0;
+    }
+    return count;
+}
+
+static void sprite_run(batch_t *batch, unsigned slot, const uint8_t oam[4])
+{
+    batch->out[batch->len++] = NESP_TERM_RUN_SPRITE;
+    batch->out[batch->len++] = (uint8_t)(NESP_TERM_SPRITE_FIRST + slot);
+    memcpy(batch->out + batch->len, oam, 4);
+    batch->len += 4;
+}
+
+/* Bring a shown row's sprites to what plan_sprites wants. True if they
+ * are, or as near as the second table's tiles let them be. A tile already
+ * drawn gains no sprite but in place of one it had: one put over its
+ * pixels would change their colour (the nearest, then their own). */
+static bool send_sprite_row(nesp_term_screen_t *screen, batch_t *batch, unsigned shown)
+{
+    nesp_term_console_t *console = &screen->console;
+    uint8_t y = sprite_y(shown);
+    uint32_t line = console->at.shown + shown;
+    unsigned table = shown < NESP_TERM_SPLIT ? 0 : 1;
+    bool whole = console->done[ring_row(line)] == line_key(screen, line, table);
+    bool kept[TILES] = {false};
+    bool had[TILES] = {false};
+    for (unsigned slot = 0; slot < NESP_TERM_SPRITES; slot++) {
+        uint8_t *sprite = console->sprites[slot];
+        if (sprite[0] != y) {
+            continue;
+        }
+        unsigned column = (unsigned)(sprite[3] - 8) / 8;
+        unsigned which = sprite[2] & 3;
+        if (column < TILES) {
+            had[column] = true;
+        }
+        if (column < TILES && screen->sprite_want[shown][column] == which + 1 && !kept[column]) {
+            uint8_t picture[TILE_BYTES], how;
+            sprite_picture(screen, shown, column, which, picture, &how);
+            if (shows(console, 1, sprite[1], picture)) {
+                kept[column] = true;
+                continue;
+            }
+        }
+        if (!fits(batch, SPRITE_BYTES, 0)) {
+            return false;
+        }
+        static const uint8_t hidden[4] = {HIDDEN, 0, 0, 0};
+        sprite_run(batch, slot, hidden);
+        unuse(console, 1, sprite[1]);
+        memcpy(sprite, hidden, 4);
+    }
+    bool drawn_known = false;
+    bool drawn[TILES];
+    for (unsigned column = 0; column < TILES; column++) {
+        unsigned want = screen->sprite_want[shown][column];
+        if (!want || kept[column] || (whole && !had[column])) {
+            continue;
+        }
+        if (!had[column]) {
+            if (!drawn_known) {
+                group_t codes[NESP_TERM_GROUPS];
+                want_t places[TILES];
+                line_wants(screen, line, codes, places);
+                const uint8_t *names = console->names[ring_row(line)];
+                for (unsigned at = 0; at < TILES; at++) {
+                    drawn[at] = shows(console, table, names[at], places[at].picture)
+                                && !blank_picture(places[at].picture);
+                }
+                drawn_known = true;
+            }
+            if (drawn[column]) {
+                continue;
+            }
+        }
+        unsigned slot = 0;
+        while (slot < NESP_TERM_SPRITES && console->sprites[slot][0] != HIDDEN) {
+            slot++;
+        }
+        if (slot == NESP_TERM_SPRITES) {
+            return true;
+        }
+        uint8_t picture[TILE_BYTES], how;
+        sprite_picture(screen, shown, column, want - 1, picture, &how);
+        int tile = find_tile(console, 1, picture);
+        bool draw = tile < 0;
+        if (draw) {
+            if (free_tiles(console, 1) <= SPRITE_RESERVE) {
+                continue;
+            }
+            tile = free_tile(console, 1);
+        }
+        if (tile < FIRST_TILE) {
+            continue;
+        }
+        size_t bytes = SPRITE_BYTES + (draw ? GROUP_HEAD + NESP_TERM_GROUP_BYTES : 0);
+        if (!fits(batch, bytes, draw ? 2 : 0)) {
+            return false;
+        }
+        if (draw) {
+            group_t codes[NESP_TERM_GROUPS];
+            line_groups(screen, line, codes);
+            unsigned group = column / 3, part = column % 3;
+            batch->out[batch->len++] = NESP_TERM_RUN_GROUP;
+            batch->out[batch->len++] = (uint8_t)(ring_row(line) | NESP_TERM_SECOND
+                                                 | NESP_TERM_TILES_ONLY);
+            batch->out[batch->len++] = (uint8_t)group;
+            batch->out[batch->len++] = 1;
+            memcpy(batch->out + batch->len, codes[group], NESP_TERM_CODES);
+            batch->len += NESP_TERM_CODES;
+            for (unsigned at = 0; at < 3; at++) {
+                batch->out[batch->len++] = at == part ? (uint8_t)tile : 0;
+                batch->out[batch->len++] = at == part ? (uint8_t)(how | NESP_TERM_HOW_DRAW) : 0;
+            }
+            memcpy(console->tiles[1][tile].picture, picture, TILE_BYTES);
+            batch->work -= 2;
+        }
+        use(console, 1, (uint8_t)tile);
+        uint8_t oam[4] = {y, (uint8_t)tile, (uint8_t)(want - 1), (uint8_t)(8 + 8 * column)};
+        sprite_run(batch, slot, oam);
+        memcpy(console->sprites[slot], oam, 4);
+    }
+    return true;
+}
+
+/* The console's sprites up a row, as a step moves them: those it takes
+ * above the text hidden. */
+static void step_sprites(nesp_term_console_t *console)
+{
+    for (unsigned slot = 0; slot < NESP_TERM_SPRITES; slot++) {
+        uint8_t *sprite = console->sprites[slot];
+        if (sprite[0] == HIDDEN) {
+            continue;
+        }
+        if (sprite[0] < SPRITE_TOP + 8) {
+            unuse(console, 1, sprite[1]);
+            sprite[0] = HIDDEN;
+            sprite[1] = sprite[2] = sprite[3] = 0;
+        } else {
+            sprite[0] = (uint8_t)(sprite[0] - 8);
+        }
+    }
+}
+
+static void hide_sprites(nesp_term_console_t *console)
+{
+    for (unsigned slot = 0; slot < NESP_TERM_SPRITES; slot++) {
+        uint8_t *sprite = console->sprites[slot];
+        if (sprite[0] != HIDDEN) {
+            unuse(console, 1, sprite[1]);
+        }
+        sprite[0] = HIDDEN;
+        sprite[1] = sprite[2] = sprite[3] = 0;
+    }
+}
+
+static bool any_sprite(const nesp_term_console_t *console)
+{
+    for (unsigned slot = 0; slot < NESP_TERM_SPRITES; slot++) {
+        if (console->sprites[slot][0] != HIDDEN) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* A clear of the terminal's screen, on the console's: once it shows the
@@ -1131,6 +1710,13 @@ static bool send_clear(nesp_term_screen_t *screen, batch_t *batch)
         return true;
     }
     if (console->at.shown == screen->clear_top) {
+        if (any_sprite(console)) {
+            if (!fits(batch, 1, 0)) {
+                return false;
+            }
+            batch->out[batch->len++] = NESP_TERM_RUN_SPRITES_OFF;
+            hide_sprites(console);
+        }
         for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
             unsigned row = ring_row(console->at.shown + shown);
             unsigned table = shown < NESP_TERM_SPLIT ? 0 : 1;
@@ -1227,8 +1813,14 @@ static bool make_runs(nesp_term_screen_t *screen, batch_t *batch)
         if (!send_clear(screen, batch)) {
             return false;
         }
+        plan_sprites(screen);
+        if (!send_sprite_palettes(screen, batch)) {
+            return false;
+        }
         for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
-            if (!send_line(screen, batch, shown)) {
+            /* Its sprites first: its pixels come in their own colour, not the
+             * nearest and then their own. */
+            if (!send_sprite_row(screen, batch, shown) || !send_line(screen, batch, shown)) {
                 return false;
             }
         }
@@ -1605,6 +2197,13 @@ static void forget_console(nesp_term_screen_t *screen)
     console->at.shown = screen->top;
     memset(console->at.palettes, NO_COLOUR, sizeof(console->at.palettes));
     console->at.palettes[0][0] = FIRST_COLOUR;
+    memset(console->at.sprite_palettes, NO_COLOUR, sizeof(console->at.sprite_palettes));
+    console->at.sprite_palettes[0][2] = FIRST_COLOUR;  /* the cursor's */
+    memset(console->sprites, 0, sizeof(console->sprites));
+    for (unsigned slot = 0; slot < NESP_TERM_SPRITES; slot++) {
+        console->sprites[slot][0] = HIDDEN;
+    }
+    screen->sprite_key = 0;
     screen->before = *console;
 }
 

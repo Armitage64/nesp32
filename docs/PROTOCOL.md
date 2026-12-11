@@ -1778,6 +1778,8 @@ font, and makes the writes in its vblank. How the screen is laid out is in
 | `$C3` | the font: the groups after it are drawn from it, `TERM_FONT_UPPER` (PETSCII's upper case and graphics), `_LOWER` (its lower and upper case) or `_ASCII`. The console starts with `_UPPER` |
 | `$C4` | a step: the row of the ring at the top of the screen, one on from where it was. The console clears the names of the row leaving the top, writes the names it keeps (`$C5`) into the row crossing the split, and moves the mark sprite 0 hits from the row that was the split's to that one |
 | `$C5` | names kept: the first column, 0 to 29; `COUNT`; and `COUNT` names. The console keeps them for its next step, and writes nothing |
+| `$C6` | a colour sprite: its slot, `TERM_SPRITE_FIRST` (2) to 63, and its 4 OAM bytes (Y, tile, attributes, X). The console takes it into its sprites as it draws the batch, so that the vblank that makes the batch's writes shows it. A step (`$C4`) moves every colour sprite up 8 pixels, and hides those it takes above the text (Y under `8 * TERM_TOP + 7`) |
+| `$C7` | every colour sprite hidden (a clear) |
 
   `COUNT` is 1 to 255, and for groups 1 to 10. A group is four
   characters of a row, which share three tiles. Each tile is a picture
@@ -1792,6 +1794,15 @@ font, and makes the writes in its vblank. How the screen is laid out is in
   character reversed. The tiles are the nesp32's to hand out, 2 to `$FD`
   of each table: 0 is the blank, 1 the mark, and the second table's `$FE`
   and `$FF` the sprites'.
+- **Colour sprites** show the colours a tile's square's palette lacks: a
+  sprite over the tile, its tile (the second table's, drawn by a group
+  run of only that tile, `TERM_TILES_ONLY`) holding the tile's pixels in
+  those colours at their places in a sprite palette. Sprite 0 and the
+  cursor keep slots 0 and 1; at most `TERM_SPRITES_A_ROW` (6) colour
+  sprites are on a row of text, so that a line has no more than a PPU's
+  8. The sprite palettes are the nesp32's to write (`$3F11` on), but for
+  the first's colour 3, the cursor's white, and the second's colour 1,
+  sprite 0's background.
 - **The console draws a batch in the frame after it comes**, before its
   split, and makes it in the vblank after that, all in one vblank. With
   `WORK` 8, drawing took at most 4640 cycles, and the NMI's writes

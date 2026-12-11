@@ -7,7 +7,8 @@ tests of the service (test_term.py) and of NESterm's ROM (apps/nesterm).
   makes the other runs' writes. And it draws the picture from the PPU's
   memory: the ring scrolled, the top rows of text from the first pattern
   table and the rest from the second, each pixel's colour from its
-  square's palette, and sprite 0's dot over the mark.
+  square's palette, sprite 0's dot over the mark, and the colour sprites
+  in front (at most 8 sprites a line, as a PPU shows).
 - Terminal is the terminal as the firmware's is meant to be, to say what
   the screen should be: printable ASCII, CR, LF, backspace and form feed,
   40 by 25, wrapping and scrolling.
@@ -47,6 +48,9 @@ def glyph(code, which=ASCII):
 
 GROUP_BYTES = p.NESP_TERM_GROUP_BYTES
 HIT = (p.NESP_TERM_HIT_X, p.NESP_TERM_HIT_Y + 1)   # sprite 0's dot, in front of the mark
+FIRST_SPRITE = p.NESP_TERM_SPRITE_FIRST
+HIDDEN = 0xFF
+SPRITE_TOP = 8 * TOP - 1            # the first row of text's sprites' Y
 
 
 class Ppu:
@@ -56,6 +60,7 @@ class Ppu:
         self.cursor = (0, 0xFF)     # the cursor sprite's X and Y, as OAM has them
         self.font = p.NESP_TERM_FONT_UPPER  # what groups are drawn from, as the ROM starts
         self.ahead = bytearray(30)  # the names kept for the row crossing the split
+        self.oam = [[HIDDEN, 0, 0, 0] for _ in range(64)]   # the colour sprites' slots
 
     def write(self, address, value):
         address &= 0x3FFF
@@ -89,6 +94,17 @@ class Ppu:
             if kind == p.NESP_TERM_RUN_STEP:
                 self.step(runs[at + 1])
                 at += 2
+                continue
+            if kind == p.NESP_TERM_RUN_SPRITE:
+                slot = runs[at + 1]
+                assert FIRST_SPRITE <= slot < 64, "slot %d is not a colour sprite's" % slot
+                self.oam[slot] = list(runs[at + 2:at + 6])
+                at += 6
+                continue
+            if kind == p.NESP_TERM_RUN_SPRITES_OFF:
+                for slot in range(FIRST_SPRITE, 64):
+                    self.oam[slot] = [HIDDEN, 0, 0, 0]
+                at += 1
                 continue
             if kind == p.NESP_TERM_RUN_AHEAD:
                 first, count = runs[at + 1:at + 3]
@@ -165,6 +181,13 @@ class Ppu:
         for column in range(1, 31):
             self.write(0x2000 + 32 * leaving + column, 0)
         self.scroll = scroll
+        for sprite in self.oam[FIRST_SPRITE:]:
+            if sprite[0] == HIDDEN:
+                continue
+            if sprite[0] < SPRITE_TOP + 8:
+                sprite[:] = [HIDDEN, 0, 0, 0]
+            else:
+                sprite[0] -= 8
         self.write(0x2000 + 32 * self.mark_row() + 31, p.NESP_TERM_MARK_TILE)
         for column in range(30):
             self.write(0x2000 + 32 * self.mark_row() + 1 + column, self.ahead[column])
@@ -192,8 +215,27 @@ class Ppu:
                     if (len(line), y) == HIT:
                         colour = self.vram[0x3F15]      # sprite 0, palette 1, in front
                     line.append((colour, value))
+            self.sprites_on(line, y)
             lines.append(line)
         return lines
+
+    def sprites_on(self, line, y):
+        """The colour sprites on a line, in front: the first slot's pixel
+        over a later one's. A line shows 8 sprites at most, sprite 0's and
+        the cursor's among them."""
+        on = [sprite for sprite in self.oam[FIRST_SPRITE:]
+              if sprite[0] != HIDDEN and sprite[0] + 1 <= y < sprite[0] + 9]
+        others = (p.NESP_TERM_HIT_Y + 1 <= y < p.NESP_TERM_HIT_Y + 9) + \
+            (self.cursor[1] != 0xFF and self.cursor[1] + 1 <= y < self.cursor[1] + 9)
+        assert len(on) + others <= 8, "%d sprites on line %d" % (len(on) + others, y)
+        drawn = set()
+        for top, tile, attributes, x in on:
+            for bit, value in enumerate(self.tile_values(1, tile, y - top - 1)):
+                at = x + bit
+                if value and at < 256 and at not in drawn:
+                    drawn.add(at)
+                    colour = self.vram[0x3F10 + 4 * (attributes & 3) + value]
+                    line[at] = (colour, line[at][1])
 
     @property
     def background(self):
@@ -313,6 +355,10 @@ def work_of(runs):
             at += 2
         elif kind == p.NESP_TERM_RUN_AHEAD:
             at += 3 + runs[at + 2]
+        elif kind == p.NESP_TERM_RUN_SPRITE:
+            at += 6
+        elif kind == p.NESP_TERM_RUN_SPRITES_OFF:
+            at += 1
         elif kind == p.NESP_TERM_RUN_GROUP:
             at += 4
             for _ in range(runs[at - 1]):
