@@ -76,7 +76,30 @@ _Static_assert(NESP_TERM_CODES == 4, "4 characters of 6 are 3 tiles of 8");
 enum {
     TIME_TICK, TIME_KEYS, TIME_CONNECTION, TIME_MENU, TIME_TICK_COPY, TIME_TICK_MAKE,
     TIME_REPLY, TIME_REPLY_COPY, TIME_REPLY_MAKE,
+    /* A batch's making, wherever it is made, in its parts: the text put on
+     * the terminal (pump), the setup, clears, font and colours, the
+     * sprites planned, each row's sprites and line, the steps on, and the
+     * cursor; each the most a batch spent on it. And the most steps on in
+     * one batch. */
+    TIME_PUMP, TIME_HEAD, TIME_PLAN, TIME_SPRITES, TIME_LINES, TIME_STEP, TIME_CURSOR,
+    TIME_STEPS,
 };
+/* The parts of a batch's making, timed while it is made. */
+enum { MADE_HEAD, MADE_PLAN, MADE_SPRITES, MADE_LINES, MADE_STEP, MADE_CURSOR, MADE_STEPS,
+       MADE_PARTS };
+static uint32_t (*part_clock)(void *ctx);   /* NULL: not timed */
+static void *part_ctx;
+static uint32_t part_spent[MADE_PARTS];
+
+static uint32_t part_now(void)
+{
+    return part_clock != NULL ? part_clock(part_ctx) : 0;
+}
+
+static void part_done(unsigned part, uint32_t from)
+{
+    part_spent[part] += part_now() - from;
+}
 #define TERM_TICK_LONG_US 2000
 /* A page after a clear is held until its text has stopped coming for so
  * many frames (RapidFire's came in two pieces 137 ms apart), or at most
@@ -1895,39 +1918,67 @@ static bool make_runs(nesp_term_screen_t *screen, batch_t *batch)
 {
     nesp_term_console_t *console = &screen->console;
     screen->typing_waits = false;
+    uint32_t at = part_now();
     /* A clear before the colours: the old text would change colour first. */
-    if (!send_setup(console, batch) || !send_clear(screen, batch)) {
+    bool sent = send_setup(console, batch) && send_clear(screen, batch);
+    part_done(MADE_HEAD, at);
+    if (!sent) {
         return false;
     }
     if (screen->holding && console->at.cleared == screen->clears && !screen->menu_on) {
         return false;               /* the page's text still coming: nothing of it yet */
     }
-    if (!send_font(screen, batch) || !send_colours(screen, batch)) {
+    at = part_now();
+    sent = send_font(screen, batch) && send_colours(screen, batch);
+    part_done(MADE_HEAD, at);
+    if (!sent) {
         return false;
     }
     for (;;) {
-        if (!send_clear(screen, batch)) {
+        at = part_now();
+        sent = send_clear(screen, batch);
+        part_done(MADE_HEAD, at);
+        if (!sent) {
             return false;
         }
+        at = part_now();
         plan_sprites(screen);
-        if (!send_sprite_palettes(screen, batch)) {
+        sent = send_sprite_palettes(screen, batch);
+        part_done(MADE_PLAN, at);
+        if (!sent) {
             return false;
         }
         for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
             /* Its sprites first: its pixels come in their own colour, not the
              * nearest and then their own. */
-            if (!send_sprite_row(screen, batch, shown) || !send_line(screen, batch, shown)) {
+            at = part_now();
+            sent = send_sprite_row(screen, batch, shown);
+            part_done(MADE_SPRITES, at);
+            if (!sent) {
+                return false;
+            }
+            at = part_now();
+            sent = send_line(screen, batch, shown);
+            part_done(MADE_LINES, at);
+            if (!sent) {
                 return false;
             }
         }
         if (console->at.shown == screen->top || screen->menu_on) {
             break;                  /* the settings screen stays where it is */
         }
-        if (!send_step(screen, batch)) {
+        at = part_now();
+        sent = send_step(screen, batch);
+        part_done(MADE_STEP, at);
+        part_spent[MADE_STEPS]++;
+        if (!sent) {
             return false;
         }
     }
-    return send_cursor(screen, batch) && !screen->typing_waits;
+    at = part_now();
+    sent = send_cursor(screen, batch);
+    part_done(MADE_CURSOR, at);
+    return sent && !screen->typing_waits;
 }
 
 /* The next batch, into out, of up to room bytes and *work groups of the
@@ -2329,6 +2380,33 @@ static void copy_console(const nesp_term_t *term, nesp_term_console_t *to,
     *spent += clock_us(term) - at;
 }
 
+/* The text waiting put on the terminal, and the next batch made from it
+ * (make_batch's), timed: the whole as part, and its parts. */
+static size_t pump_and_make(nesp_term_t *term, unsigned part, uint8_t *out, size_t room,
+                            size_t *work)
+{
+    uint32_t from = clock_us(term);
+    pump(term);
+    timed(term, TIME_PUMP, from);
+    part_clock = term->hal->now_us;
+    part_ctx = term->hal->ctx;
+    memset(part_spent, 0, sizeof(part_spent));
+    size_t len = make_batch(term->screen, out, room, work);
+    part_clock = NULL;
+    static const uint8_t slots[MADE_PARTS] = {
+        [MADE_HEAD] = TIME_HEAD, [MADE_PLAN] = TIME_PLAN, [MADE_SPRITES] = TIME_SPRITES,
+        [MADE_LINES] = TIME_LINES, [MADE_STEP] = TIME_STEP, [MADE_CURSOR] = TIME_CURSOR,
+        [MADE_STEPS] = TIME_STEPS,
+    };
+    for (unsigned index = 0; index < MADE_PARTS; index++) {
+        if (part_spent[index] > term->slowest[slots[index]]) {
+            term->slowest[slots[index]] = part_spent[index];
+        }
+    }
+    timed(term, part, from);
+    return len;
+}
+
 /* A batch made, in term->batch after its number, as the next sent. */
 static void send_made(nesp_term_t *term, size_t len, size_t work)
 {
@@ -2359,11 +2437,8 @@ static void prepare(nesp_term_t *term)
     if (copying > term->slowest[TIME_TICK_COPY]) {
         term->slowest[TIME_TICK_COPY] = copying;
     }
-    uint32_t making = clock_us(term);
-    pump(term);
     size_t left = term->asked_work;
-    size_t len = make_batch(screen, term->prepared_batch, room, &left);
-    timed(term, TIME_TICK_MAKE, making);
+    size_t len = pump_and_make(term, TIME_TICK_MAKE, term->prepared_batch, room, &left);
     if (len == 0) {
         return;
     }
@@ -2456,11 +2531,8 @@ static void answer(nesp_term_t *term, const nesp_request_t *request, nesp_reply_
                 return;
             }
             copy_console(term, &screen->before, &screen->console, copying);
-            uint32_t making = clock_us(term);
-            pump(term);
             size_t left = work;
-            size_t len = make_batch(screen, term->batch + 1, room, &left);
-            timed(term, TIME_REPLY_MAKE, making);
+            size_t len = pump_and_make(term, TIME_REPLY_MAKE, term->batch + 1, room, &left);
             if (len == 0) {
                 reply->data[0] = applied;   /* nothing new */
                 reply->len = 1;
@@ -3291,6 +3363,14 @@ static void watch(nesp_term_t *term, uint32_t now_ms)
                  (unsigned long)t[TIME_TICK_COPY], (unsigned long)t[TIME_TICK_MAKE],
                  (unsigned long)t[TIME_REPLY], (unsigned long)t[TIME_REPLY_COPY],
                  (unsigned long)t[TIME_REPLY_MAKE]);
+        hal->watch(hal->ctx, line);
+        snprintf(line, sizeof(line),
+                 "term make: most a batch spent on pump %lu us, head %lu, sprites planned %lu, "
+                 "sprite rows %lu, lines %lu, steps %lu, cursor %lu; most steps in one %lu",
+                 (unsigned long)t[TIME_PUMP], (unsigned long)t[TIME_HEAD],
+                 (unsigned long)t[TIME_PLAN], (unsigned long)t[TIME_SPRITES],
+                 (unsigned long)t[TIME_LINES], (unsigned long)t[TIME_STEP],
+                 (unsigned long)t[TIME_CURSOR], (unsigned long)t[TIME_STEPS]);
         hal->watch(hal->ctx, line);
         memset(term->slowest, 0, sizeof(term->slowest));
         term->ticks_long = 0;
