@@ -104,6 +104,9 @@ not on the settings screen.
   screen stays blank.
 - The background's colour as a setting. (Colour proper and colour
   sprites are built: `PLAN.md`, "Colour".)
+- On the settings screen, a setting that Left and Right change (Protocol,
+  Terminal, Speed, Echo, Enter) shown between a left and a right arrow
+  while it is the chosen line, so that it is plain how to change it.
 - Speed set to 9600 draws slower than Maximum (RapidFire's
   rf3: 352 frames, 211 at full speed, simulated), the colours chosen
   again as a page trickles in (`PLAN.md`, "Speed set"). Not a problem
