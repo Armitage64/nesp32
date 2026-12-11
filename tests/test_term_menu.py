@@ -266,3 +266,46 @@ def test_arrows_round_a_setting_left_and_right_change(session):
     session.choose("Host")
     assert session.line("Host").rstrip() == "> Host"
     assert not any("<" in line for line in session.screen())
+
+
+def test_speed_offers_maximum_and_300_to_2400(session):
+    """9600 is gone: the console draws less than that, so it could only
+    slow it. Right goes round Maximum, 300, 1200, 2400."""
+    session.choose("Speed")
+    seen = []
+    for _ in range(5):
+        seen.append(session.line("Speed").rstrip(" >").split("< ")[-1])
+        session.type(p.NESP_KEY_RIGHT)
+    assert seen == ["Maximum", "300 baud", "1200 baud", "2400 baud", "Maximum"]
+
+
+def test_connect_says_how_to_come_back(session):
+    session.choose("Connect")
+    assert any(line.startswith("Ctrl-Esc: Return to Menu") for line in session.screen())
+    session.choose("Port")
+    assert not any(line.startswith("Ctrl-Esc") for line in session.screen())
+
+
+def test_a_speed_kept_that_is_gone_is_maximum_and_the_book_is_kept(session, stick_factory):
+    """A nesp32 that kept 9600 (the fifth Speed, gone now) gives Maximum,
+    and keeps the rest: its phone book with it, not thrown away."""
+    session.type(*"bbs.example")
+    session.choose("Save to the phone book")
+    session.type(p.NESP_KEY_ENTER)
+    session.type(p.NESP_KEY_ESCAPE)             # leaving keeps them
+    at_maximum = bytearray(session.stick.term_settings)
+    session.press(SELECT)
+    session.choose("Speed")
+    session.type(p.NESP_KEY_RIGHT, p.NESP_KEY_RIGHT, p.NESP_KEY_RIGHT)     # 2400
+    session.type(p.NESP_KEY_ESCAPE)
+    at_2400 = bytearray(session.stick.term_settings)
+    differ = [at for at in range(len(at_2400)) if at_2400[at] != at_maximum[at]]
+    assert len(differ) == 1 and at_2400[differ[0]] == 3, differ
+    at_2400[differ[0]] = 4                      # 9600, as a nesp32 before kept it
+    other = stick_factory()
+    other.term_settings = bytes(at_2400)
+    other.term_demo(0)
+    assert other.hello(services=[TERM]).ok
+    fresh = Session(other)
+    assert fresh.line("Speed").rstrip().endswith("Maximum")
+    assert any("bbs.example:23 PETSCII" in line for line in fresh.screen())

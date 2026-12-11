@@ -93,7 +93,7 @@ connection what is typed comes to the screen, as an echo would.
 
 Text faster than the screen shows it waits on the nesp32: the screen
 shows it in its order, as a slower terminal would, every line of it
-(`PLAN.md`, "How fast"). Speed (Maximum, or 300 to 9600 baud) holds it
+(`PLAN.md`, "How fast"). Speed (Maximum, or 300 to 2400 baud) holds it
 back further, as a modem would. The demo text the tests type with is
 not on the settings screen.
 
@@ -104,10 +104,6 @@ not on the settings screen.
   screen stays blank.
 - The background's colour as a setting. (Colour proper and colour
   sprites are built: `PLAN.md`, "Colour".)
-- Speed set to 9600 draws slower than Maximum (RapidFire's
-  rf3: 352 frames, 211 at full speed, simulated), the colours chosen
-  again as a page trickles in (`PLAN.md`, "Speed set"). Not a problem
-  at full speed.
 - The board's ticks still reach some 28 ms now and then, and a request
   that comes during one waits: 0 to 5 exchanges in 120 lost (StickS3 on
   the MiSTer, 2026-12-11), so a frame or so in a hundred. TERM's own

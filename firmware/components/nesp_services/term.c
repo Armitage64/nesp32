@@ -2644,10 +2644,13 @@ static void connection(nesp_term_t *term)
 /* --- the settings screen ---------------------------------------------------------- */
 
 /* The display speed's choices, in characters a second: 0 is as fast as the
- * console draws. */
-static const uint16_t speeds[] = {0, 30, 120, 240, 960};
+ * console draws. None faster than 2400 baud: the console draws some 120 to
+ * 370 characters a second (1200 to 3600 baud's worth), so a faster one
+ * could only slow it (9600 did, its pages' colours chosen again as they
+ * trickled in). */
+static const uint16_t speeds[] = {0, 30, 120, 240};
 static const char *const speed_names[] = {
-    "Maximum", "300 baud", "1200 baud", "2400 baud", "9600 baud",
+    "Maximum", "300 baud", "1200 baud", "2400 baud",
 };
 #define SPEEDS (sizeof(speeds) / sizeof(*speeds))
 
@@ -2791,11 +2794,15 @@ static void menu_draw(nesp_term_t *term)
         menu_text(screen, 17, 2, "(empty)", false);
     }
     unsigned item = term->menu_item;
-    /* What was said, or on a phone book entry what can be done with it. */
-    menu_text(screen, ROW_SAID, 0,
-              term->menu_said[0] || item < ITEM_ENTRY ? term->menu_said
-                                                      : "Enter: connect  Delete: remove entry",
-              false);
+    /* What was said, or a hint for the line chosen: on Connect, how to come
+     * back here; on a phone book entry, what can be done with it. */
+    const char *said = term->menu_said;
+    if (!said[0] && item >= ITEM_ENTRY) {
+        said = "Enter: connect  Delete: remove entry";
+    } else if (!said[0] && item == ITEM_CONNECT && term->link == NESP_TERM_IDLE) {
+        said = "Ctrl-Esc: Return to Menu";
+    }
+    menu_text(screen, ROW_SAID, 0, said, false);
     screen->menu_cells[item_row(item)][0] = '>';
     screen->menu_cursor = item == ITEM_HOST || item == ITEM_PORT;
     screen->menu_row = (uint8_t)item_row(item);
@@ -3075,7 +3082,10 @@ static void settings_read(nesp_term_t *term)
     term->settings_read = true;
     nesp_term_settings_t kept;
     if (hal->term_settings_last != NULL && hal->term_settings_last(hal->ctx, &kept)
-        && kept.count <= NESP_TERM_BOOK && kept.speed < SPEEDS) {
+        && kept.count <= NESP_TERM_BOOK) {
+        if (kept.speed >= SPEEDS) {
+            kept.speed = 0;             /* one no longer offered (9600): Maximum */
+        }
         kept.now.host[NESP_TERM_HOST_MAX - 1] = '\0';
         for (unsigned at = 0; at < kept.count; at++) {
             kept.book[at].host[NESP_TERM_HOST_MAX - 1] = '\0';
