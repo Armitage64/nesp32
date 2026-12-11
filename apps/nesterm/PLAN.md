@@ -1019,6 +1019,26 @@ on hardware):
   at each step, 32.3%, and its names sent ahead, 13.7%; the sprites'
   tiles 3.7% and their places 3.4%; the rest 4.4%. Making a batch on this
   computer: median 83 us, the most 239 us (62 and 186 before sprites).
+- **The StickS3's log on the MiSTer** (2026-12-11, a BBS, Speed "As fast
+  as it draws"): 36 to 50 batches a second at the busiest, and in most
+  readings the console had caught up; in the two still behind, 42 and 71
+  batches in 2 s, where Mesen has 120. Lost or late replies, perhaps;
+  not shown. The watch line now says WRITES asked, batches sent again,
+  asked again smaller, and made when asked; not yet on the board.
+- **Speed set**: 9600 lets 960 bytes a second through, steadily; it is
+  slower than none (RapidFire's screens sent at once: 352 frames for
+  rf3, 211 with none) because a page coming over seconds has its colours
+  chosen again as it comes, and its lines drawn again (text groups 4,326
+  bytes, 7,018 at 9600; palettes and attributes 331, 1,191). Holding the
+  page by when text reaches the screen, not the network, was tried and
+  was no faster (rf2 300 frames, 227 without), the waiting and the
+  drawing one after the other: not kept. At 2400 the cursor's line was
+  drawn again with each character, three times the bytes (20,567 for
+  rf3, 6,552 sent at once); now at most every 6 frames (12,647), and no
+  slower, the line being the limit there. Equivalent speed of the
+  console (simulation, before sprites): a page after a clear some 370
+  characters a second, text in one colour scrolling 240 to 300, in
+  colour 120 to 150: 1200 to 3600 baud.
 
 ## ANSI, later
 
