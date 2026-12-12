@@ -139,7 +139,30 @@ def c_header(fonts):
             lines.append("        {%s}," % ", ".join("0x%02X" % row for row in rows))
         lines.append("    },")
     lines.append("};")
+    lines += [
+        "",
+        "/* Each character's lit pixels in the columns a tile's half takes of it",
+        " * (TERM_COUNT_*): all six, the first two, the last four, the first four",
+        " * and the last two. Turned over, a character has the rest of them. */",
+        "static const uint8_t term_font_counts[%d][128][%d] = {" % (len(fonts), len(COUNT_RANGES)),
+    ]
+    for number, glyphs in enumerate(fonts):
+        lines.append("    {   /* %s */" % NAMES[number])
+        for code in range(128):
+            rows = glyphs.get(code, [0] * HEIGHT)
+            counts = []
+            for first, end in COUNT_RANGES:
+                mask = sum(0x80 >> column for column in range(first, end))
+                counts.append(sum(bin(row & mask).count("1") for row in rows))
+            lines.append("        {%s}," % ", ".join("%d" % count for count in counts))
+        lines.append("    },")
+    lines.append("};")
     return ("\n".join(lines) + "\n").encode()
+
+
+# The columns of a character a tile's half takes (term.c's TERM_COUNT_*):
+# from the first to before the end.
+COUNT_RANGES = ((0, 6), (0, 2), (2, 6), (0, 4), (4, 6))
 
 
 def main():

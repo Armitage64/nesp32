@@ -370,6 +370,18 @@ static void line_colours(const nesp_term_screen_t *screen, uint32_t line,
     }
 }
 
+/* The columns of a character a tile's half takes: term_font_counts' by
+ * apps/nesterm/tools/font.py's COUNT_RANGES. */
+enum { TERM_COUNT_ALL, TERM_COUNT_FIRST2, TERM_COUNT_LAST4, TERM_COUNT_FIRST4, TERM_COUNT_LAST2 };
+static const uint8_t count_width[5] = {6, 2, 4, 4, 2};
+
+/* A character's lit pixels in a range of its columns, turned over or not. */
+static unsigned glyph_count(uint8_t font, uint8_t code, unsigned range)
+{
+    unsigned lit = term_font_counts[font][code & 0x7F][range];
+    return (code & NESP_TERM_REVERSED) ? 8u * count_width[range] - lit : lit;
+}
+
 static uint8_t glyph_row(uint8_t font, uint8_t code, unsigned y)
 {
     uint8_t row = term_font[font][code & 0x7F][y];
@@ -422,13 +434,15 @@ static const nesp_term_counted_t *counted(nesp_term_screen_t *screen, uint32_t l
     memcpy(kept->colours, colours, NESP_TERM_COLUMNS);
     for (unsigned column = 0; column < TILES; column++) {
         unsigned group = column / 3, part = column % 3;
-        uint8_t left[8], right[8];
-        halves(font, codes[group], part, left, right);
-        unsigned counts[2] = {0, 0};
-        for (unsigned y = 0; y < 8; y++) {
-            counts[0] += (unsigned)__builtin_popcount(left[y]);
-            counts[1] += (unsigned)__builtin_popcount(right[y]);
-        }
+        /* A tile's halves: of the group's character at its part, and of the
+         * next (halves'), each a range of its columns. */
+        static const uint8_t left_of[3] = {TERM_COUNT_ALL, TERM_COUNT_LAST4, TERM_COUNT_LAST2};
+        static const uint8_t right_of_part[3] = {TERM_COUNT_FIRST2, TERM_COUNT_FIRST4,
+                                                 TERM_COUNT_ALL};
+        unsigned counts[2] = {
+            glyph_count(font, codes[group][part], left_of[part]),
+            glyph_count(font, codes[group][part + 1], right_of_part[part]),
+        };
         for (unsigned side = 0; side < 2; side++) {
             kept->colour[column][side] = colours[4 * group + part + side];
             kept->count[column][side] = (uint8_t)counts[side];
