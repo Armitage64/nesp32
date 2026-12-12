@@ -105,14 +105,23 @@ not on the settings screen.
   screen stays blank.
 - The background's colour as a setting. (Colour proper and colour
   sprites are built: `PLAN.md`, "Colour".)
-- The board's ticks still reach some 28 ms now and then, and a request
-  that comes during one waits: 0 to 5 exchanges in 120 lost (StickS3 on
-  the MiSTer, 2026-12-11), so a frame or so in a hundred. TERM's own
-  work, which on this computer is at most 85 us a tick: most likely the
-  console's state (some 11 KB, in PSRAM) copied two or three times a
-  batch, to take a lost batch back, sweeping the cache. The fix would be
-  to undo a lost batch's changes from a record of them in place of the
-  copies.
+- The board's ticks still reach some 12 ms while colour art comes
+  (StickS3 on the MiSTer with SNAC, 2026-12-11), down from 27 ms, and a
+  request during one waits. Exchanges lost were 0.5 in 100 before and
+  1 in some 4,800 after. Judged fast enough. Measured with TERM's own
+  timing in the log (`PLAN.md`, "For looking at the board"), in a
+  batch's making:
+  - The palettes' search: under 1 ms mostly, up to some 10 ms when the
+    colours change much. It runs up to four rounds a batch. One round a
+    batch would bound it to a quarter, but may change the colours while
+    art comes; it wants comparing on the computer with screens a BBS
+    sent before it is done, since a change there is not seen by eye.
+  - Drawing the lines (the tiles each row wants): 4 to 7 ms, every
+    window. Not yet broken into its parts.
+  - The sprites' planning, about 1 ms, now and then 6; the copies of
+    the console's state, about 1 ms. Undoing a lost batch from a record
+    of its changes, in place of the copies, was the plan before these
+    were measured: it would save about 1 ms.
 - A real NES since phase 1; and the bridge with a real BBS in Mesen.
 - The settings screen's colours and Backspace's code.
 - ANSI and VT100, the cartridge, 80 columns and SSH: the plan's later

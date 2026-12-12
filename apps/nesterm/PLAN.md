@@ -39,12 +39,20 @@ a firmware after it.
   change shows between `<` and `>`; hints at the bottom on Connect and on
   a phone book entry (Delete takes one out). Tested on the computer and
   seen in Mesen; flashed and tried on the MiSTer only in part.
-- **To do**, in `README.md`, "Not done": the board's long ticks (a
-  frame or so in a hundred lost; the console's state copied in PSRAM to
-  take a lost batch back, most likely: undo from a record of changes
-  instead); the tile fallback; a real NES; messages before the nesp32
-  answers; the background's colour as a setting; ANSI, VT100, 80
-  columns, SSH, the cartridge.
+- **The board's long ticks, measured** (2026-12-11, StickS3 on the
+  MiSTer with SNAC, colour art from a BBS): the copies of the console's
+  state, first suspected, took about 1 ms. The time was the palettes'
+  searches (background up to some 10 ms, sprites up to 15) and each
+  changed line's pixels counted a tile by drawing it (up to 5). The
+  searches made faster, choosing exactly as before (the old kept beside
+  the new through the tests and random colour PETSCII), and the counts
+  read from a table made with the fonts (`term_font_counts`): the
+  slowest tick from 27 ms to some 12, exchanges lost from 0.5 in 100 to
+  1 in some 4,800. Judged fast enough; what is left is in `README.md`.
+- **To do**, in `README.md`, "Not done": the tile fallback; a real NES;
+  messages before the nesp32 answers; the background's colour as a
+  setting; what is left of the long ticks; ANSI, VT100, 80 columns, SSH,
+  the cartridge.
 - **Speed-ups weighed and not done**: rendering off in the top border's
   lines, for a longer vblank (the most, and the most risk); the row
   crossing the split given the same tile numbers in both tables (up to
@@ -55,8 +63,23 @@ a firmware after it.
   sent again, asked again smaller, made when asked (0 on a board now),
   lines behind and bytes waiting; `term held` says what holds text or
   keys when any wait; the link's slowest tick and reply come from the
-  main loop when over 2 ms. The MiSTer's Bluetooth keyboard sometimes
-  fails to come back (`NimBLE ... status=13`), apart from NESterm.
+  main loop when over 2 ms. Three lines more time TERM's own work, each
+  figure the slowest since the last: `term time` its tick and its reply
+  to WRITES, and their parts (keys, connection, settings screen, the
+  copies of the console's state, a batch's making); `term make` what a
+  batch spent most on of its making (the text put on the terminal, the
+  head, the sprites planned, the sprite rows, the lines, the steps on,
+  the cursor); `term head` the head's parts (setup, clears, font, and
+  the colours: pixels counted, tallied, palettes searched, squares
+  picked). Beside the link's slowest tick they say whether the time was
+  TERM's. The MiSTer's Bluetooth keyboard sometimes fails to come back
+  (`NimBLE ... status=13`), apart from NESterm. Wi-Fi short of the
+  chip's own RAM logs `wifi:m f null`, up to every 100 ms. On
+  2026-12-11, in one session with 1,186 of them, every BBS connected
+  but sent next to nothing (theoldnet.com sent this computer 1.4 KB in
+  8 s at the time); later sessions were fine, one of them with 235 and
+  another with none. Not understood; the chip's own RAM free was 7.9 KB
+  at the worst, 10 KB otherwise.
 
 | Phase | What | Where it has run |
 |---|---|---|
@@ -1130,7 +1153,10 @@ on hardware):
   before; Mesen some 3,600); lines and typing as they should be. Ticks
   still take up to 28 ms now and then, and a request in one waits: the
   palettes' choosing and the tiles' search, split over ticks, next. The
-  log also says, when text or keys wait, what holds them.
+  log also says, when text or keys wait, what holds them. Then timed on
+  the board (the same day, "Where it stands"): the palettes' searches
+  and the pixels' counting made faster, choosing and counting exactly as
+  before, the slowest tick down to some 12 ms; not split over ticks.
 
 ## ANSI, later
 
