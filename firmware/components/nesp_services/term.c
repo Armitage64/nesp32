@@ -3131,6 +3131,14 @@ static void menu_do(nesp_term_t *term)
             menu_say(term, "Type a host first.");
             return;
         }
+        /* A new call starts on a clean screen: what was on it, any lines
+         * kept for the console behind it, and the last call's text still
+         * waiting (held while the settings showed) are not drawn first. */
+        term->screen->waiting_count = 0;
+        for (uint32_t line = term->screen->console.at.shown; line < term->screen->top; line++) {
+            clear_line(term->screen, line);
+        }
+        clear_screen(term->screen);
         menu_close(term);
         if (!nesp_term_connect(term, settings->now.host, settings->now.port,
                                settings->now.protocol)) {

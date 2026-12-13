@@ -171,6 +171,29 @@ def test_hang_up_from_it(session):
     assert session.line("Connect") is not None
 
 
+def test_connect_starts_on_a_clean_screen(session):
+    """The last call's text is not drawn again before the new one's."""
+    session.type(*"bbs.example")
+    session.choose("Connect")
+    session.type(p.NESP_KEY_ENTER)
+    session.bbs.answer()
+    session.frames(2)
+    assert session.stick.term_link == ONLINE
+    session.bbs.send(petscii("the last call") + bytes([0x0D]))
+    assert any(line.startswith("THE LAST CALL") for line in session.screen())
+    session.press(SELECT)
+    session.choose("Hang up")
+    session.type(p.NESP_KEY_ENTER)
+    session.choose("Connect")
+    session.type(p.NESP_KEY_ENTER)
+    assert not session.stick.term_menu_on
+    for _ in range(120):
+        session.frames()
+        shown = read_screen(session.console.ppu)
+        assert not any("THE LAST CALL" in line or "HUNG UP" in line for line in shown)
+    assert any(line.startswith("CONNECTING TO") for line in session.screen())
+
+
 def test_the_phone_book_is_kept_and_an_entry_fills_in_its_settings(session, stick_factory):
     session.type(*"bbs.example")
     session.choose("Save to the phone book")
