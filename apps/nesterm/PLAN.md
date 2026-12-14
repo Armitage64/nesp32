@@ -58,8 +58,12 @@ a firmware after it.
   at 1200 and 2400 baud the colours changed far more than at Maximum
   (seen in Mesen); now the palettes and the sprites are chosen from the
   page the text held back will leave ("Colour proper", "A page held back
-  by the Speed setting"). In Mesen it looked much better. Not yet on the
-  board, nor its time there.
+  by the Speed setting"). In Mesen it looked much better. On the board
+  (StickS3 on the MiSTer with SNAC, the test BBS's pictures at Speed 2400
+  and 1200, 2026-12-14): the look-ahead made again when a picture comes 2.7 to 4.9 ms,
+  otherwise some 60 us; the slowest tick 17.0 ms at 2400 and 18.6 at
+  1200 (16.3 at Maximum: the look-ahead and the search in one batch);
+  no exchange lost or batch sent again in some 7,800 requests.
 - **Complex art over the tiles, and MMC5** (2026-12-13 and 14): 12 of a
   test BBS's 16 pictures need more tiles than the two tables have, and
   their last rows showed scrambled. NESterm is now an MMC5 ROM, which ran
@@ -1288,7 +1292,8 @@ on hardware):
   palettes and the sprites' palettes and places are chosen from that
   page; the lines are still drawn from the terminal as it is. Made again
   only when a clear, a scroll, a wipe or new text after it changes it:
-  4 to 59 times a capture, at most 28 us each on this computer. 6 KB
+  4 to 59 times a capture, at most 28 us each on this computer (on the
+  StickS3, 2.7 to 4.9 ms when a picture comes, 2026-12-14). 6 KB
   more of the screen's memory (78 to 84 KB). Pixels drawn that changed
   colour, RapidFire's captures, the BBS sending at once (simulation):
 
