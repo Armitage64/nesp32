@@ -454,11 +454,50 @@ def images(path, c64, nes, to_nes, figures):
     png(path, width * scale, 200 * scale, rows)
 
 
+# --- term.c's table of distances --------------------------------------------------
+
+def c64_palette(name="colodore"):
+    """A VICE palette file's 16 colours (c64_reference.py's, by default)."""
+    import shutil
+    x64sc = shutil.which("x64sc")
+    folders = [os.path.join(os.path.dirname(os.path.realpath(x64sc)), "..", "share", "vice",
+                            "C64")] if x64sc else []
+    for folder in folders + ["/opt/homebrew/share/vice/C64", "/usr/share/vice/C64"]:
+        where = os.path.join(folder, name + ".vpl")
+        if os.path.exists(where):
+            colours = []
+            for line in open(where):
+                words = line.split("#")[0].split()
+                if len(words) >= 3:
+                    colours.append(tuple(int(word, 16) for word in words[:3]))
+            return colours
+    sys.exit("no VICE palette %s.vpl" % name)
+
+
+def apart_table():
+    """term.c's colour_apart: how far each C64 colour (row) is from what the
+    NES shows for each (column, its nes_colours'), as the eye sees them:
+    CIEDE2000, rounded, the mean over the NES palettes."""
+    to_nes = nes_colours()
+    c64 = [lab(rgb) for rgb in c64_palette()]
+    lines = []
+    for want in range(16):
+        row = []
+        for have in range(16):
+            far = sum(ciede2000(c64[want], lab(table[to_nes[have]]))
+                      for table in NES_PALETTES.values()) / len(NES_PALETTES)
+            row.append(min(255, int(round(far))))
+        lines.append("    {" + ", ".join("%3d" % value for value in row) + "},")
+    return "\n".join(lines)
+
+
 # --- the whole --------------------------------------------------------------------
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("files", nargs="+")
+    parser.add_argument("files", nargs="*")
+    parser.add_argument("--apart", action="store_true",
+                        help="print term.c's colour_apart, made from nes_colours, and stop")
     parser.add_argument("--out", default=os.path.join(ROOT, "build", "colour-check"))
     parser.add_argument("--build", default=None,
                         help="where the host library is built (default OUT/lib)")
@@ -469,6 +508,11 @@ def main():
                         help="the NES's colours as which emulator shows them (default mesen; "
                         "kitrinx and fbx are the MiSTer's)")
     args = parser.parse_args()
+    if args.apart:
+        print(apart_table())
+        return
+    if not args.files:
+        parser.error("no files")
     global NES_RGB
     NES_RGB = NES_PALETTES[args.nes_palette]
     load_firmware(args.build or os.path.join(args.out, "lib"))
