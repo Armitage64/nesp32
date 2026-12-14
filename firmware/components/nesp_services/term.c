@@ -43,6 +43,7 @@
  * console says how much of its vblank a batch may take (WORK, in groups)
  * as well as how many bytes it may be.
  */
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1053,9 +1054,21 @@ static bool can_show(const nesp_term_console_t *console, unsigned page, uint8_t 
            || (name >= FIRST_TILE && console->tiles[page][name].uses == 1);
 }
 
+/* The source of the pages' stamps: each new one a number no page of any
+ * console has had. */
+static uint32_t page_stamps_made;
+
+/* A page about to change: a stamp of its own. Every change to a tile goes
+ * through use or unuse, or is made with one of them in its page. */
+static void page_changes(nesp_term_console_t *console, unsigned page)
+{
+    console->page_stamps[page] = ++page_stamps_made;
+}
+
 static void use(nesp_term_console_t *console, unsigned page, uint8_t name)
 {
     if (name >= FIRST_TILE) {
+        page_changes(console, page);
         console->tiles[page][name].uses++;
     }
 }
@@ -1063,6 +1076,7 @@ static void use(nesp_term_console_t *console, unsigned page, uint8_t name)
 static void unuse(nesp_term_console_t *console, unsigned page, uint8_t name)
 {
     if (name >= FIRST_TILE && console->tiles[page][name].uses > 0) {
+        page_changes(console, page);
         console->tiles[page][name].uses--;
     }
 }
@@ -2462,6 +2476,9 @@ static void forget_console(nesp_term_screen_t *screen)
     /* Blank: its tiles' pictures are, its names 0, every place palette 0,
      * which is white (the setup's). */
     memset(console, 0, sizeof(*console));
+    for (unsigned page = 0; page < NESP_TERM_PAGES; page++) {
+        page_changes(console, page);
+    }
     console->at.cursor_y = NO_CURSOR;
     console->at.shown = screen->top;
     memset(console->at.palettes, NO_COLOUR, sizeof(console->at.palettes));
@@ -2475,6 +2492,7 @@ static void forget_console(nesp_term_screen_t *screen)
     }
     screen->sprite_key = 0;
     screen->before = *console;
+    screen->unprepared = *console;  /* whole: a page's stamp is the same only if it is */
 }
 
 /* The board's clock in microseconds, 0 on one with none. */
@@ -2493,12 +2511,20 @@ static uint32_t timed(nesp_term_t *term, unsigned part, uint32_t from)
     return took;
 }
 
-/* The console's state copied, with the time it took added to *spent. */
+/* The console's state copied, with the time it took added to *spent: the
+ * pages of tiles whose stamps differ (a batch changes one or two of the
+ * 8, 4.6 KB each), and the rest whole. */
 static void copy_console(const nesp_term_t *term, nesp_term_console_t *to,
                          const nesp_term_console_t *from, uint32_t *spent)
 {
     uint32_t at = clock_us(term);
-    *to = *from;
+    for (unsigned page = 0; page < NESP_TERM_PAGES; page++) {
+        if (to->page_stamps[page] != from->page_stamps[page]) {
+            memcpy(to->tiles[page], from->tiles[page], sizeof(from->tiles[page]));
+        }
+    }
+    size_t rest = offsetof(nesp_term_console_t, page_stamps);
+    memcpy((uint8_t *)to + rest, (const uint8_t *)from + rest, sizeof(*to) - rest);
     *spent += clock_us(term) - at;
 }
 

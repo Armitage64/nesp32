@@ -605,6 +605,11 @@ typedef struct {
 /* The console's screen, as the batches sent leave it. */
 typedef struct {
     nesp_term_tile_t tiles[NESP_TERM_PAGES][256];
+    /* Each page's stamp, new each time any of its tiles changes: two copies
+     * of the console with a page's stamp the same have that page the same,
+     * so a copy takes only the pages whose stamps differ (term.c's
+     * copy_console). Everything from here on is copied whole. */
+    uint32_t page_stamps[NESP_TERM_PAGES];
     uint8_t names[NESP_TERM_RING][NESP_TERM_TILE_COLUMNS];  /* the text's, by ring row */
     /* Each ring row's: a key of what it was drawn from when it was last
      * whole (0: not whole), so that it is not looked at again until
