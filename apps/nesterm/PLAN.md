@@ -65,9 +65,11 @@ a firmware after it.
   their last rows showed scrambled. NESterm is now an MMC5 ROM, which ran
   32 KB of CHR RAM and its extended attributes on the N8 clone and the
   MiSTer: a tile for every place and a palette for every tile ("MMC5",
-  under "Colour"). Built, and tested on the computer, py65 and in Mesen
-  (the test BBS's pictures whole there); not yet on the board. The test
-  ROMs are `nes/chr_test.s`.
+  under "Colour"). Built, and tested on the computer and py65; in Mesen
+  through the bridge, calling the test BBS itself, every one of its
+  pictures drawn to the bottom of the screen right (Armitage64,
+  2026-12-14). Not yet on the board, the MiSTer or the N8 clone. The
+  test ROMs are `nes/chr_test.s`.
 - **To do**, in `README.md`, "Not done": MMC5 on the board; a real NES;
   messages before the nesp32 answers; the background's colour as a
   setting; what is left of the long ticks; colours that change while
@@ -118,6 +120,38 @@ a firmware after it.
 What the building and the trying showed, that the plan did not foresee or
 had wrong. Each is in its place below too.
 
+- **Complex art needs more tiles than NROM has** (2026-12-13): 12 of a
+  test BBS's 16 C64 pictures needed more than the two pattern tables'
+  504 tiles for the text, at any split (the Christmas picture 506, Fly
+  Agaric 550), and their last 5 to 10 rows showed scrambled on the
+  MiSTer. The plan's fallback would have cost them colour. An MMC5's
+  extended attributes give each place its own page of tiles and its
+  own palette: every picture fits, and more of it is in its own colour
+  (94.5% of lit pixels against 88.2% by square, the 16 pictures, no
+  sprites, the computer only).
+- **Tell the terminal from the drawing with a real C64.** The same
+  pictures printed by VICE's C64 left its screen memory byte for byte
+  what TERM's terminal had, so the fault was the tiles, not PETSCII:
+  found in an hour where reading the art by eye would not have.
+- **Flash cartridges do not run every mapper as the header asks; try
+  them first.** A test ROM for each (`nes/chr_test.s`: 32 banks of 1 KB
+  written, all of them, then each read back, a square each, green or
+  red) on the Everdrive N8 clone: MMC3 only 8 KB of CHR RAM, whatever
+  the NES 2.0 header asks, and writes to its CHR ROM stopped; MMC1 4 KB,
+  RAMBO-1 and TxSROM worse; UNROM 512 not run; MMC5 (and its extended
+  attributes), FME-7 (and its IRQ) and Action 53 all 32 KB. The MiSTer
+  gave MMC3, MMC5 and FME-7 their 32 KB. Mesen gives every one what the
+  header asks, so it cannot say.
+- **ExRAM takes no writes in the vblank** in its extended attributes'
+  mode (a write there writes 0), on the N8 clone, the MiSTer and Mesen
+  alike; while the frame is drawn it does. So the palettes are written
+  in the top border's lines, after the vblank that draws the tiles, and
+  show with them.
+- **A page fixed to each ring row** keeps ExRAM's pages from ever
+  changing: only palettes do, and no place shows another page's tile for
+  a frame. A row keeps its page as the text scrolls, so nothing crosses
+  anything, and the split, sprite 0's mark and the crossing row all went.
+
 - **The board's time is the console's** (2026-12-11): the nesp32's link
   task answers the console and runs the services' ticks too, and the
   console waits a few milliseconds for a reply. Work that took 85 us a
@@ -161,14 +195,15 @@ had wrong. Each is in its place below too.
   bottom and scrolls only once they are drawn, and what it cannot yet
   show waits on the nesp32 (8 KB), and past that at the BBS, held back by
   TCP's own window, as a slow modem would hold it: nothing is skipped.
-- **Full lines cost twice**: a line that scrolls past the split is drawn
-  again in the top pattern table, so text full to the 40th column tops out
+- **Full lines cost twice** (NROM, before the MMC5): a line that scrolls
+  past the split is drawn again in the top pattern table, so text full to the 40th column tops out
   at some 450 characters a second. Short lines cost less. That is plenty:
   480 a second looked good on the MiSTer.
 - **My cycle estimates ran high by half or more**: a group drawn took 990
   cycles where I said 450. Measured on py65 and in Mesen before trusting
   any.
-- **Rows n and n + 15 share tile numbers, in crossed planes**: the
+- **Rows n and n + 15 share tile numbers, in crossed planes** (version 1
+  of colour, NROM): the
   nesp32's copy of the console must follow each tile and plane, not each
   group, or a character comes out wrong (the ROM's tests found it).
 - **The sprites' DMA goes first in the NMI**, then the batch's writes: 4
@@ -287,6 +322,22 @@ back is sent the whole screen. This is how NESpedia's lines already work.
 
 ## The screen
 
+As it is now (2026-12-14, the MMC5; "MMC5", under "Colour"):
+
+```text
+ nametable rows (a ring of 30, scrolled by the hardware)
+   2 rows    border, blank (overscan)
+  25 rows    text, each ring row's tiles from its own page: its row over 4
+   3 rows    border, blank (overscan)
+ columns: 1 border tile, 30 tiles of text (240 pixels), 1 border tile
+ ExRAM: each place's page (fixed) and palette (the nesp32's)
+```
+
+Scrolling and groups are as below; the tiles are the nesp32's to hand
+out, from the row's page, and there is no split, no mark and no
+chessboard. What follows is phase 1b's screen, on NROM, kept for how it
+came to be.
+
 ```text
  nametable rows (a ring of 30, scrolled by the hardware, as NESpedia's)
    2 rows    border, blank (overscan)
@@ -343,10 +394,13 @@ back is sent the whole screen. This is how NESpedia's lines already work.
 
 | When | What |
 |---|---|
-| vblank | the sprites' DMA; then the last batch's writes, from the console's page: the groups' tiles and names, and the other writes; then the scroll and PPUCTRL |
-| from then to the split | the batch before is drawn: each group's tiles made from the font into the buffer, and the other writes copied there |
-| the split | PPUCTRL changed in the hblank, 7 cycles after the look that sees the hit |
+| vblank | the sprites' DMA; then the last batch's writes, from the console's page: the groups' tiles (each row's page's banks set at `$0000` first) and names, and the other writes; then the scroll and PPUCTRL |
+| the top border | that batch's places' palettes into ExRAM, once the MMC5 says the frame has begun |
+| then | the batch before is drawn: each group's tiles made from the font into the buffer, the other writes copied there, its ExRAM bytes kept |
 | after it | one exchange: the request, and a batch of up to 36 bytes |
+
+(Until 2026-12-14, on NROM, the drawing was before the split, PPUCTRL
+changed at sprite 0's hit, and the exchange came after it.)
 
 So a batch is drawn a frame after it comes, and written in the vblank
 after that: one frame later than in phase 1, 16 ms. It has to be: the
@@ -1303,6 +1357,9 @@ square of 16 by 16 has one. So:
   this computer. Figures, simulated: drawing a batch at most 4514
   cycles, the NMI at most 2174 of the vblank's 2273, a full screen of
   text in 132 frames.
+- **In Mesen with the test BBS** (Armitage64, 2026-12-14, through the
+  bridge, the firmware's code on this computer): all 16 pictures drawn
+  to the bottom of the screen right.
 - **Not yet**: the board and the consoles. TERM's state on the board
   grows from some 96 KB to 195 KB (in the StickS3's PSRAM), and the
   copies of the console's state it makes in a tick from some 10 KB to 39
