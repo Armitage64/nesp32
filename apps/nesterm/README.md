@@ -33,7 +33,7 @@ taught: `PLAN.md`, "What has been learned".
 | PETSCII | the interpreter and the keyboard's codes, tested on the computer (`tests/test_term_petscii.py`); a 40-column PETSCII BBS on the MiSTer: its text, its art and the cursor's positioning right, once the BBS's change of character set was taken as a C64 takes it |
 | The PETSCII fonts | both sets drawn (`fonts/petscii-upper.txt`, `petscii-lower.txt`), the ROM's drawing of every code of each font byte for byte as the model's (py65), the demo's box of graphics in Mesen, a BBS's art on the MiSTer |
 | Colour | colour proper and colour sprites: tested on the computer (`tests/test_term_colour.py`), py65 (the ROM's sprites against the model) and Mesen; good on the MiSTer with SNAC (2026-12-11), as an NROM ROM, where complex art's last rows showed wrong |
-| The MMC5 | a page of tiles for every 4 rows, a palette for every place (`PLAN.md`, "MMC5"): tested on the computer and py65; in Mesen through the bridge, all 16 of a test BBS's C64 pictures drawn right to the bottom of the screen (2026-12-14). Not yet on the board or a console |
+| The MMC5 | a page of tiles for every 4 rows, a palette for every place (`PLAN.md`, "MMC5"): tested on the computer and py65; in Mesen through the bridge, all 16 of a test BBS's C64 pictures drawn right to the bottom of the screen; on the MiSTer with SNAC and a StickS3, works well (2026-12-14). Not yet on a real NES |
 | Telnet and raw TCP | tested on the computer against a stand-in BBS (`tests/test_term_telnet.py`); a real BBS on the MiSTer with SNAC and a StickS3 (2026-12-10); in Mesen through the bridge, on a socket of the computer's |
 | The settings screen and phone book | tested on the computer (`tests/test_term_menu.py`) and in Mesen; on the MiSTer with SNAC, Select opened it and the session went on after it (2026-12-10), Ctrl-Esc too (2026-12-11). Its changes of 2026-12-11 (no demo, Maximum to 2400 baud, `<` and `>`, hints) on the computer and in Mesen |
 
@@ -104,12 +104,12 @@ not on the settings screen.
 
 ## Not done
 
-- The MMC5 on the board and the consoles: built for art over NROM's
-  tiles (12 of a test BBS's 16 C64 pictures needed more than 504, and
-  their last rows showed scrambled), tested on the computer, py65 and in
-  Mesen, where the test BBS's pictures are now whole (`PLAN.md`,
-  "MMC5"). Its time on the board (TERM's state is twice the size) and on
-  the N8 clone and the MiSTer are to come.
+- The MMC5's time on the board and a real NES: built for art over
+  NROM's tiles (12 of a test BBS's 16 C64 pictures needed more than 504,
+  and their last rows showed scrambled), it works well on the MiSTer
+  with SNAC and a StickS3 (`PLAN.md`, "MMC5"). The board's time (TERM's
+  state is twice the size) is not measured, and NESterm has not run on
+  the N8 clone in a real NES.
 - Messages before the nesp32 answers (`NO ANSWER FROM THE NESP32`, `THE
   NESP32 NEEDS AN UPDATE`, `NESTERM NEEDS A BLUETOOTH KEYBOARD`): the
   screen stays blank.
