@@ -7,7 +7,7 @@ import random
 
 import nesp_proto as p
 import pytest
-from term_ppu import COLUMNS, LEFT, ROWS, SPLIT_LINE, TEXT_TOP, differences
+from term_ppu import COLUMNS, LEFT, ROWS, TEXT_TOP, differences
 from test_term import Console
 from test_term_petscii import Shown, petscii
 
@@ -106,29 +106,32 @@ def test_six_colours_each_show_as_they_are(term):
     each_as_it_is(term, console, rows=12)
 
 
-def test_sprites_show_the_colours_a_square_s_palette_lacks(term):
-    """Two lines, every character a colour of six by turns: a square has
-    four or five, its palette three. A sprite over each tile shows the
-    rest, as many as a row may have (TERM_SPRITES_A_ROW): the screen
-    shows more characters right than with no sprites."""
-    cycle = [WHITE, RED, YELLOW, LIGHT_BLUE, 0x1E, 0x9F]
+def test_sprites_show_the_colours_the_palettes_lack(term):
+    """Two lines, every character a colour of fifteen by turns: four
+    palettes of three hold twelve. A sprite over a tile shows a colour its
+    place's palette lacks, as many as a row may have (TERM_SPRITES_A_ROW):
+    the screen shows more characters right than the palettes alone."""
+    cycle = [0x05, 0x1C, 0x9F, 0x9C, 0x1E, 0x1F, 0x9E, 0x81, 0x95, 0x96, 0x97, 0x98, 0x99,
+             0x9A, 0x9B]
     stream = b""
     for line in range(2):
         for column in range(COLUMNS - 1):
-            stream += bytes([cycle[(column + 3 * line) % 6]]) + petscii("w")
+            stream += bytes([cycle[(column + 7 * line) % len(cycle)]]) + petscii("w")
         stream += bytes([RETURN])
     console = settle(term, stream)
     colours = term.term_colours()
-    right = sum(1 for row in range(2) for column, shown in enumerate(shown_colours(console, row))
-                if column < COLUMNS - 1 and shown == {C64_NES[colours[row][column]]})
+    wanted = [(row, column) for row in range(2) for column in range(COLUMNS - 1)]
+    shown = [shown_colours(console, row) for row in range(2)]
+    right = sum(1 for row, column in wanted if shown[row][column] == {C64_NES[colours[row][column]]})
+    background = {console.ppu.vram[0x3F00 + 4 * at + place] for at in range(4) for place in (1, 2, 3)}
+    held = sum(1 for row, column in wanted if C64_NES[colours[row][column]] in background)
     sprites = [s for s in console.ppu.oam[p.NESP_TERM_SPRITE_FIRST:] if s[0] != 0xFF]
     assert sprites, "no sprites"
     for row in range(2):
         on_row = sum(1 for s in sprites if (s[0] + 1) // 8 - p.NESP_TERM_TOP == row)
         assert on_row <= p.NESP_TERM_SPRITES_A_ROW
-    # With no sprites, 44 of the 78 characters show their own colour; with
-    # them 52 (measured), the 6 a row the limit.
-    assert right >= 50, right
+    print("right %d of %d; in the palettes %d" % (right, len(wanted), held))
+    assert right > held
 
 
 def test_places_alike_share_a_tile(term):
@@ -157,12 +160,24 @@ def test_colours_follow_the_text_as_it_scrolls(term):
         assert shown_colours(console, row)[0] == {want}, row
 
 
-def test_sprite_zeros_mark_stays_the_backgrounds_colour(term):
-    console = settle(term, full_line(WHITE) + full_line(YELLOW) + full_line(RED) * 3)
-    picture = console.ppu.picture()
-    colour, value = picture[p.NESP_TERM_HIT_Y + 1][p.NESP_TERM_HIT_X]
-    assert value != 0 and colour == console.ppu.background
-    assert p.NESP_TERM_HIT_Y + 1 == SPLIT_LINE - 1
+def test_a_screen_of_more_tiles_than_two_tables_have_is_drawn_whole(term):
+    """Complex art needs more tiles than NROM's two pattern tables (504 for
+    the text): its last rows showed scrambled on the MiSTer. Every place
+    has a tile on the MMC5: a page for each four ring rows."""
+    rng = random.Random(7)
+    colours = [WHITE, RED, YELLOW, LIGHT_BLUE, 0x1E, 0x9F, 0x81, 0x95, 0x96, 0x97, 0x9C]
+    stream = bytearray([CLR])
+    for _ in range(ROWS - 1):
+        for _ in range(COLUMNS - 1):
+            stream += bytes((rng.choice(colours), rng.randrange(0xA1, 0xC0)))
+        stream.append(RETURN)
+    console = settle(term, stream)
+    names = set()
+    for row in range(p.NESP_TERM_RING):
+        page = row // p.NESP_TERM_PAGE_ROWS
+        names |= {(page, name) for name in console.ppu.vram[0x2000 + 32 * row:0x2000 + 32 * row + 32]
+                  if name}
+    assert len(names) > 504
 
 
 def test_the_settings_screen_is_in_the_text_colour(term):

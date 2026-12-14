@@ -580,14 +580,17 @@ PEER_DUMP_LINE = 64     # of them to a line of the log
 PEER_DUMP_EVERY_MS = 100    # between two lines of it
 PEER_SAVE_MAX = 8192    # the longest save PEER copies
 # TERM: NESterm's screen (apps/nesterm/PLAN.md). 40 by 25 characters of 6 by 8
-# pixels in a ring of nametable rows, the top rows of text from the first
-# pattern table and the rest from the second.
+# pixels in a ring of nametable rows, on an MMC5 with 32 KB of CHR RAM in its
+# extended attributes' mode: each place of the nametable has its 4 KB page of
+# tiles and its palette in ExRAM. A ring row's page is fixed: its row over
+# TERM_PAGE_ROWS.
 TERM_COLUMNS = 40
 TERM_ROWS = 25
 TERM_RING = 30          # nametable rows in the ring: the text's and the border's
 TERM_TOP = 2            # border rows above the text
-TERM_SPLIT = 10         # rows of text from the first pattern table; the rest from the second.
-                        # 10 leaves the most of the frame after the split for the exchange
+TERM_PAGE_ROWS = 4      # ring rows a page of tiles serves: 120 places, of its 255 tiles
+TERM_PAGES = 8
+TERM_SPRITE_PAGE = 7    # the sprites' tiles' page, at $1000; ring rows 28 and 29 share it
 TERM_ROOM_MAX = 64      # the most a WRITES reply carries after its batch's number
 TERM_GROUPS = 10        # groups of 4 characters a line has: each is 3 tiles, 24 pixels
 # WORK: what a batch's writes take of the console's vblank, in tiles drawn. A
@@ -609,20 +612,21 @@ TERM_RUN_GROUP = 0xC2   # then the ring row (| TERM_SECOND, | TERM_TILES_ONLY), 
                         # 3 tiles a tile number (its name) and how to draw it (TERM_HOW_*)
 TERM_RUN_FONT = 0xC3    # then the font the groups after it are drawn from (TERM_FONT_*)
 TERM_RUN_STEP = 0xC4    # then the ring's row at the top of the screen, one on: the row leaving
-                        # the top has its names cleared, the row crossing the split the names
-                        # AHEAD runs gave, and the mark moves to the split's row
-TERM_RUN_AHEAD = 0xC5   # then the first column (0 to 29), COUNT, and COUNT names: kept by the
-                        # console for the row crossing the split, which its next step writes
+                        # the top has its names cleared
 TERM_RUN_SPRITE = 0xC6  # then a sprite's slot (TERM_SPRITE_FIRST on) and its 4 OAM bytes: Y,
                         # tile, attributes, X. Taken into the console's sprites as the batch
                         # is made ready, shown with its writes. A step moves the colour
                         # sprites up 8 pixels, and hides those it takes above the text
 TERM_RUN_SPRITES_OFF = 0xC7     # every colour sprite hidden (a clear)
-TERM_SPRITE_FIRST = 2   # the colour sprites' first slot: sprite 0 and the cursor are 0 and 1
-TERM_SPRITES = 62       # colour sprites: tiles of the text in colours their square's palette lacks
-TERM_SPRITES_A_ROW = 6  # the most on a row of text (a line has 8: sprite 0 and the cursor besides)
-TERM_SECOND = 0x80      # a group run's row: its tiles are the second pattern table's
-TERM_TILES_ONLY = 0x40  # and: only its tiles drawn, its names not written (the row crossing the split)
+TERM_RUN_EXRAM = 0xC8   # then a ring row, its first column (0 to 29), COUNT, and COUNT bytes of
+                        # ExRAM for its places: page, | palette << 6. Written while the screen
+                        # is drawn (ExRAM takes no writes in the vblank), in the top border's
+                        # lines of the frame whose vblank makes the batch's other writes
+TERM_SPRITE_FIRST = 1   # the colour sprites' first slot: the cursor is 0
+TERM_SPRITES = 63       # colour sprites: tiles of the text in colours their place's palette lacks
+TERM_SPRITES_A_ROW = 7  # the most on a row of text (a line has 8: the cursor besides)
+TERM_SECOND = 0x80      # a group run's row: its tiles are the sprites', in TERM_SPRITE_PAGE at $1000
+TERM_TILES_ONLY = 0x40  # and: only its tiles drawn, its names not written (a sprite's tile)
 TERM_GROUP_BYTES = 10
 # How a group's tile is drawn: its left character's pixels and its right one's,
 # each in plane 0, plane 1, both (palette colour 3) or neither; and whether to
@@ -636,9 +640,4 @@ TERM_FONT_UPPER = 0     # PETSCII's upper case and graphics, by C64 screen code
 TERM_FONT_LOWER = 1     # PETSCII's lower and upper case
 TERM_FONT_ASCII = 2     # ASCII: the settings screen's, and the ASCII terminal's
 TERM_REVERSED = 0x80    # a code's bit: the character reversed
-TERM_MARK_TILE = 0x01   # a dot in plane 0 at its bottom left, in both tables: in the right border
-                        # column of the split's row alone, hidden under sprite 0
-TERM_HIT_TILE = 0xFE    # sprite 0: a dot at its top left, in the background's colour, in front
-TERM_CURSOR_TILE = 0xFF
-TERM_HIT_Y = 94         # sprite 0's Y as OAM has it: its dot is on the last line of the top table's rows
-TERM_HIT_X = 248        # in the right border column
+TERM_CURSOR_TILE = 0xFF # of TERM_SPRITE_PAGE

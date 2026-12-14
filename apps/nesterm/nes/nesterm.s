@@ -6,31 +6,30 @@
 ; this asks it for the next batch (WRITES). A batch is mostly groups: four
 ; characters' codes, which this draws from its font into the three tiles
 ; they share, in CHR RAM, each character's pixels in the planes the nesp32
-; says (its colour in its square's palette), into the tile numbers it
+; says (its colour in its place's palette), into the tile numbers it
 ; says. The rest of a batch is writes to the PPU, the scroll, a step of
-; the scroll, the cursor, and colour sprites: tiles of the text in colours
-; their square's palette lacks, a sprite over each in a sprite palette
-; that has them, taken into the sprites as the batch is drawn.
+; the scroll, the cursor, the places' palettes, and colour sprites: tiles
+; of the text in colours their place's palette lacks, a sprite over each
+; in a sprite palette that has them, taken into the sprites as the batch
+; is drawn.
+;
+; The cartridge is an MMC5 with 32 KB of CHR RAM, in its extended
+; attributes' mode: each place of the nametable has a byte of ExRAM, its 4
+; KB page of tiles and its palette. Each ring row's page is fixed, its row
+; over 4 (written here at the start); tiles are drawn into a page through
+; the 1 KB banks at $0000, and the sprites' are page 7's, at $1000.
 ;
 ; A frame:
 ;
 ;   vblank     the NMI copies the sprites, then makes the batch drawn last
 ;              frame: its tiles, names and other writes from the page
 ;              drawn; then the scroll
-;   the top    the batch that came last frame is drawn into that page
-;              (draw), then the main loop waits for sprite 0's hit, on
-;              the last line of the top rows of text, and changes the
-;              background's pattern table there for the rows below (split)
+;   the top    that batch's palettes into ExRAM, in the top border's lines
+;              (ExRAM takes no writes in the vblank), so that they show
+;              with its tiles; then the batch that came last frame is
+;              drawn into the page (draw)
 ;   the rest   one exchange with the nesp32 (link). If it runs late, the
 ;              next NMI ends it, and it is asked for again
-;
-; With no hit (the nesp32 has not yet sent the mark sprite 0 hits), the
-; wait gives up, and the exchange asks for a smaller batch, which fits in
-; what is left of the frame.
-;
-; Phase 1b of the plan: the screen, drawn by the console, with the demo
-; text the nesp32 types and what is typed on its Bluetooth keyboard. No
-; connection yet.
 
 PPUCTRL   = $2000
 PPUMASK   = $2001
@@ -46,37 +45,58 @@ JOY1      = $4016
 JOY2      = $4017
 APU_FRAME = $4017               ; writes; reads are JOY2
 
+; The MMC5's registers.
+MMC5_PRG_MODE  = $5100
+MMC5_CHR_MODE  = $5101
+MMC5_EXRAM_MODE = $5104
+MMC5_NAMETABLES = $5105
+MMC5_PRG_C000  = $5116
+MMC5_PRG_E000  = $5117
+MMC5_CHR_0000  = $5120          ; to $5127: 1 KB each, $0000 to $1FFF
+MMC5_CHR_1000  = $5124
+MMC5_CHR_HIGH  = $5130
+MMC5_SPLIT     = $5200
+MMC5_IRQ       = $5204          ; writes: the IRQ on; reads: bit 6, the PPU is drawing a frame
+EXRAM          = $5C00
+
 FRAME_IRQ_INHIBIT = $40
-PPUCTRL_TOP    = $88            ; NMI on, sprites from $1000, background from $0000
-PPUCTRL_BOTTOM = $98            ; the same, background from $1000: the rows below the split
+PPUCTRL_TOP    = $88            ; NMI on, sprites from $1000 (the extended attributes give the background's)
 PPUCTRL_DOWN   = $04            ; PPUDATA steps 32: a nametable's column
 PPUMASK_ON     = $1E            ; background and sprites, the left column included
 OUT0_MARK      = $01
 BACKGROUND     = $0F            ; the colour until the nesp32's palette comes (term.c's)
-HIT_ATTRIBUTES = $01            ; sprite 0 in front of the mark, in palette 1: the background's colour
 SPRITE_NONE    = $FF
+SPRITE_BANKS   = 4 * NESP_TERM_SPRITE_PAGE      ; the sprites' page, as 1 KB banks
+EXRAM_PLACES   = 1               ; ExRAM's mode: the extended attributes
+EXRAM_RAM      = 2               ; and as RAM
+EXRAM_MAX      = 48             ; bytes of a batch's ExRAM runs kept for the next frame
+IN_FRAME_TRIES = 2              ; loops of 256 looks, 9 cycles each, for the frame's start
 BLINK          = $10            ; the cursor is on for 16 frames and off for 16
 SPRITE_TOP     = 8 * NESP_TERM_TOP - 1     ; the first row of text's sprites' Y
 
 .ifndef ROOM
-ROOM       = 36                 ; bytes a batch may have: its exchange fits after the split, with the nesp32 answering in up to 1 ms (simulated)
+ROOM       = 36                 ; bytes a batch may have: its exchange fits in the frame, with the nesp32 answering in up to 1 ms (simulated)
 .endif
 .ifndef WORK
 WORK       = 8                  ; tiles' writes a vblank takes after the sprites' DMA (TERM_WORK_*)
 .endif
-TILE_PAGE  = 19                 ; a tile drawn, in the page: its kind, its address, its 16 bytes
+TILE_PAGE  = 20                 ; a tile drawn, in the page: its kind, its banks, its address, its 16 bytes
 NAMES_PAGE = 6                  ; a group's names: a copy of 3
 CODES      = 4                  ; a group's characters
-ROOM_SHORT = 20                 ; with no split, the exchange starts later: less
+ROOM_SHORT = 20                 ; the last exchange was lost: less
 HELLO_EVERY = 30                ; frames between hellos until one is answered
-SPLIT_TRIES = 6                 ; loops of 256 looks, 11 cycles each, for sprite 0's hit
+NO_BANKS   = $FF                ; a tile drawn: the sprites', at $1000, with no banks to change
 
 .segment "HEADER"
     .byte "NES", $1A
-    .byte 1                     ; 16 KB PRG
-    .byte 0                     ; no CHR ROM: 8 KB of CHR RAM
-    .byte $01, $00              ; mapper 0 (NROM), vertical mirroring
-    .res 8, 0
+    .byte 2                     ; 32 KB PRG
+    .byte 0                     ; no CHR ROM
+    .byte $50                   ; mapper 5 (MMC5)
+    .byte $08                   ; NES 2.0
+    .byte 0, 0
+    .byte 0                     ; no PRG RAM
+    .byte $09                   ; CHR RAM: 64 << 9, 32 KB
+    .byte 0, 0, 0, 0
 
 NESP_RX_MASK = $3F
 NESP_TX_MAX  = 9                ; a hello's, with two services
@@ -88,6 +108,7 @@ NESP_APP_VERSION = 1
 
 .assert ROOM + 1 <= NESP_RX_MASK, error, "a batch fits the reply buffer"
 .assert WORK * TILE_PAGE + ROOM + 1 <= 256, error, "a batch drawn fits its page"
+.assert ROOM + 1 <= EXRAM_MAX, error, "a batch's ExRAM runs fit what is kept of them"
 .assert ROOM <= NESP_TERM_ROOM_MAX, error, "a batch is no longer than TERM sends"
 .assert NESP_TX_MAX >= NESP_HELLO_FIXED + 2, error, "the hello fits"
 
@@ -112,7 +133,11 @@ out:          .res 1            ; where in the page drawn the next run goes
 from:         .res 1            ; where in nesp_reply the next code is
 count:        .res 1            ; groups left in the run
 where:        .res 1            ; the run's ring row, TERM_SECOND and TERM_TILES_ONLY
-table_hi:     .res 1            ; $10 for the second pattern table, or 0
+table_hi:     .res 1            ; $10 for the sprites' page, or 0: where its tiles are drawn
+banks:        .res 1            ; the run's page as 1 KB banks, for $0000; NO_BANKS for the sprites'
+banks_set:    .res 1            ; the banks at $0000 now (apply's)
+ex_ready:     .res 1            ; draw kept ExRAM runs with the page drawn
+ex_due:       .res 1            ; the NMI made that page: its ExRAM runs, this frame
 names:        .res 2            ; the group's first name's address
 glyph:        .res 8            ; the four characters' rows in the font, as pointers
 tile:         .res 6            ; the three tiles' plane 0 in the page drawn, as pointers
@@ -123,10 +148,10 @@ name:         .res 3            ; the group's tiles' numbers
 how:          .res 3            ; and how each is drawn
 joined:       .res 1
 row_bits:     .res 1
+ex_out:       .res 1            ; where in ex_runs the next ExRAM run goes
 
 oam = $0200                     ; sprites, copied to the PPU every NMI
-HIT_SPRITE = oam                ; sprite 0, which the split waits on
-CURSOR_SPRITE = oam + 4
+CURSOR_SPRITE = oam
 
 .segment "DRAWN"
 page:         .res 256          ; a batch drawn: runs as WRITES has them, a group as its tiles and names, then END
@@ -134,7 +159,10 @@ END = $FF
 
 .segment "BSS"
 nowhere:      .res 16           ; where a tile not drawn is drawn: a group draws all three
-ahead:        .res 30           ; the names of the row crossing the split, for the next step
+; A batch's ExRAM runs, for the frame after the vblank that makes its other
+; writes: each its ExRAM address (high, low), its count and its bytes; a
+; high byte of 0 ends them.
+ex_runs:      .res EXRAM_MAX
 
 .segment "CODE"
 
@@ -189,10 +217,9 @@ main_wait:
     cmp served_frame
     beq main_wait
     sta served_frame
+    jsr palettes
     jsr draw
-    jsr split
-    lda #ROOM_SHORT             ; no split, or the last exchange was lost: a short batch
-    bcs @room
+    lda #ROOM_SHORT             ; the last exchange was lost: a short batch
     ldx missed
     bne @room
     lda #ROOM
@@ -216,16 +243,59 @@ main_wait:
     rts
 .endproc
 
-; A blank PPU, with the background's colour, and the sprites: sprite 0 for
-; the split, the cursor hidden. Nothing of the nesp32's is applied. The
-; caller has rendering and the NMI off; the NMI turns rendering on.
+; The reset vector's: the MMC5 set up, then the program. PRG in 8 KB
+; banks, this program's 16 KB at $C000; CHR in 1 KB banks, the sprites'
+; page at $1000; vertical mirroring; no split, no IRQ. In the top 8 KB,
+; the one bank an MMC5 is sure to have at $E000 at power-on.
+.segment "STARTUP"
+.proc power_on
+    sei
+    cld
+    jsr mmc5_start
+    jmp reset
+.endproc
+
+.proc mmc5_start
+    lda #3
+    sta MMC5_PRG_MODE
+    sta MMC5_CHR_MODE
+    lda #$82                    ; ROM, the third 8 KB of 32
+    sta MMC5_PRG_C000
+    lda #$83
+    sta MMC5_PRG_E000
+    lda #$44
+    sta MMC5_NAMETABLES
+    lda #0
+    sta MMC5_CHR_HIGH
+    sta MMC5_SPLIT
+    sta MMC5_IRQ
+    ldx #3
+@sprites:
+    txa
+    ora #SPRITE_BANKS
+    sta MMC5_CHR_1000,x
+    dex
+    bpl @sprites
+    rts
+.endproc
+.segment "CODE"
+
+; A blank PPU, with the background's colour, and the sprites hidden; ExRAM
+; each ring row's page, in palette 0. Nothing of the nesp32's is applied.
+; The caller has rendering and the NMI off; the NMI turns rendering on.
 .proc start_screen
     lda #0
     sta PPUMASK
     bit PPUSTATUS
+    sta banks_set               ; the banks at $0000: page 0's, from here
+    ; Every page of CHR RAM blank, 4 KB at a time at $0000.
+@page:
+    lda banks_set
+    jsr set_banks
+    lda #0
     sta PPUADDR
     sta PPUADDR
-    ldy #$2800 / 1024           ; 8 KB of tiles and both nametables, 1 KB a loop
+    ldy #$1000 / 1024
     tax
 @zero:
     sta PPUDATA
@@ -236,6 +306,56 @@ main_wait:
     bne @zero
     dey
     bne @zero
+    lda banks_set
+    clc
+    adc #4
+    sta banks_set
+    cmp #4 * NESP_TERM_PAGES
+    bne @page
+    lda #NO_BANKS
+    sta banks_set
+    ; Both nametables blank.
+    lda #>$2000
+    sta PPUADDR
+    lda #<$2000
+    sta PPUADDR
+    ldy #$800 / 1024
+    lda #0
+    tax
+@names:
+    sta PPUDATA
+    sta PPUDATA
+    sta PPUDATA
+    sta PPUDATA
+    inx
+    bne @names
+    dey
+    bne @names
+    ; ExRAM: each ring row's places in its page, palette 0.
+    lda #EXRAM_RAM
+    sta MMC5_EXRAM_MODE
+    ldx #0
+@exram:
+    txa                         ; the low byte's rows: 0 to 7 of each 256
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    sta EXRAM,x                 ; rows 0 to 7: pages 0 and 1
+    clc
+    adc #2
+    sta EXRAM + $100,x          ; rows 8 to 15: pages 2 and 3
+    adc #2
+    sta EXRAM + $200,x
+    adc #2
+    sta EXRAM + $300,x          ; rows 24 to 31: pages 6 and 7 (30 and 31 the attributes')
+    inx
+    bne @exram
+    lda #EXRAM_PLACES
+    sta MMC5_EXRAM_MODE
     lda #>$3F00
     sta PPUADDR
     lda #<$3F00
@@ -243,26 +363,12 @@ main_wait:
     lda #BACKGROUND
     sta PPUDATA
 
-    lda #0
-    ldx #29                     ; no names kept for a step: the nesp32 takes them to be 0
-@ahead:
-    sta ahead,x
-    dex
-    bpl @ahead
-    inx
+    ldx #0
     lda #SPRITE_NONE
 @hide:
     sta oam,x
     inx
     bne @hide
-    lda #NESP_TERM_HIT_Y
-    sta HIT_SPRITE
-    lda #NESP_TERM_HIT_TILE
-    sta HIT_SPRITE + 1
-    lda #HIT_ATTRIBUTES         ; over the mark it hits, which is lit, in the background's colour
-    sta HIT_SPRITE + 2
-    lda #NESP_TERM_HIT_X
-    sta HIT_SPRITE + 3
     lda #NESP_TERM_CURSOR_TILE
     sta CURSOR_SPRITE + 1
     lda #0
@@ -270,6 +376,8 @@ main_wait:
     sta applied
     sta staged
     sta drawn
+    sta ex_ready
+    sta ex_due
     sta scroll_y
     sta font_page               ; TERM_FONT_UPPER, as the nesp32 takes a blank console to have
     lda #SPRITE_NONE
@@ -382,6 +490,10 @@ main_wait:
     jsr apply
     lda #0
     sta drawn
+    lda ex_ready                ; its ExRAM runs, this frame
+    sta ex_due
+    lda #0
+    sta ex_ready
 @scroll:
     bit PPUSTATUS
     lda #PPUCTRL_TOP
@@ -490,17 +602,26 @@ main_wait:
 @done:
     rts
 
-; A tile a group drew: its 16 bytes at its address, unrolled. (The
-; group's names are a copy.)
+; A tile a group drew: its page's banks at $0000 if they are not there
+; (none for the sprites'), then its 16 bytes at its address, unrolled.
+; (The group's names are a copy.)
 @tile:
     lda #PPUCTRL_TOP
     sta PPUCTRL
     lda page + 1,x
-    sta PPUADDR
+    cmp banks_set
+    beq @banked
+    cmp #NO_BANKS
+    beq @banked
+    sta banks_set
+    jsr set_banks
+@banked:
     lda page + 2,x
     sta PPUADDR
+    lda page + 3,x
+    sta PPUADDR
 .repeat 16, i
-    lda page + 3 + i,x
+    lda page + 4 + i,x
     sta PPUDATA
 .endrepeat
     txa
@@ -509,9 +630,8 @@ main_wait:
     tax
     jmp @run
 
-; One line on: the row leaving the top has its names cleared, the mark
-; leaves the row that was the split's for the one that is, and the scroll
-; moves, all by the new scroll's tables.
+; One line on: the row leaving the top has its names cleared, and the
+; scroll moves, by the new scroll's tables.
 @step:
     lda #PPUCTRL_TOP
     sta PPUCTRL
@@ -524,22 +644,6 @@ main_wait:
 .repeat 30
     sta PPUDATA
 .endrepeat
-    lda old_mark_hi,y
-    sta PPUADDR
-    lda old_mark_lo,y
-    sta PPUADDR
-    lda #0
-    sta PPUDATA
-    lda crossing_hi,y           ; the row crossing the split, and its mark after
-    sta PPUADDR
-    lda crossing_lo,y
-    sta PPUADDR
-.repeat 30, i
-    lda ahead + i
-    sta PPUDATA
-.endrepeat
-    lda #NESP_TERM_MARK_TILE
-    sta PPUDATA
     tya
     asl a
     asl a
@@ -554,6 +658,64 @@ main_wait:
 .assert NESP_TERM_RUN_STEP = $C4, error, "apply's step"
 .assert END > NESP_TERM_RUN_STEP, error, "END is none of them"
 
+; The banks at $0000: a page's 4, from the first's number in A.
+.proc set_banks
+    sta MMC5_CHR_0000
+    clc
+    adc #1
+    sta MMC5_CHR_0000 + 1
+    adc #1
+    sta MMC5_CHR_0000 + 2
+    adc #1
+    sta MMC5_CHR_0000 + 3
+    rts
+.endproc
+
+; The ExRAM runs of the batch the NMI made, written once the PPU draws the
+; frame (in the vblank, ExRAM takes no writes): in the top border's lines,
+; before the text, so that they show with the batch's tiles. If the MMC5
+; does not say it draws, the wait gives up within a frame's vblank, and
+; they are written then.
+.proc palettes
+    lda ex_due
+    beq @none
+    lda #0
+    sta ex_due
+    ldy #IN_FRAME_TRIES
+    ldx #0
+@wait:
+    bit MMC5_IRQ                ; bit 6: in the frame
+    bvs @drawing
+    dex
+    bne @wait
+    dey
+    bne @wait
+@drawing:
+    ldx #0
+@run:
+    lda ex_runs,x               ; the address's high byte, 0 at the end
+    beq @none
+    sta names + 1
+    lda ex_runs + 1,x
+    sta names
+    ldy ex_runs + 2,x
+    sty count
+    inx
+    inx
+    inx
+    ldy #0
+@byte:
+    lda ex_runs,x
+    sta (names),y
+    inx
+    iny
+    cpy count
+    bne @byte
+    beq @run
+@none:
+    rts
+.endproc
+
 ; The batch in nesp_reply, after its number, into the page for the NMI:
 ; each group drawn, the other runs as they are. Before the split, with
 ; the time from the NMI's end to sprite 0's hit: WORK groups take some
@@ -567,6 +729,7 @@ main_wait:
     stx from
     dex
     stx out
+    stx ex_out
 @run:
     ldx from
     cpx nesp_reply_len
@@ -575,11 +738,17 @@ main_wait:
 :
     lda nesp_reply,x
     cmp #NESP_TERM_RUN_GROUP
-    beq @group
+    bne :+
+    jmp @group                  ; too far to branch
+:
     cmp #NESP_TERM_RUN_FONT
-    beq @font
-    cmp #NESP_TERM_RUN_AHEAD
-    beq @ahead
+    bne :+
+    jmp @font
+:
+    cmp #NESP_TERM_RUN_EXRAM
+    bne :+
+    jmp @exram                  ; too far to branch
+:
     cmp #NESP_TERM_RUN_SPRITE
     bne :+
     jmp @sprite
@@ -625,22 +794,39 @@ main_wait:
 @group:
     jsr draw_groups
     jmp @run
-@ahead:                         ; names for the next step, kept: drawing's alone
-    lda nesp_reply + 2,x
+@exram:                         ; kept for the frame after the NMI that makes the page
+    ldy nesp_reply + 1,x        ; the ring row: ExRAM's address, its names' less $2000 - $5C00
+    lda nesp_reply + 2,x        ; the first column
+    clc
+    adc row_names_lo,y
     sta count
-    lda nesp_reply + 1,x
-    tay
-@ahead_name:
+    lda row_names_hi,y
+    adc #>(EXRAM - $2000)
+    ldy ex_out
+    sta ex_runs,y
+    lda count
+    sta ex_runs + 1,y
     lda nesp_reply + 3,x
-    sta ahead,y
+    sta ex_runs + 2,y
+    sta count
+    iny
+    iny
+    iny
+@exram_byte:
+    lda nesp_reply + 4,x
+    sta ex_runs,y
     inx
     iny
     dec count
-    bne @ahead_name
+    bne @exram_byte
+    sty ex_out
+    inx
     inx
     inx
     inx
     stx from
+    lda #1
+    sta ex_ready
     jmp @run
 @font:                          ; the font, for the groups after it: drawing's alone
     lda nesp_reply + 1,x
@@ -684,6 +870,9 @@ main_wait:
     stx from
     jmp @run
 @done:
+    ldy ex_out
+    lda #0
+    sta ex_runs,y               ; the ExRAM runs' end
     ldy out
     lda #END
     sta page,y
@@ -695,6 +884,7 @@ main_wait:
     rts
 .endproc
 .assert NESP_TERM_SPRITE_FIRST + NESP_TERM_SPRITES = 64, error, "the colour sprites are the rest of OAM"
+.assert NESP_TERM_SPRITE_FIRST = 1, error, "the cursor is sprite 0"
 
 ; The colour sprites up a row, as the step after them moves the text:
 ; those it takes above the text hidden. X is kept.
@@ -747,9 +937,17 @@ main_wait:
     sta names + 1
     lda where
     and #NESP_TERM_SECOND
-    lsr a
-    lsr a
-    lsr a                       ; $10: the second table, at $1000
+    beq @own_page
+    lda #NO_BANKS               ; the sprites' page, at $1000
+    sta banks
+    lda #$10
+    bne @table
+@own_page:
+    tya                         ; the ring row's page, as banks: (row / 4) * 4
+    and #$FC
+    sta banks
+    lda #0
+@table:
     sta table_hi
     lda nesp_reply + 3,x
     sta count
@@ -796,22 +994,24 @@ main_wait:
     ldy out
     lda #NESP_TERM_RUN_GROUP    ; in the page, a tile
     sta page,y
+    lda banks
+    sta page + 1,y
     lda name + t
     lsr a
     lsr a
     lsr a
     lsr a
     ora table_hi
-    sta page + 1,y
+    sta page + 2,y
     lda name + t
     asl a
     asl a
     asl a
     asl a
-    sta page + 2,y
+    sta page + 3,y
     tya
     clc
-    adc #3
+    adc #4
     sta tile + 2 * t
     adc #8
     sta plane1 + 2 * t
@@ -898,45 +1098,8 @@ main_wait:
     rts
 .endproc
 .assert NESP_TERM_TILES_ONLY = $40, error, "draw_groups tests it with bit"
+.assert NESP_TERM_PAGE_ROWS = 4, error, "draw_groups takes a row's page's banks as row & $FC"
 .assert NESP_TERM_HOW_DRAW = $80, error, "draw_groups tests it with bmi"
-
-; The split: the rows below it from the second pattern table. Wait for the
-; last frame's hit to clear at the pre-render line, then for this frame's,
-; on the top rows' last line in the right border, and write PPUCTRL. From
-; the look that sees the hit to the write is 7 cycles, and the looks are 11
-; apart: the write lands between dots 272 and 305 of the line, in the
-; hblank (dots 257 to 320), on an NTSC console and a PAL one alike. Carry
-; clear if it split; set if no hit came, which gives up within a frame.
-.proc split
-    lda #PPUCTRL_BOTTOM
-    ldy #SPLIT_TRIES
-    ldx #0
-@clear:
-    bit PPUSTATUS
-    bvc @wait
-    dex
-    bne @clear
-    dey
-    bne @clear
-    sec
-    rts
-@wait:
-    ldy #SPLIT_TRIES
-@hit:
-    bit PPUSTATUS               ; the look: 11 cycles to the next
-    bvs @found
-    dex
-    bne @hit
-    dey
-    bne @hit
-    sec
-    rts
-@found:
-    sta PPUCTRL
-    clc
-    rts
-.endproc
-.assert >split = >(* - 1), error, "split crosses a page: its timing would change"
 
 .proc irq
     rti
@@ -954,9 +1117,7 @@ row_names_hi:
 .endrepeat
 
 ; A step's, by the new scroll s (the ring's row at the top): the row
-; leaving the top, s + 1, has its names cleared; the mark leaves the row
-; that was the split's, s + 10, for s + 11 (TERM_TOP + TERM_SPLIT - 1), the
-; row crossing the split, which has the names kept written first.
+; leaving the top, s + 1, has its names cleared.
 .macro row_address name, part, plus, column
 name:
   .repeat NESP_TERM_RING, s
@@ -965,10 +1126,6 @@ name:
 .endmacro
 row_address leaving_lo, <, NESP_TERM_TOP - 1, 1
 row_address leaving_hi, >, NESP_TERM_TOP - 1, 1
-row_address old_mark_lo, <, NESP_TERM_TOP + NESP_TERM_SPLIT - 2, 31
-row_address old_mark_hi, >, NESP_TERM_TOP + NESP_TERM_SPLIT - 2, 31
-row_address crossing_lo, <, NESP_TERM_TOP + NESP_TERM_SPLIT - 1, 1
-row_address crossing_hi, >, NESP_TERM_TOP + NESP_TERM_SPLIT - 1, 1
 
 ; Each tile's bits of its two characters in each plane, by how it is drawn
 ; (TERM_HOW_*, its low 4 bits): tile 0 has the left character in bits 7 to
@@ -1023,5 +1180,5 @@ font:
 
 .segment "VECTORS"
     .addr nmi
-    .addr reset
+    .addr power_on
     .addr irq

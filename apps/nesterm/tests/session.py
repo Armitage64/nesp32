@@ -1,8 +1,8 @@
 """NESterm's ROM on py65, joined by the serial line model to a nesp32.
 
-The console and the line are nesp32's own tests' (its tests/console.py and
-tests/wire.py), with sprite 0's hit on, and the nesp32's end is its
-firmware's code, built for this computer. The screen the console shows is
+The console and the line are nesp32's own tests' (its tests/console.py, with
+its MMC5, and tests/wire.py), and the nesp32's end is its firmware's code,
+built for this computer. The screen the console shows is
 drawn from its PPU's memory by nesp32's tests/term_ppu.py, and what it
 should be by a Terminal there, fed the same text as the nesp32.
 """
@@ -13,14 +13,13 @@ from console import Console
 from term_ppu import Ppu, Terminal, differences
 from wire import link
 
-PPUCTRL_TOP, PPUCTRL_BOTTOM = 0x88, 0x98
+PPUCTRL_ON = 0x88
 QUIET_FRAMES = 8                    # with no new batch: the nesp32 has nothing more
 
 
 class Session:
     def __init__(self, rom_path, labels_path, demo=0, **port_options):
         self.c = Console(rom_path, labels_path)
-        self.c.sprite0_hits = True
         self.stick, self.port = link(self.c, nesp.Stick, **port_options)
         self.stick.term_demo(demo)
         self.stick.term_settings_first(False)     # the terminal at once, not the settings
@@ -72,6 +71,8 @@ class Session:
         """The console's PPU as term_ppu.Ppu, to draw its picture."""
         ppu = Ppu()
         ppu.vram[:] = self.c.vram
+        ppu.chr[:] = self.c.chr_ram
+        ppu.exram[:] = self.c.exram
         ppu.scroll = self.c.byte("scroll_y") // 8
         return ppu
 

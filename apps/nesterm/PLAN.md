@@ -13,11 +13,13 @@ and good there; not yet tried on a real NES past phase 1.** On the MiSTer
 settings screen, their PETSCII art right in colour, little of it
 changing colour as it is drawn, at a good speed at Speed's Maximum;
 "everything worked perfectly" once the board's time was cut (below).
-Not yet: the tile fallback (colour proper's step 3), ANSI and VT100
+Since 2026-12-14 an MMC5 ROM, for complex art whose last rows showed
+wrong (tested on the computer and in Mesen, not yet on the MiSTer).
+Not yet: ANSI and VT100
 (phase 7), the cartridge (phase 8), 80 columns and SSH (the stretch
 goals), and the messages the ROM shows before the nesp32 answers.
 
-### Where it stands, and next (2026-12-13)
+### Where it stands, and next (2026-12-14)
 
 Branch `nesterm`, pushed; no pull request yet (it needs a line in
 `CHANGELOG.md` under Unreleased, and `make test` and `make test-apps
@@ -60,12 +62,13 @@ a firmware after it.
   board, nor its time there.
 - **Complex art over the tiles, and MMC5** (2026-12-13 and 14): 12 of a
   test BBS's 16 pictures need more tiles than the two tables have, and
-  their last rows showed scrambled. NESterm goes to the MMC5, which ran
+  their last rows showed scrambled. NESterm is now an MMC5 ROM, which ran
   32 KB of CHR RAM and its extended attributes on the N8 clone and the
   MiSTer: a tile for every place and a palette for every tile ("MMC5",
-  under "Colour"). Planned, not built; the test ROMs are
-  `nes/chr_test.s`.
-- **To do**, in `README.md`, "Not done": MMC5; a real NES;
+  under "Colour"). Built, and tested on the computer, py65 and in Mesen
+  (the test BBS's pictures whole there); not yet on the board. The test
+  ROMs are `nes/chr_test.s`.
+- **To do**, in `README.md`, "Not done": MMC5 on the board; a real NES;
   messages before the nesp32 answers; the background's colour as a
   setting; what is left of the long ticks; colours that change while
   art scrolls, and with a BBS that is itself slow; ANSI, VT100, 80
@@ -107,7 +110,8 @@ a firmware after it.
 | 6 | Colour, version 1: a colour a square of 16 by 16 | the computer, Mesen, the MiSTer (not good enough) |
 | 6 | Colour proper, steps 1 and 2: up to 3 colours a square and 12 a screen | the computer, py65, Mesen, the MiSTer (good) |
 | 6 | Colour sprites: the colours a square's palette lacks | the computer, py65, Mesen, the MiSTer (good) |
-| 6 | Colour proper, step 3: the fallback for a screen over a table's tiles | not built; MMC5 planned in its place |
+| 6 | Colour proper, step 3: the fallback for a screen over a table's tiles | not built: the MMC5 in its place |
+| 6 | The MMC5: a page of tiles for each 4 ring rows, a palette for each place | the computer, py65, Mesen |
 
 ## What has been learned
 
@@ -203,10 +207,12 @@ had wrong. Each is in its place below too.
   board whose KBD can have one). There is no on-screen keyboard, and the
   StickC Plus2, which has no KBD, is not supported: the ROM says so and
   goes no further.
-- **A flash cartridge or emulator that runs mapper 0 with 8 KB of CHR RAM**,
-  as Gallery's ROM is. NESterm starts as a ROM of its own. It goes on
-  nesp32's cartridge later, once the proof of concept has been tried on
-  hardware (below, "The cartridge, later").
+- **A flash cartridge or emulator that runs an MMC5 with 32 KB of CHR
+  RAM** (mapper 5, as the NES 2.0 header asks) and its extended
+  attributes: the Everdrive N8 clone and the MiSTer do ("MMC5", under
+  "Colour"). Until 2026-12-14, mapper 0 with 8 KB of CHR RAM. NESterm is
+  a ROM of its own; whether it goes on nesp32's cartridge is not decided
+  (below, "The cartridge, later").
 - **Wi-Fi**, set up as for every other program, with nesp32's Setup.
 
 ## Context
@@ -243,6 +249,10 @@ The split is needed whatever the mapper: the PPU fetches background tiles
 from one 4 KB table at a time. A mapper's scanline IRQ would not help,
 because the link's routines count cycles and cannot be interrupted, so the
 split is at a fixed line that the frame's work is planned around.
+
+(Since 2026-12-14 NESterm is an MMC5 ROM, whose extended attributes give
+each place its own 4 KB page: no split, and no two pictures in a tile.
+"MMC5", under "Colour".)
 
 ### Who does what
 
@@ -1206,7 +1216,7 @@ on hardware):
   bytes a frame at Maximum) leaves nothing waiting to look at, and
   changes exactly as before (rf2 11,083, rf5-3k 40,662).
 
-### MMC5: a tile for every place, a palette for every tile (planned)
+### MMC5: a tile for every place, a palette for every tile (built)
 
 **Why.** Complex art showed its last 5 to 10 rows scrambled on the
 MiSTer (2026-12-13, a test BBS of 16 C64 pictures). TERM's screen was
@@ -1260,21 +1270,45 @@ square of 16 by 16 has one. So:
   bytes written in the NMI and in lines 18 to 28: in the NMI they did
   not take, on the N8 clone, the MiSTer and in Mesen alike; in the
   picture they did, on all three. So the console writes a batch's
-  palettes and pages outside the vblank, which leaves the vblank to the
-  tiles and names. A place's name (in the vblank) and its page (in the
-  picture) then change a frame apart, and a name in another page's
-  table is another tile for that frame: a place changing page goes by
-  its blank tile (tile 0 blank in every page), or keeps its page. Not
-  yet tried: ExRAM put in mode 2, as RAM, in the vblank, written, and
-  back to 1, which would change all three at once at some vblank time.
-- **Tiles are drawn through the 1 KB banks** of the sprites' set
-  ($5120-$5127), which the extended attributes do not use: a bank chosen
-  for the drawing in the vblank, and the sprites' banks put back after.
-- **What changes**: the ROM's header and setup, its drawing (a group's
-  tiles anywhere in 2,048; the ExRAM writes; no split), the firmware's
-  tile handing out (pages rather than tables, the crossing row gone),
-  its palettes (a choice for each tile), the tests' model of the PPU,
-  and the tests' py65 console, which needs the MMC5's banks and ExRAM.
+  palettes outside the vblank, which leaves the vblank to the tiles and
+  names.
+- **Each ring row's page is fixed**, its row over 4: 8 pages for the 30
+  rows, 120 places a page for its 255 tiles, so a place always has one.
+  The console writes the pages into ExRAM as it starts; after that only
+  the palettes change. Rows keep their page as the text scrolls, so
+  there is no row crossing anything: a step clears the row leaving the
+  top, and the row coming in is drawn as any other. The sprites' tiles
+  are page 7's, which has ring rows 28 and 29 alone, at `$1000`.
+- **A batch's palettes show with its tiles**: the console keeps a batch's
+  ExRAM bytes when it draws it, and writes them in the frame after the
+  vblank that makes the batch's tiles and names, in the top border's 16
+  lines, before the text is drawn (it waits for the MMC5's in-frame bit,
+  `$5204` bit 6). A batch has at most some 32 of them.
+- **Tiles are drawn through the 1 KB banks** at `$0000` ($5120 to
+  $5123), which the extended attributes do not use for the background:
+  set to a row's page in the vblank before its tiles. `$1000` ($5124 to
+  $5127) is page 7, the sprites', always.
+- **No split, no sprite 0**: the cursor is sprite 0, and a row has room
+  for 7 colour sprites, where it had 6 (63 in all).
+- **Built (2026-12-14)**: the firmware (pages for tables, a palette for
+  each place, sent as ExRAM runs, `TERM_RUN_EXRAM`), the ROM (MMC5 setup,
+  ExRAM's pages, tiles through the banks, ExRAM written in the top
+  border), the tests' model of the PPU and their py65 console (its MMC5:
+  CHR banks, ExRAM that writes 0 outside the frame, the in-frame bit).
+  Tested on the computer (`make test`, with a screen of more than 504
+  tiles) and py65 (`make test-apps APPS=nesterm`, the ROM's drawing byte
+  for byte as the model's, and colour art's ExRAM written in the top
+  border's lines); in Mesen, the test BBS's pictures (Christmas, Fly
+  Agaric, Girl Power Up, Ghouls among them) whole, sent by a stand-in on
+  this computer. Figures, simulated: drawing a batch at most 4514
+  cycles, the NMI at most 2174 of the vblank's 2273, a full screen of
+  text in 132 frames.
+- **Not yet**: the board and the consoles. TERM's state on the board
+  grows from some 96 KB to 195 KB (in the StickS3's PSRAM), and the
+  copies of the console's state it makes in a tick from some 10 KB to 39
+  KB each; and the palettes' search has up to 750 places where it had
+  208 squares. Both to be timed on the board (the watch's `term time`
+  and `term head`) before anything is made faster.
 - **Where it runs**: flash cartridges with an MMC5 (the N8 clone tried;
   the N8 Pro has one too) and the MiSTer. No MMC5 is made any more, so
   not a cartridge of its own in plastic. The test ran on the N8 clone in

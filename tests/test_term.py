@@ -7,7 +7,7 @@ import random
 
 import nesp_proto as p
 import pytest
-from term_ppu import (COLUMNS, ROWS, SPLIT_LINE, Ppu, Terminal, differences, expected,
+from term_ppu import (COLUMNS, ROWS, Ppu, Terminal, differences, expected, start_exram,
                       work_of)
 
 TERM = p.NESP_SVC_TERM
@@ -91,29 +91,26 @@ def test_the_fixed_part_first_then_an_empty_screen(term):
     console.settle()
     ppu = console.ppu
     assert ppu.background == 0x0F and ppu.text_colour == 0x30    # black, white
-    assert bytes(ppu.vram[0x23C0:0x2400]) == bytes(64)     # every square palette 0
+    assert ppu.exram == start_exram()      # every place in its row's page, palette 0
     assert ppu.scroll == 0
     assert ppu.border_clear()
     same(console, Terminal())
     assert ppu.cursor == (8, 8 * 2 - 1)     # at the top left of the text
 
 
-def test_sprite_zeros_mark_is_lit_and_the_background_colour_at_every_scroll(term):
-    """The mark is in the split's row alone, moved by each step, and lit:
-    sprite 0, in front of it, shows the background's colour there."""
+def test_the_text_is_right_at_every_scroll(term):
+    """Each ring row draws from its own page as it goes round: the text is
+    right wherever the ring stands."""
     console = Console(term)
     console.settle()
-    assert p.NESP_TERM_HIT_Y + 1 == SPLIT_LINE - 1
+    terminal = Terminal()
     seen = set()
     for line in range(p.NESP_TERM_RING + ROWS):
-        term.term_feed(b"line %d\r\n" % line)
+        text = b"line %d\r\n" % line
+        term.term_feed(text)
+        terminal.feed(text)
         console.settle()
-        picture = console.ppu.picture()
-        colour, value = picture[p.NESP_TERM_HIT_Y + 1][p.NESP_TERM_HIT_X]
-        assert value != 0 and colour == console.ppu.background, console.ppu.scroll
-        marks = [row for row in range(p.NESP_TERM_RING)
-                 if console.ppu.vram[0x2000 + 32 * row + 31] == p.NESP_TERM_MARK_TILE]
-        assert marks == [console.ppu.mark_row()]
+        same(console, terminal)
         seen.add(console.ppu.scroll)
     assert len(seen) == p.NESP_TERM_RING
 
@@ -348,7 +345,7 @@ def test_a_full_screen_of_text_takes_so_many_frames(term):
     assert frames < 400
 
 
-def test_screen_is_drawn_in_both_tables_across_the_split(term):
+def test_screen_is_drawn_in_every_page_as_it_scrolls(term):
     console = Console(term)
     terminal = Terminal()
     stream = lines_of(ROWS + 7, seed=5)
@@ -356,10 +353,10 @@ def test_screen_is_drawn_in_both_tables_across_the_split(term):
     terminal.feed(stream)
     console.settle()
     same(console, terminal)
-    # Text on both sides of the split, and the rows crossing it moved over.
-    lit = expected(terminal)
-    assert any(any(line) for line in lit[:8 * p.NESP_TERM_SPLIT])
-    assert any(any(line) for line in lit[8 * p.NESP_TERM_SPLIT:])
+    names = [any(console.ppu.vram[0x2000 + 32 * row:0x2000 + 32 * row + 32])
+             for row in range(p.NESP_TERM_RING)]
+    pages = {row // p.NESP_TERM_PAGE_ROWS for row, named in enumerate(names) if named}
+    assert len(pages) >= 7
 
 
 @pytest.mark.parametrize("seed", [1, 2, 3])
