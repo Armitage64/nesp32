@@ -8,7 +8,7 @@ import random
 import nesp_proto as p
 import pytest
 from term_ppu import COLUMNS, LEFT, ROWS, TEXT_TOP, differences
-from test_term import Console
+from test_term import ROOM, Console
 from test_term_petscii import Shown, petscii
 
 TERM = p.NESP_SVC_TERM
@@ -344,3 +344,44 @@ def test_a_clear_and_the_settings_blank_the_screen_at_once(term):
     assert blank_soon(console), "the settings closed"
     console.settle()
     assert differences(console.ppu, Shown(term)) == []
+
+
+def test_colour_art_ends_right_on_a_board_that_ticks_and_loses_replies(term):
+    """Batches made ahead in the board's ticks, replies lost and asked for
+    again smaller: the console's copies (only the pages of tiles that
+    changed, term.c's copy_console) taken back and forth. Art in many
+    colours, scrolled through every page: the screen ends as the terminal
+    has it, in colour."""
+    rng = random.Random(11)
+    colours = [WHITE, RED, YELLOW, LIGHT_BLUE, 0x1E, 0x9F, 0x81, 0x95, 0x96, 0x97, 0x9C]
+    stream = bytearray([CLR])
+    for _ in range(40):
+        for _ in range(COLUMNS - 1):
+            stream += bytes((rng.choice(colours), rng.randrange(0xA1, 0xC0)))
+        stream.append(RETURN)
+    console = Console(term)
+    console.settle()
+    now = 1000
+    at = 0
+    for frame in range(3000):
+        if at < len(stream):
+            at += term.term_feed(bytes(stream[at:at + 40]))
+        now += 16
+        term.tick(now)
+        lose = rng.random() < 0.25
+        console.room = 20 if lose else ROOM
+        console.work = 2 if lose else 8
+        console.step(lose=lose)
+    console.room, console.work = ROOM, 8
+    for _ in range(400):
+        now += 16
+        term.tick(now)
+        console.step()
+    assert at == len(stream)
+    assert differences(console.ppu, Shown(term)) == []
+    colours_now = term.term_colours()
+    shown = [shown_colours(console, row) for row in range(ROWS)]
+    right = sum(1 for row in range(ROWS) for column in range(COLUMNS)
+                if shown[row][column] == {C64_NES[colours_now[row][column]]})
+    lit = sum(1 for row in range(ROWS) for column in range(COLUMNS) if shown[row][column])
+    assert right > lit * 2 // 3, (right, lit)    # 647 of 936: eleven colours at random
