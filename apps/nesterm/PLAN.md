@@ -69,9 +69,17 @@ a firmware after it.
   through the bridge, calling the test BBS itself, every one of its
   pictures drawn to the bottom of the screen right; then on the MiSTer
   with SNAC and a StickS3, where it works well (Armitage64, 2026-12-14).
-  Not yet with NESterm on the N8 clone in a real NES, and the board's
-  time not measured. The test ROMs are `nes/chr_test.s`.
-- **To do**, in `README.md`, "Not done": the MMC5's time on the board; a real NES;
+  On the board, its copies of the console's state (four times the size)
+  lost up to 15 exchanges in 120, until only the pages of tiles a batch
+  changed were copied: 1 in some 1,200 after. Not yet with NESterm on
+  the N8 clone in a real NES. The test ROMs are `nes/chr_test.s`.
+- **Next: colour reproduction and the palettes' search** ("Colour
+  reproduction and the palettes' search", under "Colour"). The search
+  takes up to 37 ms on the board when a picture comes, as it chooses a
+  palette for each of up to 750 places; the slowest tick is that. To be
+  made faster, and the colours measured against a C64's (VICE) and made
+  better at the same time.
+- **To do**, in `README.md`, "Not done": the palettes' search on the board; a real NES;
   messages before the nesp32 answers; the background's colour as a
   setting; what is left of the long ticks; colours that change while
   art scrolls, and with a BBS that is itself slow; ANSI, VT100, 80
@@ -120,6 +128,18 @@ a firmware after it.
 
 What the building and the trying showed, that the plan did not foresee or
 had wrong. Each is in its place below too.
+
+- **What is copied whole grows with what it copies** (2026-12-14): the
+  board copies the console's state in every tick and every reply, to
+  take a lost batch back. At 39 KB with the MMC5's 8 pages, the copies
+  took 4 to 6 ms and the console's replies came late: up to 15
+  exchanges in 120 lost. Each page now has a stamp, new when any of its
+  tiles changes, and a copy takes only the pages whose stamps differ.
+- **A speed-up is checked against the code it replaces, byte for byte**:
+  the page copies were run beside whole copies on the same scenario
+  (3,400 exchanges, a quarter of the replies lost, every page touched),
+  and every reply was the same. No test before had the board's ticks
+  making batches ahead; one has now.
 
 - **Complex art needs more tiles than NROM has** (2026-12-13): 12 of a
   test BBS's 16 C64 pictures needed more than the two pattern tables'
@@ -1386,6 +1406,84 @@ square of 16 by 16 has one. So:
 - **nesp32's cartridge** could follow: MMC5's 32 KB mode of PRG is what
   the MMC1's is to the NROM programs now ("The cartridge, later").
   Not decided.
+
+### Colour reproduction and the palettes' search (next)
+
+Planned 2026-12-14, with Armitage64, for the session after. Two things
+at once, since both are the same code: the palettes' search made fast
+enough again on the board, and the colours of a BBS's art measured
+against a C64's and made better where they can be.
+
+**Where it stands.** On the StickS3 (the test BBS's pictures,
+2026-12-14) the search takes up to 37 ms when a picture comes, where it
+took up to 10 ms by square: it scores 120 sets of three of the 10 most
+used colours, over every lit place (up to 750, where there were up to
+208 squares), in up to four rounds. It is the slowest tick (40 ms);
+exchanges lost are 1 in some 1,200. Lit pixels in their own colour,
+four greedy palettes and no sprites, by the measuring tool's search
+(not the firmware's): 94.5% with a palette a place, 88.2% by square.
+
+**What there is to measure with:**
+
+- **The pictures**: the test BBS's 16 C64 pictures, as the files it
+  sends, in `~/git/petscii-bbs/images/*.seq` (on Armitage64's computer).
+  The BBS itself is at 192.168.1.212, port 64128: Return shows the next
+  picture, at random; `.` logs off.
+- **A C64 to compare with**: VICE (`x64sc`) is installed, and so is
+  `~/git/c64-test-harness` with its skill (`c64-test`), which runs
+  programs on VICE and reads its memory. A picture printed by a C64's
+  CHROUT gives its screen memory, colour memory and a screenshot: what
+  the art is meant to look like. On 2026-12-13 this was done by hand,
+  with scratch scripts (a PRG that prints a `.seq`, VICE's remote
+  monitor to save `$0400` and `$D800`): its screen memory was TERM's
+  terminal byte for byte. Those scripts were in a session's scratch
+  folder and are gone; the harness is the way to do it again.
+- **NESterm's picture of it**: the firmware's code on this computer
+  (the host library, as the tests have it), fed a `.seq`, and the
+  tests' model of the PPU (`tests/term_ppu.py`) drawing what the console
+  would show, sprites and all; and through Mesen with the bridge,
+  calling the BBS, for the real path. The colours the NES shows are
+  `nes_colours` in `term.c` (a C64 colour's nearest NES one) and the
+  NES's palette as Mesen has it.
+
+**The work, in order:**
+
+1. **A tool for it**, kept in `tools/` (not scratch): each picture's
+   C64 reference from VICE through the harness; NESterm's picture of it
+   from the firmware; both as images side by side; and the figures
+   below, for one picture or all of them. Measured on these 16 and on
+   RapidFire's captures, so that nothing is tuned on one set alone.
+2. **The figures, for each picture**: lit pixels in their own colour;
+   how far the wrong ones are (by the colours as the eye sees them, the
+   C64's against what the NES shows); and where each wrong pixel comes
+   from: a colour no palette has; a colour its place's palette lacks
+   and no sprite gives (the row's 7 sprites taken, or the sprite
+   palettes lacking it); the nearest colour chosen when one was
+   missing; or the C64 colour's NES colour itself (`nes_colours`).
+3. **The search's profile, for each picture**: places lit, places that
+   are alike (the same pixels by colour), candidate colours and sets,
+   rounds taken, and its time on the computer against the board's
+   (the board's `term head` lines say "palettes searched").
+4. **Then the changes, each measured with the figures, on both sets of
+   pictures, and its time on the board**:
+   - for speed: places alike scored once, with their count (many in art
+     and in text are the same); fewer candidate sets, or only those
+     that can beat the weakest palette; the search over only what
+     changed since the last; one round a batch, if the colours then do
+     not change as art comes (measured, as in "A page held back by the
+     Speed setting");
+   - for colour: `nes_colours` checked against VICE's palette and the
+     NES's, a colour at a time; the nearest colour chosen by how the eye
+     sees it; the palettes and the sprites chosen together, now that a
+     row has 7 sprites; and whether a C64 colour as dark as the
+     background is better left as the background.
+5. **For Armitage64 to judge**: the side-by-side images of the 16
+   pictures, before and after, and the figures. A change to colour is
+   kept only if it measures better and looks better beside the C64's.
+
+**Done when**: the search is back to some 10 ms at most on the board
+(as by square), and no picture's colours are worse than now on either
+set, measured.
 
 ## ANSI, later
 
