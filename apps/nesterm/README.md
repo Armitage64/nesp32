@@ -109,11 +109,13 @@ not on the settings screen.
   showed scrambled), it works well on the MiSTer with SNAC and a
   StickS3 (`PLAN.md`, "MMC5"); NESterm has not run on the N8 clone in
   a real NES.
-- The palettes' search on the board: up to 37 ms when a picture comes,
-  with a palette for each of up to 750 places (it was up to 10 ms by
-  square), the board's slowest tick; 1 exchange in some 1,200 lost.
-  Next, with the colours measured against a C64's (`PLAN.md`, "Colour
-  reproduction and the palettes' search").
+- The palettes' search on the board: it was up to 37 ms when a picture
+  came, the board's slowest tick (1 exchange in some 1,200 lost). Made
+  faster on 2026-12-14 (on this computer from 215 to some 50 us), and
+  the colours made nearer a C64's (`PLAN.md`, "Colour reproduction and
+  the palettes' search"); not yet timed or seen on a board.
+- A second set of pictures to measure the colours on: RapidFire's
+  screens were captured once (2026-12-10) and are gone.
 - Messages before the nesp32 answers (`NO ANSWER FROM THE NESP32`, `THE
   NESP32 NEEDS AN UPDATE`, `NESTERM NEEDS A BLUETOOTH KEYBOARD`): the
   screen stays blank.

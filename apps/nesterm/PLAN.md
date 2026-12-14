@@ -73,12 +73,16 @@ a firmware after it.
   lost up to 15 exchanges in 120, until only the pages of tiles a batch
   changed were copied: 1 in some 1,200 after. Not yet with NESterm on
   the N8 clone in a real NES. The test ROMs are `nes/chr_test.s`.
-- **Next: colour reproduction and the palettes' search** ("Colour
-  reproduction and the palettes' search", under "Colour"). The search
-  takes up to 37 ms on the board when a picture comes, as it chooses a
-  palette for each of up to 750 places; the slowest tick is that. To be
-  made faster, and the colours measured against a C64's (VICE) and made
-  better at the same time.
+- **Colour reproduction and the palettes' search** (2026-12-14, "Colour
+  reproduction and the palettes' search", under "Colour"): a tool
+  measures NESterm's colours against a C64's in VICE
+  (`tools/colour_check.py`); the search made faster, choosing as before
+  (on this computer 215 to some 50 us); the C64's colours mapped to the
+  NES's as the eye sees them, and palettes from every colour: on the
+  test BBS's 15 pictures the mean distance from the C64's colours from
+  10.71 to 6.81 (Mesen's NES palette), pixels in their own colour 97.50%
+  to 98.11%. Tested on the computer; not yet on a board (its time) nor
+  seen on the MiSTer.
 - **To do**, in `README.md`, "Not done": the palettes' search on the board; a real NES;
   messages before the nesp32 answers; the background's colour as a
   setting; what is left of the long ticks; colours that change while
@@ -1407,7 +1411,7 @@ square of 16 by 16 has one. So:
   the MMC1's is to the NROM programs now ("The cartridge, later").
   Not decided.
 
-### Colour reproduction and the palettes' search (next)
+### Colour reproduction and the palettes' search (built, not yet on a board)
 
 Planned 2026-12-14, with Armitage64, for the session after. Two things
 at once, since both are the same code: the palettes' search made fast
@@ -1484,6 +1488,61 @@ four greedy palettes and no sprites, by the measuring tool's search
 **Done when**: the search is back to some 10 ms at most on the board
 (as by square), and no picture's colours are worse than now on either
 set, measured.
+
+**What was done (2026-12-14, on this computer only):**
+
+- **The tool**: `tools/colour_check.py SEQ...` (with `--images`,
+  `--nes-palette mesen|kitrinx|fbx`, `--json`), and
+  `tools/c64_reference.py`, which it runs with the c64-test-harness's
+  Python: each `.seq` printed by CHROUT in VICE (PAL, black screen,
+  white text, as NESterm starts), screen memory, colour memory and
+  VICE's frame kept in `build/colour-check/ref`. The C64's colours are
+  colodore's (Pepto's of 2017), as the file has them, not as VICE's CRT
+  model shows them (more saturated). The NES's: Mesen's default, and the
+  MiSTer NES core's Kitrinx (its default) and FirebrandX Smooth. All 15
+  pictures (the folder has 15, not 16): TERM's characters and colours
+  are the C64's, byte for byte.
+- **Where the error was**: the mean distance of a lit pixel from the
+  C64's colour was 10.71 (CIEDE2000, Mesen's palette), and 10.6 of it
+  was `nes_colours` itself; 97.5% of pixels were already in their own
+  colour. C64 orange was $27, a bright orange 31.5 away.
+- **The search**: a place (a tile's two sides) has at most two colours,
+  so a set is scored from sums by colour and pair of colours, not place
+  by place, and each place's score by palette is kept between rounds;
+  the sprites' search likewise. Same choices as before (checked with
+  the old scoring beside the new: tests, random PETSCII, the 15
+  pictures). On this computer the slowest search from 215 to some 43
+  us, the sprites' planning from 167 to 58; the board took 37 ms, about
+  170 times this computer, so some 7 ms is expected there. Not timed.
+- **`nes_colours`** chosen as the eye sees it, the mean over the three
+  NES palettes, weighted by the colours' use, each pair kept at least
+  half as far apart as on a C64: green $2A, blue $02, yellow $38,
+  orange $17, brown $07, light green $3A, light blue $11 (the rest as
+  they were).
+- **Palettes from every colour** on the screen (they were from the 10
+  most used); a missing colour shown as the colour that looks nearest
+  (`colour_apart`, made by `colour_check.py --apart`).
+- **Figures, the 15 pictures**, before and after:
+
+  | NES palette | Mean distance | Pixels in their own colour |
+  |---|---|---|
+  | Mesen | 10.71 to 6.81 | 97.50% to 98.11% |
+  | Kitrinx (MiSTer) | 10.96 to 8.25 | the same |
+  | FBX (MiSTer) | 10.60 to 8.51 | the same |
+
+  No picture further from the C64's with Mesen's or Kitrinx's palette;
+  with FBX's, three (dusk, frozen, petsciitracing: blue $02, where FBX's
+  $12 is nearer). What is left is mostly the NES's palette itself: the
+  "floor" is 6.5 of the 6.81.
+- **Tried and not kept**: a missing colour drawn as the background when
+  that looks nearer (6.94 to 6.88; a character can vanish); sprite
+  palettes from 15 colours, not 8 (98.11% to 98.20%, planning three
+  times as long, Girl Power Up further).
+- **Not yet**: the board's time; the pictures seen on the MiSTer (yellow
+  $38 is paler than a C64's); RapidFire's screens, the second set, are
+  gone and would be captured again; the palettes and sprites chosen
+  together (the wrong pixels left are mostly sprites not placed: all 63
+  taken, or a tile's two colours in two sprite palettes).
 
 ## ANSI, later
 
