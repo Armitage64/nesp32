@@ -8,7 +8,7 @@ ones, which speak PETSCII. ANSI comes later.
 
 **Status (2026-12-11): phases 1 to 3 and colour (phase 6) built, used
 with PETSCII BBSes over telnet on the MiSTer with SNAC and a StickS3,
-and good there; not yet tried on a real NES past phase 1.** On the MiSTer
+and good there; and on a real NES with the N8 clone (2026-12-14).** On the MiSTer
 (2026-12-10 and 11): C64 BBSes (RapidFire among them) called from the
 settings screen, their PETSCII art right in colour, little of it
 changing colour as it is drawn, at a good speed at Speed's Maximum;
@@ -71,8 +71,8 @@ a firmware after it.
   with SNAC and a StickS3, where it works well (Armitage64, 2026-12-14).
   On the board, its copies of the console's state (four times the size)
   lost up to 15 exchanges in 120, until only the pages of tiles a batch
-  changed were copied: 1 in some 1,200 after. Not yet with NESterm on
-  the N8 clone in a real NES. The test ROMs are `nes/chr_test.s`.
+  changed were copied: 1 in some 1,200 after. On the N8 clone in a real
+  NES it works correctly (2026-12-14). The test ROMs are `nes/chr_test.s`.
 - **Colour reproduction and the palettes' search** (2026-12-14, "Colour
   reproduction and the palettes' search", under "Colour"): a tool
   measures NESterm's colours against a C64's in VICE
@@ -94,8 +94,11 @@ a firmware after it.
   last, since the settings screen and art need no keyboard. Tested on
   py65 (`apps/nesterm/tests/test_rom.py`), seen in Mesen with no
   nesp32; not on a console.
-- **To do**, in `README.md`, "Not done": a real NES; what is left of
-  the long ticks; colours that change while
+- **On a real NES** (Armitage64, 2026-12-14): the MMC5 ROM on the N8
+  clone, with a StickS3, works correctly; and NO ANSWER FROM THE NESP32
+  seen on the MiSTer.
+- **To do**, in `README.md`, "Not done": what is left of the long
+  ticks; colours that change while
   art scrolls, and with a BBS that is itself slow; ANSI, VT100, 80
   columns, SSH, the cartridge.
 - **Speed-ups weighed and not done**: rendering off in the top border's
@@ -136,7 +139,7 @@ a firmware after it.
 | 6 | Colour proper, steps 1 and 2: up to 3 colours a square and 12 a screen | the computer, py65, Mesen, the MiSTer (good) |
 | 6 | Colour sprites: the colours a square's palette lacks | the computer, py65, Mesen, the MiSTer (good) |
 | 6 | Colour proper, step 3: the fallback for a screen over a table's tiles | not built: the MMC5 in its place |
-| 6 | The MMC5: a page of tiles for each 4 ring rows, a palette for each place | the computer, py65, Mesen |
+| 6 | The MMC5: a page of tiles for each 4 ring rows, a palette for each place | the computer, py65, Mesen, the MiSTer, a real NES (N8 clone) |
 
 ## What has been learned
 
@@ -1406,17 +1409,13 @@ square of 16 by 16 has one. So:
   to 1.7 ms, replies at most 1.3 ms, 1 exchange lost in some 1,200.
   What is left is the palettes' search: up to 37 ms when a picture
   comes, where it was up to 10 ms by square; the slowest tick 40 ms.
-- **Not yet**: NESterm on the N8 clone in a real NES, and the palettes'
-  search made faster. TERM's state on the board
-  grows from some 96 KB to 195 KB (in the StickS3's PSRAM), and the
-  copies of the console's state it makes in a tick from some 10 KB to 39
-  KB each; and the palettes' search has up to 750 places where it had
-  208 squares. Both to be timed on the board (the watch's `term time`
-  and `term head`) before anything is made faster.
+- **Since**: NESterm on the N8 clone in a real NES works correctly
+  (Armitage64, 2026-12-14); the palettes' search made faster, 37 ms to
+  11.6 ("Colour reproduction and the palettes' search").
 - **Where it runs**: flash cartridges with an MMC5 (the N8 clone tried;
   the N8 Pro has one too) and the MiSTer. No MMC5 is made any more, so
   not a cartridge of its own in plastic. The test ran on the N8 clone in
-  a real NES; NESterm itself has not.
+  a real NES, and so has NESterm (2026-12-14).
 - **nesp32's cartridge** could follow: MMC5's 32 KB mode of PRG is what
   the MMC1's is to the NROM programs now ("The cartridge, later").
   Not decided.
