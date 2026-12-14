@@ -109,13 +109,9 @@ not on the settings screen.
 
 ## Not done
 
-- The MMC5 on a real NES: built for art over NROM's tiles (12 of a
-  test BBS's 16 C64 pictures needed more than 504, and their last rows
-  showed scrambled), it works well on the MiSTer with SNAC and a
-  StickS3 (`PLAN.md`, "MMC5"); NESterm has not run on the N8 clone in
-  a real NES.
-- The messages before the nesp32 answers: tested on py65 and seen in
-  Mesen (no answer), not on a console.
+- The other two messages before the nesp32 answers (an update, a
+  keyboard) on a console: tested on py65; NO ANSWER FROM THE NESP32
+  seen on the MiSTer (2026-12-14).
 - Colours that change as they come, in two cases (`PLAN.md`, "A page
   held back by the Speed setting"). Art longer than the screen: each
   scroll has the colours chosen again, and drawn text changes colour, at
@@ -135,7 +131,8 @@ not on the settings screen.
   wants), up to 9 ms, not yet broken into its parts. Undoing a lost
   batch from a record of its changes, in place of the copies of the
   console's state, would save about 1 ms.
-- A real NES since phase 1; and the bridge with a real BBS in Mesen.
-- The settings screen's colours and Backspace's code.
+- The bridge with a real BBS in Mesen.
+- Backspace's code, a setting for ANSI and VT100 (DEL or BS; PETSCII's
+  is always its own).
 - ANSI and VT100, the cartridge, 80 columns and SSH: the plan's later
   phases.
