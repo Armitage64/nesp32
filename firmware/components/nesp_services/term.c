@@ -474,9 +474,7 @@ static uint32_t counts_key(nesp_term_screen_t *screen)
  * that shows the most of its pixels right; a colour its palette lacks is
  * shown as the nearest it has. */
 #define CHALLENGE_LEAST 32          /* pixels a set needs, besides twice, to take a palette */
-#define CANDIDATE_COLOURS 10        /* the most-used colours palettes are made of */
-_Static_assert(CANDIDATE_COLOURS * (CANDIDATE_COLOURS - 1) * (CANDIDATE_COLOURS - 2) / 6 <= 120,
-               "best_set's candidates");
+#define CANDIDATE_COLOURS 16        /* the most-used colours palettes are made of: all */
 
 /* A C64's 16 colours, as the NES's nearest: black, white, red, cyan,
  * purple, green, blue, yellow, orange, brown, light red, dark grey, grey,
@@ -490,25 +488,30 @@ static const uint8_t nes_colours[16] = {
     0x17, 0x07, 0x26, 0x2D, 0x00, 0x3A, 0x11, 0x10,
 };
 
-/* And as a C64 shows them, for which is nearer. */
-static const uint8_t c64_rgb[16][3] = {
-    {0, 0, 0}, {255, 255, 255}, {104, 55, 43}, {112, 164, 178},
-    {111, 61, 134}, {88, 141, 67}, {53, 40, 121}, {184, 199, 111},
-    {111, 79, 37}, {67, 57, 0}, {154, 103, 89}, {68, 68, 68},
-    {108, 108, 108}, {154, 210, 132}, {108, 94, 181}, {149, 149, 149},
+/* How far each C64 colour (the row) is from what the NES shows for each
+ * (the column: its nes_colours'), as the eye sees them: CIEDE2000, as
+ * nes_colours is chosen. Made by apps/nesterm/tools/colour_check.py
+ * --apart, again whenever nes_colours changes. */
+static const uint8_t colour_apart[16][16] = {
+    {  0, 100,  37,  66,  40,  72,  31,  88,  37,  22,  60,  23,  31,  91,  39,  61},
+    {100,   0,  54,  28,  55,  32,  78,  21,  53,  77,  32,  53,  42,  23,  53,  18},
+    { 34,  58,  13,  67,  30,  78,  38,  63,  24,  20,  35,  26,  27,  71,  40,  45},
+    { 73,  28,  63,  12,  56,  27,  71,  28,  55,  73,  50,  48,  38,  21,  49,  23},
+    { 40,  53,  40,  51,   4,  94,  22,  74,  51,  43,  44,  29,  29,  80,  24,  40},
+    { 61,  37,  65,  39,  93,   8,  73,  25,  50,  62,  57,  43,  35,  21,  64,  29},
+    { 36,  67,  47,  55,  17,  77,   8,  85,  55,  44,  58,  31,  34,  75,  15,  53},
+    { 94,  29,  61,  46,  90,  22, 104,  12,  51,  78,  45,  57,  48,  20,  83,  32},
+    { 38,  52,   6,  55,  44,  62,  50,  50,  10,  20,  27,  26,  26,  59,  47,  38},
+    { 27,  65,  18,  62,  49,  63,  49,  61,  12,  10,  43,  22,  26,  66,  49,  51},
+    { 49,  40,  22,  59,  32,  72,  47,  50,  31,  37,  16,  34,  29,  60,  41,  29},
+    { 20,  57,  27,  48,  30,  53,  30,  57,  26,  22,  45,   3,  12,  58,  29,  42},
+    { 37,  36,  28,  30,  31,  36,  39,  37,  26,  33,  29,  15,   7,  39,  29,  19},
+    { 92,  29,  73,  39,  98,  10,  90,  18,  60,  83,  59,  56,  47,  11,  71,  30},
+    { 48,  46,  47,  35,  20,  64,  27,  70,  55,  51,  45,  34,  31,  59,  12,  35},
+    { 59,  19,  40,  22,  41,  29,  57,  24,  38,  54,  24,  37,  25,  26,  40,   2},
 };
 
 #define NO_COLOUR 16
-
-static unsigned distance(unsigned a, unsigned b)
-{
-    unsigned sum = 0;
-    for (unsigned at = 0; at < 3; at++) {
-        int step = (int)c64_rgb[a][at] - (int)c64_rgb[b][at];
-        sum += (unsigned)(step * step);
-    }
-    return sum;
-}
 
 /* A tile of the text's place: by ring row, and its column (0 to 29, the
  * nametable's 1 to 30). */
@@ -517,7 +520,8 @@ static unsigned place_of(unsigned row, unsigned column)
     return row * TILES + column;
 }
 
-/* A colour's index in a palette (1 to 3): its own, or the nearest's. */
+/* A colour's index in a palette (1 to 3): its own, or that of the colour
+ * whose NES colour looks nearest to it. */
 static unsigned index_in(const uint8_t colours[3], unsigned colour)
 {
     unsigned best = 0, far = ~0u;
@@ -527,9 +531,9 @@ static unsigned index_in(const uint8_t colours[3], unsigned colour)
         }
     }
     for (unsigned at = 0; at < 3; at++) {
-        if (colours[at] != NO_COLOUR && distance(colour, colours[at]) < far) {
+        if (colours[at] != NO_COLOUR && colour_apart[colour][colours[at]] < far) {
             best = at;
-            far = distance(colour, colours[at]);
+            far = colour_apart[colour][colours[at]];
         }
     }
     return best + 1;
@@ -622,13 +626,14 @@ static void place_colours(uint8_t colours[3], uint16_t set)
     }
 }
 
-#define NO_CANDIDATE 0xFF           /* a set's place for no colour, and a colour not a candidate */
+#define NO_CANDIDATE 0xFF           /* a colour that is not a candidate */
 
 /* The four palettes' sets of colours to be, from those they are: the
  * palette that gives least (none, if no place needs it) to the set that
  * would add the most, if that is more than twice what it gives, in up to
  * four rounds; a palette no place needs is kept until another set takes
- * it. The sets tried are those of three of the most-used colours. */
+ * it. The sets tried are every three of the colours on the screen, most
+ * used first (the first of sets alike in what they show wins). */
 static void choose_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
 {
     uint16_t *lit = screen->search_lit;
@@ -664,27 +669,8 @@ static void choose_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
     for (unsigned at = 0; at < count; at++) {
         column_of[top[at]] = (uint8_t)at;
     }
-    /* The sets tried, as three columns each: all of three or fewer. */
-    uint8_t tried[120][3];
-    unsigned tries = 0;
-    if (count <= 3) {
-        if (count > 0) {
-            tried[0][0] = 0;
-            tried[0][1] = count > 1 ? 1 : NO_CANDIDATE;
-            tried[0][2] = count > 2 ? 2 : NO_CANDIDATE;
-            tries = 1;
-        }
-    } else {
-        for (unsigned a = 0; a < count; a++) {
-            for (unsigned b = a + 1; b < count; b++) {
-                for (unsigned c = b + 1; c < count; c++) {
-                    tried[tries][0] = (uint8_t)a;
-                    tried[tries][1] = (uint8_t)b;
-                    tried[tries][2] = (uint8_t)c;
-                    tries++;
-                }
-            }
-        }
+    if (count == 0) {
+        return;
     }
     /* Each place's pixels each palette shows right, kept as the rounds
      * change one palette at a time. */
@@ -732,10 +718,11 @@ static void choose_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
          * over the places by candidate, and by pair of candidates, a set is
          * scored from those sums, not place by place. only[x]: what x adds
          * to places whose one candidate it is; alone[x][y]: x without y, to
-         * places of both; both[x][y] (x < y): the two together. */
+         * places of both; both[x][y] (x < y): the two together. Each is
+         * at most the screen's lit pixels, which 16 bits hold. */
         uint32_t only[CANDIDATE_COLOURS] = {0};
-        uint32_t alone[CANDIDATE_COLOURS][CANDIDATE_COLOURS] = {{0}};
-        uint32_t both[CANDIDATE_COLOURS][CANDIDATE_COLOURS] = {{0}};
+        uint16_t alone[CANDIDATE_COLOURS][CANDIDATE_COLOURS] = {{0}};
+        uint16_t both[CANDIDATE_COLOURS][CANDIDATE_COLOURS] = {{0}};
         for (unsigned index = 0; index < places; index++) {
             unsigned place = lit[index];
             unsigned floor = 0;
@@ -757,9 +744,10 @@ static void choose_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
                 only[column[0]] += pixels[0] > floor ? pixels[0] - floor : 0;
             } else if (have == 2) {
                 unsigned x = column[0], y = column[1], sum = pixels[0] + pixels[1];
-                alone[x][y] += pixels[0] > floor ? pixels[0] - floor : 0;
-                alone[y][x] += pixels[1] > floor ? pixels[1] - floor : 0;
-                both[x < y ? x : y][x < y ? y : x] += sum > floor ? sum - floor : 0;
+                alone[x][y] = (uint16_t)(alone[x][y] + (pixels[0] > floor ? pixels[0] - floor : 0));
+                alone[y][x] = (uint16_t)(alone[y][x] + (pixels[1] > floor ? pixels[1] - floor : 0));
+                uint16_t *pair = &both[x < y ? x : y][x < y ? y : x];
+                *pair = (uint16_t)(*pair + (sum > floor ? sum - floor : 0));
             }
         }
         uint32_t row[CANDIDATE_COLOURS];
@@ -769,12 +757,13 @@ static void choose_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
                 row[x] += alone[x][y];
             }
         }
+        /* The sets tried: every three of the candidates, in order (a, b,
+         * c by column), or all of them if there are fewer. */
         uint32_t best = but[weakest];
         uint16_t set = 0;
-        for (unsigned at = 0; at < tries; at++) {
-            /* A set's columns, in order, and NO_CANDIDATE after them. */
-            const uint8_t *in = tried[at];
-            unsigned size = in[1] == NO_CANDIDATE ? 1 : in[2] == NO_CANDIDATE ? 2 : 3;
+        unsigned size = count < 3 ? count : 3;
+        unsigned in[3] = {0, 1, 2};
+        for (;;) {
             uint32_t right = but[weakest];
             for (unsigned i = 0; i < size; i++) {
                 right += row[in[i]];
@@ -793,6 +782,19 @@ static void choose_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
                 for (unsigned i = 0; i < size; i++) {
                     set |= (uint16_t)(1u << top[in[i]]);
                 }
+            }
+            /* The next set: the last column that can move on, and those
+             * after it just past it. */
+            unsigned move = size;
+            while (move > 0 && in[move - 1] == count - size + move - 1) {
+                move--;
+            }
+            if (move == 0) {
+                break;
+            }
+            in[move - 1]++;
+            for (unsigned after = move; after < size; after++) {
+                in[after] = in[after - 1] + 1;
             }
         }
         if (!set || set == sets[weakest] || best <= without
