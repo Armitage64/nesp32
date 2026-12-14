@@ -109,13 +109,6 @@ not on the settings screen.
   showed scrambled), it works well on the MiSTer with SNAC and a
   StickS3 (`PLAN.md`, "MMC5"); NESterm has not run on the N8 clone in
   a real NES.
-- The palettes' search on the board: it was up to 37 ms when a picture
-  came, the board's slowest tick (1 exchange in some 1,200 lost). Made
-  faster on 2026-12-14 (on this computer from 215 to some 50 us), and
-  the colours made nearer a C64's (`PLAN.md`, "Colour reproduction and
-  the palettes' search"). On the StickS3 (2026-12-14): the search at
-  most 11.6 ms, the slowest tick 16.3 ms, no exchange lost in some
-  6,900.
 - Messages before the nesp32 answers (`NO ANSWER FROM THE NESP32`, `THE
   NESP32 NEEDS AN UPDATE`, `NESTERM NEEDS A BLUETOOTH KEYBOARD`): the
   screen stays blank.
@@ -132,24 +125,14 @@ not on the settings screen.
   (`PLAN.md`, "More colour, and colours that hold").
 - The look-ahead on the board: its time there, and a look on the
   MiSTer (simulation and Mesen only).
-- Before the MMC5 (2026-12-11; since then, the search above): the
-  board's ticks still reached some 12 ms while colour art came
-  (StickS3 on the MiSTer with SNAC), down from 27 ms, and a
-  request during one waits. Exchanges lost were 0.5 in 100 before and
-  1 in some 4,800 after. Judged fast enough. Measured with TERM's own
-  timing in the log (`PLAN.md`, "For looking at the board"), in a
-  batch's making:
-  - The palettes' search: under 1 ms mostly, up to some 10 ms when the
-    colours change much. It runs up to four rounds a batch. One round a
-    batch would bound it to a quarter, but may change the colours while
-    art comes; it wants comparing on the computer with screens a BBS
-    sent before it is done, since a change there is not seen by eye.
-  - Drawing the lines (the tiles each row wants): 4 to 7 ms, every
-    window. Not yet broken into its parts.
-  - The sprites' planning, about 1 ms, now and then 6; the copies of
-    the console's state, about 1 ms. Undoing a lost batch from a record
-    of its changes, in place of the copies, was the plan before these
-    were measured: it would save about 1 ms.
+- The board's time with colour art (StickS3 on the MiSTer with SNAC,
+  2026-12-14): the slowest tick 16.3 ms, no exchange lost in some
+  6,900; judged fast enough. The palettes' search is at most 11.6 ms
+  (it was 37; `PLAN.md`, "Colour reproduction and the palettes'
+  search"); the rest is mostly drawing the lines (the tiles each row
+  wants), up to 9 ms, not yet broken into its parts. Undoing a lost
+  batch from a record of its changes, in place of the copies of the
+  console's state, would save about 1 ms.
 - A real NES since phase 1; and the bridge with a real BBS in Mesen.
 - The settings screen's colours and Backspace's code.
 - ANSI and VT100, the cartridge, 80 columns and SSH: the plan's later
