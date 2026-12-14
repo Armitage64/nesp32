@@ -85,6 +85,19 @@ NAMES_PAGE = 6                  ; a group's names: a copy of 3
 CODES      = 4                  ; a group's characters
 ROOM_SHORT = 20                 ; the last exchange was lost: less
 HELLO_EVERY = 30                ; frames between hellos until one is answered
+MISSED_SAID = 2                 ; hellos in a row with no answer before NO ANSWER is shown
+PAD_START  = $10                ; pad's Start: the keyboard's message is passed over
+; The messages before the nesp32 takes over: two lines of text, drawn as
+; TERM draws (groups from this ROM's font, in palette 0's first colour)
+; at MESSAGE_ROW and two rows under it, two groups a frame.
+MESSAGE_NONE     = $FF
+MESSAGE_ROW      = NESP_TERM_TOP + 11    ; the ring's row, with the scroll at 0
+MESSAGE_LINES    = 2
+MESSAGE_GROUPS   = MESSAGE_LINES * NESP_TERM_GROUPS
+MESSAGE_A_FRAME  = 2            ; groups: 6 tiles, in WORK
+MESSAGE_HOW      = NESP_TERM_HOW_DRAW | NESP_TERM_HOW_LEFT_0 | NESP_TERM_HOW_RIGHT_0
+MESSAGE_COLOUR   = $30          ; white
+PALETTE_TEXT     = $3F01        ; palette 0's colours
 NO_BANKS   = $FF                ; a tile drawn: the sprites', at $1000, with no banks to change
 
 .segment "HEADER"
@@ -118,6 +131,11 @@ served_frame: .res 1
 mask:         .res 1            ; PPUMASK, written every NMI
 greeted:      .res 1            ; the nesp32 has answered the hello: TERM is ours
 hello_wait:   .res 1            ; frames until the next hello
+answered:     .res 1            ; the hello is answered, TERM there: KBD's state is asked
+no_kbd:       .res 1            ; and KBD is not there
+hellos_missed: .res 1           ; hellos in a row with no answer
+message:      .res 1            ; the message on the screen (MESSAGE_*), or MESSAGE_NONE
+message_group: .res 1           ; its next group to draw; MESSAGE_GROUPS when it is drawn
 applied:      .res 1            ; the last batch taken
 staged:       .res 1            ; a batch is in nesp_reply, to be drawn
 drawn:        .res 1            ; a batch is in the page drawn, for the NMI to make
@@ -200,6 +218,10 @@ ex_runs:      .res EXRAM_MAX
     bit PPUSTATUS
     bpl @vblank2
     jsr start_screen
+    lda #MESSAGE_NONE
+    sta message
+    lda #MESSAGE_GROUPS
+    sta message_group
     bit PPUSTATUS
     lda #PPUCTRL_TOP
     sta PPUCTRL
@@ -312,6 +334,15 @@ main_wait:
     sta banks_set
     cmp #4 * NESP_TERM_PAGES
     bne @page
+    ; fall through
+.endproc
+
+; start_screen's but for CHR RAM: a screen blank to look at, with what
+; tiles it had (for a message, whose tiles are its own).
+.proc blank_screen
+    lda #0
+    sta PPUMASK
+    bit PPUSTATUS
     lda #NO_BANKS
     sta banks_set
     ; Both nametables blank.
@@ -399,10 +430,29 @@ main_wait:
     rts
 .endproc
 
-; Hello until the nesp32 answers it, then a batch a frame.
+; Hello until the nesp32 answers it, then a batch a frame. Before it is
+; answered, a message says why, if it is long in coming: no answer, a
+; nesp32 with no TERM (or one that refuses this hello), or no Bluetooth
+; keyboard (KBD missing, or none paired), which Start passes over: the
+; settings screen and a BBS's art need none.
 .proc link
     lda greeted
-    bne @writes
+    beq :+
+    jmp @writes
+:
+    lda message                 ; Start, under the keyboard's message: on without one
+    cmp #MESSAGE_KEYBOARD
+    bne @drawing
+    lda pad
+    and #PAD_START
+    beq @drawing
+    jmp @greeted
+@drawing:
+    lda message_group           ; a message being drawn: its next groups, and nothing else
+    cmp #MESSAGE_GROUPS
+    bcs @ask
+    jmp message_batch
+@ask:
     lda hello_wait
     beq @hello
     dec hello_wait
@@ -410,28 +460,82 @@ main_wait:
 @hello:
     lda #HELLO_EVERY
     sta hello_wait
+    lda answered
+    bne @keyboard
     lda #NESP_SVC_TERM
     sta nesp_request + NESP_HELLO_FIXED
     lda #NESP_SVC_KBD
     sta nesp_request + NESP_HELLO_FIXED + 1
     ldy #2
     jsr nesp_hello
-    bcs @done
+    bcc @heard
+    inc hellos_missed
+    lda hellos_missed
+    cmp #MISSED_SAID
+    bcc @done
+    lda #MESSAGE_NO_ANSWER
+    jmp say
+@heard:
+    ldx #0
+    stx hellos_missed
     cmp #NESP_ST_OK
-    beq @greeted
+    beq @answered
     cmp #NESP_ST_NO_SERVICE     ; only KBD missing is a nesp32 to use
-    bne @done
+    bne @update
     lda nesp_reply + 6
     cmp #1
-    bne @done
+    bne @update
     lda nesp_reply + 7
     cmp #NESP_SVC_KBD
+    bne @update
+    lda #1
+    sta no_kbd
+    sta answered
+    lda #MESSAGE_KEYBOARD
+    jmp say
+@update:
+    lda #MESSAGE_UPDATE
+    jmp say
+@answered:
+    lda #1
+    sta answered
+    lda #0                      ; KBD's state at the next frame's exchange
+    sta hello_wait
+@done:
+    rts
+@keyboard:                      ; the hello answered: is there a keyboard?
+    lda no_kbd
     bne @done
+    lda #NESP_SVC_KBD
+    ldx #NESP_KBD_STATE
+    ldy #0
+    jsr nesp_call
+    bcs @done                   ; asked again in a while
+    lda nesp_status
+    cmp #NESP_ST_OK
+    bne @lost                   ; a nesp32 started again: hello again
+    lda nesp_reply
+    cmp #NESP_KEYBOARD_OFF      ; Bluetooth starting: asked again
+    beq @done
+    cmp #NESP_KEYBOARD_NONE
+    beq @none
+    cmp #NESP_KEYBOARD_UNPAIRED
+    bne @greeted
+@none:
+    lda #MESSAGE_KEYBOARD
+    jmp say
+@lost:
+    lda #0
+    sta answered
+    rts
 @greeted:
     jsr restart
     lda #1
     sta greeted
-@done:
+    lda #MESSAGE_NONE
+    sta message
+    lda #MESSAGE_GROUPS
+    sta message_group
     rts
 
 @writes:
@@ -472,8 +576,116 @@ main_wait:
     lda #0
     sta greeted
     sta hello_wait
+    sta answered
+    sta no_kbd
     rts
 .endproc
+
+; A message (MESSAGE_* in A) to be on the screen: if it is not there
+; already, the screen blanked (its tiles left: the message's are drawn
+; over those it names) and its drawing begun.
+.proc say
+    cmp message
+    beq @done
+    sta message
+    lda #0
+    sta message_group
+    sta PPUCTRL
+    jsr blank_screen
+    bit PPUSTATUS               ; no vblank pending to set the NMI off at once
+    lda #PPUCTRL_TOP
+    sta PPUCTRL
+@done:
+    rts
+.endproc
+
+; The message's next MESSAGE_A_FRAME groups staged in nesp_reply as a
+; batch of TERM's, for draw: with the first, palette 0's colours.
+.proc message_batch
+    ldx message
+    lda message_lo,x
+    sta names
+    lda message_hi,x
+    sta names + 1
+    ldx #1                      ; nesp_reply's first byte is a batch's number: none
+    lda message_group
+    bne @head
+    lda #NESP_TERM_RUN_COPY | (>PALETTE_TEXT & $3F)
+    sta nesp_reply,x
+    lda #<PALETTE_TEXT
+    sta nesp_reply + 1,x
+    lda #3
+    sta nesp_reply + 2,x
+    lda #MESSAGE_COLOUR
+    sta nesp_reply + 3,x
+    sta nesp_reply + 4,x
+    sta nesp_reply + 5,x
+    ldx #7
+@head:
+    lda #NESP_TERM_RUN_GROUP
+    sta nesp_reply,x
+    lda message_group           ; its line, and the group in the line
+    ldy #MESSAGE_ROW
+    cmp #NESP_TERM_GROUPS
+    bcc @line
+    sbc #NESP_TERM_GROUPS
+    ldy #MESSAGE_ROW + 2
+@line:
+    sta nesp_reply + 2,x        ; the first group in its line
+    tya
+    sta nesp_reply + 1,x
+    lda message_group
+    sta count                   ; the group in the message
+    lda #MESSAGE_A_FRAME
+    sta nesp_reply + 3,x
+    inx
+    inx
+    inx
+    inx
+    lda message_group           ; its text: CODES characters a group
+    asl a
+    asl a
+    tay
+    lda #MESSAGE_A_FRAME
+    sta joined                  ; groups left
+@group:
+.repeat ::CODES, i
+    lda (names),y
+    sta nesp_reply + i,x
+    iny
+.endrepeat
+    lda count                   ; the tiles' names: 1 on, 3 a group of the
+    asl a                       ; message (its two lines are in one page)
+    adc count
+    adc #1
+.repeat 3, i
+    sta nesp_reply + CODES + 2 * i,x
+  .if i < 2
+    adc #1
+  .endif
+.endrepeat
+    lda #MESSAGE_HOW
+.repeat 3, i
+    sta nesp_reply + CODES + 2 * i + 1,x
+.endrepeat
+    txa
+    clc
+    adc #NESP_TERM_GROUP_BYTES
+    tax
+    inc count
+    dec joined
+    bne @group
+    stx nesp_reply_len
+    lda #1
+    sta staged
+    lda message_group
+    clc
+    adc #MESSAGE_A_FRAME
+    sta message_group
+    rts
+.endproc
+.assert NESP_TERM_GROUPS .mod MESSAGE_A_FRAME = 0, error, "a frame's groups are in one line"
+.assert NESP_TERM_GROUP_BYTES = CODES + 6, error, "a group: its codes, then three names and hows"
 
 .proc nmi
     pha
@@ -1106,6 +1318,38 @@ main_wait:
 .endproc
 
 .segment "RODATA"
+
+; A line of a message: its text centred in the terminal's columns, as the
+; font's codes (a C64's screen codes: a letter's is its ASCII's less $40).
+.macro message_line text
+    .local left
+    left = (NESP_TERM_COLUMNS - .strlen(text)) / 2
+    .assert .strlen(text) <= NESP_TERM_COLUMNS, error, "a message's line is too long"
+    .res left, $20
+    .repeat .strlen(text), i
+        .if .strat(text, i) >= $40
+            .byte .strat(text, i) - $40
+        .else
+            .byte .strat(text, i)
+        .endif
+    .endrepeat
+    .res NESP_TERM_COLUMNS - left - .strlen(text), $20
+.endmacro
+
+message_no_answer:
+    message_line "NO ANSWER FROM THE NESP32"
+    message_line ""
+message_update:
+    message_line "THE NESP32 NEEDS AN UPDATE"
+    message_line ""
+message_keyboard:
+    message_line "NESTERM NEEDS A BLUETOOTH KEYBOARD"
+    message_line "PRESS START TO GO ON WITHOUT ONE"
+MESSAGE_NO_ANSWER = 0
+MESSAGE_UPDATE    = 1
+MESSAGE_KEYBOARD  = 2
+message_lo: .lobytes message_no_answer, message_update, message_keyboard
+message_hi: .hibytes message_no_answer, message_update, message_keyboard
 
 row_names_lo:
 .repeat NESP_TERM_RING, r

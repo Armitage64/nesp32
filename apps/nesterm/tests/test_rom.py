@@ -129,6 +129,75 @@ def test_a_nesp32_that_starts_again_has_the_screen_drawn_again(nesterm):
     assert s.differences() == []
 
 
+START = 0x10                        # controller 1's Start, as the ROM reads it
+
+
+def frames(session, count):
+    """count frames, a frame a run, as settle runs them: the power-on's
+    and a new screen's frames with the NMI off are each a run's own."""
+    for _ in range(count):
+        session.run(1)
+
+
+def test_a_silent_nesp32_is_said(nesterm):
+    """No answer to two hellos: the message; and the terminal once one
+    comes."""
+    s = nesterm()
+    s.port.deaf = True
+    frames(s, 90)
+    assert not s.greeted
+    assert s.message() == ["NO ANSWER FROM THE NESP32", ""]
+    assert s.ppu().border_clear()
+    s.port.deaf = False
+    s.settle()
+    assert s.differences() == []
+    assert s.message() == ["", ""]
+
+
+def test_a_nesp32_with_no_term_needs_an_update(nesterm):
+    s = nesterm()
+    s.stick.drop_service(p.NESP_SVC_TERM)
+    frames(s, 60)
+    assert not s.greeted
+    assert s.message() == ["THE NESP32 NEEDS AN UPDATE", ""]
+
+
+def test_no_keyboard_paired_is_said_and_start_goes_on(nesterm):
+    """None paired: the message, until Start; then the terminal, with a
+    keyboard or not."""
+    s = nesterm()
+    s.stick.kbd_state = p.NESP_KEYBOARD_UNPAIRED
+    frames(s, 60)
+    assert not s.greeted
+    assert s.message() == ["NESTERM NEEDS A BLUETOOTH KEYBOARD",
+                           "PRESS START TO GO ON WITHOUT ONE"]
+    frames(s, 30)
+    assert not s.greeted                    # it waits
+    s.c.run(2, pad=START)
+    s.c.run(1, pad=0)
+    s.settle()
+    assert s.differences() == []
+
+
+def test_a_board_with_no_bluetooth_is_said(nesterm):
+    s = nesterm()
+    s.stick.drop_service(p.NESP_SVC_KBD)
+    frames(s, 60)
+    assert not s.greeted
+    assert s.message()[0] == "NESTERM NEEDS A BLUETOOTH KEYBOARD"
+    s.c.run(2, pad=START)
+    s.c.run(1, pad=0)
+    s.settle()
+    assert s.differences() == []
+
+
+def test_a_keyboard_paired_and_asleep_is_no_message(nesterm):
+    s = nesterm()
+    s.stick.kbd_state = p.NESP_KEYBOARD_WAITING
+    s.settle()
+    assert s.differences() == []
+
+
 def groups(row, sprites, first, codes, rng, draw=3):
     """A group run: codes, four a group, and for each of its tiles a number
     and how to draw it, at random; `draw` of the three drawn. In the ring

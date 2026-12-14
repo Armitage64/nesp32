@@ -17,7 +17,7 @@ Since 2026-12-14 an MMC5 ROM, for complex art whose last rows showed
 wrong: works well on the MiSTer with SNAC and a StickS3.
 Not yet: ANSI and VT100
 (phase 7), the cartridge (phase 8), 80 columns and SSH (the stretch
-goals), and the messages the ROM shows before the nesp32 answers.
+goals).
 
 ### Where it stands, and next (2026-12-14)
 
@@ -83,9 +83,19 @@ a firmware after it.
   10.71 to 6.81 (Mesen's NES palette), pixels in their own colour 97.50%
   to 98.11%. Tested on the computer; not yet on a board (its time) nor
   seen on the MiSTer.
-- **To do**, in `README.md`, "Not done": the palettes' search on the board; a real NES;
-  messages before the nesp32 answers; the background's colour as a
-  setting; what is left of the long ticks; colours that change while
+- **Messages before the nesp32 answers** (2026-12-14): the ROM's own,
+  drawn as TERM's batches are (groups from its font, two a frame), in
+  the middle of a blank screen: `NO ANSWER FROM THE NESP32` after two
+  hellos with none, `THE NESP32 NEEDS AN UPDATE` when TERM is missing or
+  the hello refused, and `NESTERM NEEDS A BLUETOOTH KEYBOARD` with `PRESS
+  START TO GO ON WITHOUT ONE` when KBD is missing or KBD STATE says the
+  board cannot have one or none is paired (Bluetooth starting is asked
+  again; one paired and asleep is no message). Start passes over the
+  last, since the settings screen and art need no keyboard. Tested on
+  py65 (`apps/nesterm/tests/test_rom.py`), seen in Mesen with no
+  nesp32; not on a console.
+- **To do**, in `README.md`, "Not done": a real NES; what is left of
+  the long ticks; colours that change while
   art scrolls, and with a BBS that is itself slow; ANSI, VT100, 80
   columns, SSH, the cartridge.
 - **Speed-ups weighed and not done**: rendering off in the top border's
