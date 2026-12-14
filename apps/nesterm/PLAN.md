@@ -720,8 +720,7 @@ BBS chooses PETSCII's set ("What has been learned").
 | Port | 1 to 65535; 23 for telnet, 22 for SSH unless changed | for the next connection |
 | Protocol | telnet, SSH, or raw TCP (for BBSes confused by telnet's questions) | for the next connection |
 | User name | for SSH; the password is asked for when connecting (below, "SSH as well as telnet") | for the next connection |
-| Emulation | PETSCII, ANSI, VT100 | at once |
-| Columns | 40 or 80 | at once |
+| Terminal | PETSCII/40, ASCII/40, ASCII/80, ANSI/80: the emulation and the width together | at once |
 | Display speed | as fast as the console draws, or 300, 1200, 2400, 9600 baud | at once |
 | Local echo | on or off (for servers that do not echo) | at once |
 | Enter sends | CR, or CR and LF | at once |
@@ -1596,39 +1595,88 @@ Two things past the proof of concept, colour and ANSI. Each was weighed
 for whether it can be done at all and whether it fits in the firmware;
 both can, with the conditions below.
 
-### 80 columns, drawn as 40 are
+### 80 columns: tried, and how they are built (2026-12-14)
 
-**It costs the design almost nothing. Whether it can be read is the
-question, and only a television answers it.**
+**Tried first, with no terminal: they can be read, cramped; the art is
+good.** `make wide-test` builds `build/wide_test.nes` (`nes/wide_test.s`,
+`tools/wide_test.py`), an MMC5 ROM of still screens drawn on the computer
+from the CP437 fonts in `fonts/` (a BBS's menu, a message, art in blocks
+and lines, the character set), monochrome, each at 80 columns of 3 pixels
+and at 60 of 4 (3 and a column of gap), with four colours of text to try.
+Seen by Armitage64 on a real NES by composite (the N8 clone) and on the
+MiSTer by RGB (2026-12-14):
 
-- **80 characters across 240 pixels are 3 pixels wide**, 3 by 8. 80 by 25
-  is still 30 by 25 tiles, so it is still 750 tiles, the same two
-  pictures in a tile and the same split. Eight characters share three
-  tiles. A character changed still touches one tile or two, a screen
-  drawn afresh is still 6 KB, and a line scrolled still costs the same.
-  On the console it is a second way of drawing (eight characters of 3 in
-  three tiles, a group of eight) and a font of 3 by 8; on the nesp32, the
-  width as a setting of the screen.
-- **A font 3 pixels wide has no room for a gap between characters**: the
-  glyphs use all three columns and touch, or use two and are hardly
-  letters. M, W, m, w and the like are the hard ones. Fonts of 3 by 5 can
-  be read on a sharp screen, at 1 to 1.
-- **The NES's composite video is not a sharp screen.** Its pixels are
-  about as narrow as the colour subcarrier, so a column of one pixel
-  beside a gap of one blurs and crawls with colour on a composite TV. 40
-  columns at 6 pixels has strokes of one pixel too, but with a gap
-  between characters. 80 at 3 is likely to be readable only by RGB (the
-  MiSTer, or a console modded for RGB or HDMI), and perhaps not on
-  composite at all.
-- **Colour gets coarser**: a square of 16 by 16 is five and a third
-  characters across.
-- **What it is for**: ANSI BBSes and their art at the width they were
-  made for, and, with SSH (below), a shell on a computer.
+- 80 columns could be read on both, but the letters, touching, were too
+  cramped; the art (blocks, shades, line drawing) looked good.
+- 60 columns were comfortable on both. Not wanted: 80 or nothing.
+- A narrow font, letters 2 pixels and a column of gap where a letter can
+  be (C E F J L c f i j l r s t z, some digits and punctuation; the rest
+  3, about two thirds of the letters), read no better. Dropped.
 
-**How it is decided**: a screen made by a tool is made at 80 columns, from a first 3 by 8 font, and looked at on a real NES by
-composite and on the MiSTer by RGB. If it reads on neither, the window of
-40 over 80 is the way to ANSI's width. If it reads by RGB only, 80
-columns is a setting for those who have it.
+So the font is `fonts/cp437-3x8.txt` as it is: letters 3 pixels wide,
+capitals in rows 0 to 6, lower case 2 to 6, descenders to 7; line drawing
+and blocks drawn to fill the cell, so that they join. (`cp437-4x8.txt`,
+the same letters with a gap, is the test's alone.)
+
+**The settings screen's Terminal line** is the emulation and the width
+together: **PETSCII/40**, **ASCII/40**, **ASCII/80** and **ANSI/80**
+(Armitage64, 2026-12-14: there is no 80-column PETSCII, and no ANSI at 40).
+The settings screen itself stays at 40 columns, in ASCII's font.
+
+**The design** (to be built):
+
+- **A third way of drawing, `TERM_FONT_WIDE`**: the CP437 font of 3 by 8,
+  256 characters, 2 KB, in the ROM after the three of 6 by 8. A line is
+  still 10 groups of 3 tiles, so nothing of the screen's layout changes
+  (the ring, the pages, the names, the scroll); a group is 8 characters
+  where it was 4. Its run is the same `TERM_RUN_GROUP`, its group
+  `TERM_GROUP_WIDE_BYTES` (15): 8 codes, a byte with a bit for each that is
+  reversed (CP437 has all 256 codes, so reversed is not a code's bit), then
+  the 3 tiles' numbers and hows. A tile has 3 or 4 characters: tile 0
+  `a | b >> 3 | c >> 6`, tile 1 `c << 2 | d >> 1 | e >> 4 | f >> 7`, tile 2
+  `f << 1 | g >> 2 | h >> 5`, each character's 3 pixels in bits 7 to 5.
+  A wide tile is in one colour: its how's `LEFT_0` and `LEFT_1` are its
+  planes, and `RIGHT_*` are not used.
+- **Monochrome**: at 80 columns palette 0 is the text's white alone, every
+  place has it, and there are no colour sprites and no look-ahead: none of
+  the palettes' search, which is most of the board's time with PETSCII's
+  colour. Tiles are still shared by places alike (a page has 255 for its
+  120 places, as before).
+- **ANSI's colours on one colour**: a cell keeps its colours (foreground,
+  background, bold), so that colour could come later, and is drawn so that
+  the brighter of its two is lit: white on blue is the text lit, black on
+  cyan (a status bar) is it reversed, and a cell whose two are the same is
+  lit all over if that colour is bright, blank if dark. So text is never
+  lost to its own background, and art in blocks keeps its light and dark.
+- **The cursor** is 3 pixels wide at 80 columns: the cursor's tile is
+  sent again when the width changes.
+- **The terminal's lines are 80 cells**: a 40-column terminal uses the
+  first 40. Changing the width while connected keeps the text (at 80, the
+  lines of 40 with blank columns after them; at 40, the first 40 of each),
+  and the server is told the new size (NAWS).
+- **ASCII/80** is ASCII/40's interpreter at 80 columns, in the CP437
+  font.
+- **ANSI/80** is ANSI as BBSes use it (ANSI.SYS's, and the parts of
+  VT100's that BBS software sends): the cursor's movements and addressing
+  (`A` to `D`, `H` and `f`, `s` and `u`, ESC 7 and 8), erasing (`J` and `K`),
+  `m` (colours, bold, reverse, and their ends), a report of where the
+  cursor is (`6n`, which many BBSes use to find out whether a terminal has
+  ANSI) and the device attributes (`c`), CR, LF, BS, tab, bell (ignored)
+  and FF. Characters are CP437. A character in the last column leaves the
+  cursor there until the next one, as VT100's do, so that art 80
+  characters wide with CR LF after each line does not leave blank lines.
+  Telnet's terminal type is `ANSI`, and its size 80 by 25. The arrows,
+  Home, End, Insert, Delete, Page Up and Down and F1 to F4 send VT100's
+  sequences.
+- **The phone book** keeps the Terminal line's choice for each entry (the
+  emulation's number, 0 to 3, where 0 and 1 are PETSCII and ASCII as they
+  were, so the entries kept keep their meaning).
+
+**How fast, estimated** (not measured): a group of 8 is 15 bytes where a
+group of 4 is 10, so a batch of 36 bytes has 2 groups, 16 characters a
+frame; a full screen of 80 columns is 250 groups as a screen of 40 is,
+some 125 frames. Drawing a group of 8 on the console is some 1,000 to
+1,300 cycles, near a group of 4's (my estimates run high: to be measured).
 
 ### SSH as well as telnet
 
