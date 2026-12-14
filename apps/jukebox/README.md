@@ -41,6 +41,7 @@ Still untried with a nesp32: a long run, and sound at 7748 and 13559.
 | The screen and the controller, on both ROMs | tested on py65; they worked on a real NES before the link changed, and are unchanged |
 | Link ROM (`build/jukebox_link.nes`): the ROM on nesp32's library, and nesp32's JUKE and RAW services | working on a StickS3 with the MiSTer's NES core, at 85227 baud; tested together over a cycle-exact simulated line |
 | Sampled sound through `$4011`, at 7748 to 23244 samples a second | heard from a nesp32 on the MiSTer at 20338, and on a real NES at 10169, 11622, 16271, 20338 and 23244; all seven rates are tested on the simulated line |
+| Music from Zophar's Domain: the search, a game's tracks, a track played | working on a real NES with a StickS3, and on the MiSTer with SNAC with a StickC Plus2 and with a StickS3 with a Bluetooth keyboard (2026-11-29 and 30); tested on py65 against nesp32's code |
 
 Until October 2026 the jukebox had a link protocol of its own, at 38400
 baud, a MicroPython firmware for the Stick, and a desktop streamer for an
@@ -94,8 +95,11 @@ The link ROM begins with a menu of the nesp32's tracks, a row each where
 the bars go, and the game and name of the one the cursor is on above it.
 It is the menu whenever the music is stopped, with the cursor on the
 track it was at. The foot of the screen says what the buttons do: on the
-menu `A : PLAY`, and on the cartridge `SELECT : MENU`; with the music
-playing, a picture each for play and pause, and `B : BACK`.
+menu, what A does on the row the cursor is on (`A : SEARCH` on the first,
+`A : PLAY` on a track; `A : OPEN   B : BACK` in a search's results,
+`A : PLAY   B : BACK` in a game's tracks), and on the files' menu on the
+cartridge `SELECT : MENU`; with the music playing, a picture each for play
+and pause, and `B : BACK`.
 
 Controller 1:
 
@@ -116,6 +120,54 @@ a button request, and the nesp32 changes the track as it does for its own
 buttons, so the name on the screen changes when the new track's first
 frame plays, about a quarter of a second later. A press is sent until it
 is answered and done once, however noisy the line.
+
+### Music from Zophar's Domain
+
+The files' menu begins with a row of its own, `[SEARCH INTERNET]`. A there is the
+search screen: NESpedia's keyboard, shared with it (nesp32's
+`nes/lib/keyboard.inc`), and a Bluetooth keyboard paired with the nesp32
+types as it does there. Start, or Enter, has the nesp32 search Zophar's
+Domain's NES music for the words, and the results are then the menu, a
+game a row, with its year and who made it where a track's name goes;
+over the foot, in a small grey font as the weather credits Open-Meteo,
+`MUSIC FILES: ZOPHAR'S DOMAIN`. Zophar's has some games twice under one name, alike in every column
+(Metroid: the NES's, and the Famicom Disk System's, which needs its sound
+chip): the second is `Metroid (2)`. The search screen has NESpedia's
+colours, which it puts up in place of the player's while it is shown. A
+opens a game: the nesp32 fetches its NSF, and its tracks are the menu,
+which play as the files do. A game given up with B while it is being
+opened is not the menu when it comes, and A on it again has its tracks at
+once. B goes back a list: from a game to
+the results, and from the results to the search screen, which keeps the
+words; there, Select is the files again, and gives up a search under way.
+On the files' menu the cursor on `[SEARCH INTERNET]` shows `SEARCH BY GAME` where a
+track's name goes. What went wrong is
+said in the nesp32's own words: on the search screen's status line
+(`NOTHING FOUND`, `THE NESP32 HAS NO WI-FI`, `UPDATE NESP32` for a firmware
+from before the search), or, for a game, where the cursor's names go
+(`NEEDS VRC6`). Nothing is kept on the nesp32: a reset of the console
+lets go of it. Tested on py65 against nesp32's own firmware code
+(`tests/test_search.py`).
+
+On a real NES with a StickS3 (2026-11-30), timed by hand: a game's tracks
+on the menu about 3 s after A on it, most of that its page and its zip
+fetched over HTTPS, and a track's first note 2 to 3 s after A on it, while
+the nesp32 runs the song through once for its length. The same on the
+MiSTer with SNAC, with a StickC Plus2 and with a StickS3 with a Bluetooth
+keyboard connected (2026-11-29). A StickC Plus2 has not been timed on a
+real NES.
+
+| Button | Search screen | Results | A game's tracks |
+|---|---|---|---|
+| **D-pad** | over the keys | the game before or after, a page | the track before or after, a page |
+| **A** | type the key; on the arrow, small letters or capitals | open the game | play the track |
+| **B** | delete a character | back to the search screen | back to the results |
+| **Start** | search | open the game | play the track |
+| **Select** | back to the files, also on nesp32's cartridge; a search under way is given up | on nesp32's cartridge, back to its menu | the same |
+
+The search screen is in nametable 2, with tiles of its own in the CHR's
+second 4 KB, which the player's screen leaves empty; `tools/gen_ui.py
+build --search-preview search.png` draws it.
 
 The link ROM's status line also says what is wrong with the other end:
 `WAITING FOR LINK` when nothing answers, `UPDATE NESP32` when the firmware
@@ -266,6 +318,10 @@ the rest. Starting the nesp32 again frees it; so does Reset.
 
 ## Not done
 
+- **Music from Zophar's Domain with a StickC Plus2 on a real NES.** Tried
+  with a StickS3 there, and with both boards on the MiSTer with SNAC
+  ([`PLAN.md`](PLAN.md), "Planned: music from Zophar's Domain (NSF)",
+  "Where it stands").
 - **The rest of the controller during a sound.** Only A is looked at,
   which pauses; Start, Left, Right and B work once it has. They are behind
   the controller's shift register, which is clocked only with the line to
@@ -278,6 +334,13 @@ the rest. Starting the nesp32 again frees it; so does Reset.
   neither has been worked out further than on paper.
 - A long run with nesp32's firmware, and sound at 7748 and 13559 samples a
   second on hardware.
+- **A nesp32's clock out by more than 1% at 20338 or 23244 samples a
+  second.** Their routines follow each byte's start bit a cycle at a time,
+  which keeps up with a line that is out by less than a cycle a byte: 1.3%
+  at 23244, and on py65 they lost the sound at 1.3% either way. They lock
+  on over the lead 2 cycles at a time, and on py65 played whole from 1%
+  slow to 1% fast wherever they began. A nesp32's UART is far nearer than
+  that; how near is not measured.
 - **A gap in a sound at 20338 or 23244 samples a second.** Their routines
   track each start bit from the one before and go by the clock, so they
   read a gap as bytes of mark, which they play at the DAC's middle, and
@@ -296,7 +359,31 @@ Each conversion prints the stream size and bytes per frame (mean, 99th
 percentile, maximum, worst second), plus anything it had to drop, such as
 DMC writes and data blocks, FDS writes, or other chips.
 
-VGM rips are copyrighted, and so are most recordings. Keep them in
+An NSF or NSFe, a game's own sound driver, is made into `.jbs` files by
+running it: INIT once and PLAY every frame, on py65, and the frames' writes
+go the way a rip's do. An NSF has no loop and no end, so each track is
+given them:
+
+- its name, length and fade from its playlist: the `.m3u` beside the NSF
+  with the same name (or `--m3u`), or an NSFe's own. `--all` makes the
+  playlist's tracks, in its order; with no playlist, every song;
+- where the playlist gives none, a length of `--seconds` (150) and a fade
+  of `--fade` (3). The fade brings the pulse and noise channels down to
+  nothing, and switches the triangle off half way;
+- two seconds with nothing to hear end a track half a second into them,
+  so a jingle is not followed by silence.
+
+One that needs a cartridge's sound chip (VRC6, VRC7, FDS, MMC5, N163,
+Sunsoft 5B) is refused. The nesp32 does the same itself, for music from
+Zophar's Domain (above); a `.jbs` file made here goes on it as any track
+does.
+
+```sh
+python3 tools/nsf2jbs.py music/game.nsf --all --out-dir build/jbs
+python3 tools/nsf2jbs.py music/game.nsf --song 3 --seconds 120 -o build/song.jbs
+```
+
+VGM rips are copyrighted, and so are NSFs and most recordings. Keep them in
 `music/`, which git ignores, as it does `.pcm` files anywhere.
 
 ## Tests

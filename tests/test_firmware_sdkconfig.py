@@ -7,11 +7,11 @@ or an option ESP-IDF renames or stops knowing, which Kconfig passes over
 
 - FreeRTOS and the ring buffer in IRAM, for the link task's path through a
   request (sdkconfig.defaults).
-- On the ESP32-S3s, Mbed TLS's memory by malloc's rules, so its 16 KB record
-  buffer goes to PSRAM: not internal only, which left the S3's heap short,
-  and not PSRAM only, with which a board whose PSRAM does not answer does
-  not start. Its 16 KB comes from SPIRAM_USE_MALLOC and
-  SPIRAM_MALLOC_ALWAYSINTERNAL at 16384, ESP-IDF's defaults.
+- On the ESP32-S3s, Mbed TLS's memory from PSRAM
+  (CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC): in the chip's own RAM, with Bluetooth
+  on, a TLS handshake did not fit. This needs PSRAM that malloc or heap_caps
+  can reach, not one that is only memory-mapped: ESP-IDF then drops the
+  setting without a warning and falls back to internal memory.
 - On the StickC Plus2, Mbed TLS's memory as ESP-IDF leaves it: internal.
 - TLS as a client only, without renegotiation, and only the elliptic curves
   in use.
@@ -74,16 +74,14 @@ KEPT = {
     "CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED": "y",
 }
 S3 = {
-    "CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC": "y",
-    "CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC": "n",
+    "CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC": "y",
+    "CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC": "n",
     "CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC": "n",
-    # The rest of the PSRAM access choice, whose SPIRAM_USE_MALLOC is kept below.
+    # EXTERNAL_MEM_ALLOC depends on PSRAM in use and reachable by malloc or
+    # heap_caps (SPIRAM_USE_MALLOC or SPIRAM_USE_CAPS_ALLOC, either): with
+    # SPIRAM_USE_MEMMAP, ESP-IDF drops it and takes INTERNAL_MEM_ALLOC.
+    "CONFIG_SPIRAM": "y",
     "CONFIG_SPIRAM_USE_MEMMAP": "n",
-    "CONFIG_SPIRAM_USE_CAPS_ALLOC": "n",
-}
-S3_KEPT = {  # ESP-IDF's defaults, which the S3's Mbed TLS setting relies on
-    "CONFIG_SPIRAM_USE_MALLOC": "y",
-    "CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL": "16384",
 }
 PLUS2 = {
     "CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC": "n",
@@ -98,7 +96,7 @@ OFF_BY_DEFAULT = {"CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC", "CONFIG_MBEDTLS_EXTERNAL_M
                   "CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC", "CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC",
                   "CONFIG_MBEDTLS_IRAM_8BIT_MEM_ALLOC",
                   "CONFIG_MBEDTLS_TLS_SERVER_AND_CLIENT", "CONFIG_MBEDTLS_TLS_SERVER_ONLY",
-                  "CONFIG_SPIRAM_USE_MEMMAP", "CONFIG_SPIRAM_USE_CAPS_ALLOC",
+                  "CONFIG_SPIRAM_USE_MEMMAP",
                   "CONFIG_MBEDTLS_SSL_PROTO_TLS1_3", "CONFIG_MBEDTLS_SSL_VARIABLE_BUFFER_LENGTH"}
 
 SET = re.compile(r"^(CONFIG_\w+)=(.*)$")
@@ -149,7 +147,6 @@ def wanted(build):
     kept = dict(KEPT)
     if BUILDS[build][0] == "esp32s3":
         must.update(S3)
-        kept.update(S3_KEPT)
     else:
         must.update(PLUS2)
         kept.update(PLUS2_KEPT)
@@ -198,11 +195,11 @@ def test_the_last_build_was_made_with_them(build):
 
 # Each change these tests are for, made to the defaults files' text, must be caught.
 MUTANTS = {
-    "the S3s on PSRAM only": ("esp32s3", "sdkconfig.defaults.esp32s3",
-                               "CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y",
-                               "CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y"),
+    "the S3s by malloc's rules": ("esp32s3", "sdkconfig.defaults.esp32s3",
+                                   "CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y",
+                                   "CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y"),
     "the S3s on internal only": ("esp32s3-generic", "sdkconfig.defaults.esp32s3",
-                                  "CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y", ""),
+                                  "CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y", ""),
     "the Plus2 by malloc's rules": ("esp32", "sdkconfig.defaults.esp32", None,
                                      "CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y"),
     "FreeRTOS in flash": ("esp32", "sdkconfig.defaults", "CONFIG_FREERTOS_IN_IRAM=y", ""),
@@ -215,21 +212,19 @@ MUTANTS = {
                        "CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n", ""),
     "P-384 turned off": ("esp32", "sdkconfig.defaults", None,
                          "CONFIG_MBEDTLS_ECP_DP_SECP384R1_ENABLED=n"),
-    "PSRAM out of malloc": ("esp32s3", "sdkconfig.defaults.esp32s3", None,
-                            "CONFIG_SPIRAM_USE_CAPS_ALLOC=y\nCONFIG_SPIRAM_USE_MALLOC=n"),
-    "a lower malloc limit": ("esp32s3-generic", "sdkconfig.defaults.generic", None,
-                             "CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096"),
     # A later member of a choice wins, with the earlier one's line still there.
     "a TLS server and client after the client": ("esp32", "sdkconfig.defaults", None,
                                                  "CONFIG_MBEDTLS_TLS_SERVER_AND_CLIENT=y"),
     "a TLS server only after the client": ("esp32s3", "sdkconfig.defaults", None,
                                            "CONFIG_MBEDTLS_TLS_SERVER_ONLY=y"),
-    "the S3s on custom memory after malloc's rules": (
+    "the S3s on custom memory after PSRAM's": (
         "esp32s3", "sdkconfig.defaults.esp32s3", None, "CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC=y"),
+    "PSRAM as a memory map only": ("esp32s3", "sdkconfig.defaults.esp32s3", None,
+                                   "CONFIG_SPIRAM_USE_MEMMAP=y"),
+    "PSRAM turned off": ("esp32s3-generic", "sdkconfig.defaults.esp32s3", None,
+                         "CONFIG_SPIRAM=n"),
     "the Plus2 on custom memory": ("esp32", "sdkconfig.defaults.esp32", None,
                                    "CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC=y"),
-    "PSRAM by heap_caps only after malloc": ("esp32s3-generic", "sdkconfig.defaults.esp32s3",
-                                             None, "CONFIG_SPIRAM_USE_CAPS_ALLOC=y"),
     "TLS 1.3": ("esp32s3", "sdkconfig.defaults", None, "CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y"),
     "variable buffer lengths": ("esp32", "sdkconfig.defaults", None,
                                 "CONFIG_MBEDTLS_SSL_VARIABLE_BUFFER_LENGTH=y"),

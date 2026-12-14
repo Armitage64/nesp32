@@ -1,0 +1,537 @@
+--- a/src/rcproam2.asm
++++ b/src/rcproam2.asm
+@@ -4,0 +5,3 @@
++.ifdef NETPLAY
++.include "cart.inc"
++.endif
+@@ -20,0 +24,3 @@
++.ifdef NETPLAY
++    jsr net_nmi                 ; net/ticks.inc: the screens but the race
++.else
+@@ -21,0 +28 @@
++.endif
+@@ -70,0 +78,4 @@
++.ifdef NETPLAY
++    jmp net_car_tiles           ; net/fast.inc: the car's picture from its routine
++    .byte $07,$20
++.else
+@@ -72,0 +84,2 @@
++.endif
++NET_CAR_ZP:
+@@ -327,0 +341 @@
++NET_CAR_DONE:
+@@ -392,0 +407,4 @@
++.ifdef NETPLAY
++    jsr net_f17d                ; net/ticks.inc: in a tick only
++    jsr net_91ff
++.else
+@@ -394,0 +413 @@
++.endif
+@@ -401,0 +421,4 @@
++.ifdef NETPLAY
++    lda #NT_B                   ; the status bar's screen
++    sta MMC5_NT
++.else
+@@ -403,0 +427 @@
++.endif
+@@ -409,0 +434,8 @@
++.ifdef NETPLAY
++    jsr net_tiles_sent          ; net/ticks.inc: in a tick only
++    nop
++    nop
++    nop
++    nop
++    nop
++.else
+@@ -412,0 +445 @@
++.endif
+@@ -413,0 +447,3 @@
++.ifdef NETPLAY
++    jsr net_ee1d                ; net/ticks.inc: in a tick only
++.else
+@@ -414,0 +451 @@
++.endif
+@@ -419,0 +457,5 @@
++.ifdef NETPLAY
++    jsr net_s0_wait             ; net/ticks.inc: the exchange's request made meanwhile
++    nop
++    nop
++.else
+@@ -421,0 +464 @@
++.endif
+@@ -423,0 +467,3 @@
++.ifdef NETPLAY
++    jsr NET_COUNT_FRAME         ; net/cart.inc: in a tick only
++.else
+@@ -424,0 +471 @@
++.endif
+@@ -427,0 +475,10 @@
++.ifdef NETPLAY
++    ; Six rounds less than the original's: one for net_s0_wait's return,
++    ; five (75 dots) so that the split comes at the end of the line 2 below
++    ; sprite 0, past its picture, where the split's IRQ makes it (net_irq),
++    ; and not 0 to 80 dots into the line after: whichever made it, the line
++    ; between showed the status bar's screen or the playfield's, and the
++    ; black bar at the top flickered by a line (Mesen against a real NES,
++    ; 2026-12-04). The dots past the line's start are the 8 the race hides.
++    ldx #$0E
++.else
+@@ -428,0 +486 @@
++.endif
+@@ -433,0 +492,3 @@
++.ifdef NETPLAY
++    jsr net_split               ; net/ticks.inc: the playfield's, NT_A
++.else
+@@ -434,0 +496,4 @@
++.endif
++.ifdef NETPLAY
++    jsr net_race                ; net/ticks.inc: the exchange, and a stall's music alone
++.else
+@@ -435,0 +501 @@
++.endif
+@@ -447,0 +514,5 @@
++.ifdef NETPLAY
++    jsr net_far_5_04            ; net/fast.inc: FAR_CALL 5,#$04 straight
++    jmp NET_FAR_BACK_1
++    .byte $FF
++.else
+@@ -450,0 +522,2 @@
++.endif
++NET_FAR_BACK_1:
+@@ -462,0 +536,5 @@
++.ifdef NETPLAY
++    jsr net_far_2_30            ; net/fast.inc: FAR_CALL 2,#$30 straight
++    jmp NET_FAR_BACK_2
++    .byte $FF
++.else
+@@ -465,0 +544,2 @@
++.endif
++NET_FAR_BACK_2:
+@@ -473,0 +554,5 @@
++.ifdef NETPLAY
++    jsr net_far_5_02            ; net/fast.inc: FAR_CALL 5,#$02 straight
++    jmp NET_FAR_BACK_3
++    .byte $FF
++.else
+@@ -476,0 +562,2 @@
++.endif
++NET_FAR_BACK_3:
+@@ -479,0 +567,5 @@
++.ifdef NETPLAY
++    jsr net_car_pick            ; net/fast.inc: for the NMI, which writes it
++    jmp NET_CAR_PICKED
++    .byte $FF
++.else
+@@ -482,0 +575,2 @@
++.endif
++NET_CAR_PICKED:
+@@ -483,0 +578,5 @@
++.ifdef NETPLAY
++    jsr net_far_3_06            ; net/fast.inc: FAR_CALL 3,#$06 straight
++    jmp NET_FAR_BACK_4
++    .byte $FF
++.else
+@@ -486,0 +586,2 @@
++.endif
++NET_FAR_BACK_4:
+@@ -488,0 +590,3 @@
++.ifdef NETPLAY
++    jsr net_tail                ; net/ticks.inc: a tick counted
++.else
+@@ -489,0 +594,6 @@
++.endif
++.ifdef NETPLAY
++    jsr net_far_2_24            ; net/fast.inc: FAR_CALL 2,#$24 straight
++    jmp NET_FAR_BACK_5
++    .byte $FF
++.else
+@@ -492,0 +603,2 @@
++.endif
++NET_FAR_BACK_5:
+@@ -524,0 +637,5 @@
++.ifdef NETPLAY
++    jsr net_car_pick
++    jmp L0_848A
++    .res 4, $FF
++.else
+@@ -528,0 +646 @@
++.endif
+@@ -786,0 +905,3 @@
++.ifdef NETPLAY
++    jsr net_title               ; net/ticks.inc: the title, the menu, a session
++.else
+@@ -787,0 +909 @@
++.endif
+@@ -844,0 +967,4 @@
++.ifdef NETPLAY
++    jsr net_race_wait           ; net/ticks.inc: the race's tiles from now
++    jsr net_race_over           ; and no longer
++.else
+@@ -846,0 +973 @@
++.endif
+@@ -1558,0 +1686,3 @@
++.ifdef NETPLAY
++    jsr net_tail                ; net/ticks.inc: a tick counted
++.else
+@@ -1559,0 +1690 @@
++.endif
+@@ -1569,0 +1701,3 @@
++.ifdef NETPLAY
++    jmp net_tick_delay_press         ; net/ticks.inc: the delay in ticks
++.else
+@@ -1570,0 +1705 @@
++.endif
+@@ -1594,0 +1730,4 @@
++.ifdef NETPLAY
++    jmp net_tick_delay               ; net/ticks.inc
++    nop
++.else
+@@ -1596,0 +1736 @@
++.endif
+@@ -3286,0 +3427,5 @@
++.ifdef NETPLAY
++    jsr net_far_5_0E            ; net/fast.inc: FAR_CALL 5,#$0E straight
++    jmp NET_FAR_BACK_6
++    .byte $FF
++.else
+@@ -3289,0 +3435,2 @@
++.endif
++NET_FAR_BACK_6:
+@@ -3753,0 +3901,5 @@
++.ifdef NETPLAY
++    jsr net_far_5_10            ; net/fast.inc: FAR_CALL 5,#$10 straight
++    jmp NET_FAR_BACK_7
++    .byte $FF
++.else
+@@ -3756,0 +3909,2 @@
++.endif
++NET_FAR_BACK_7:
+@@ -3789,0 +3944,5 @@
++.ifdef NETPLAY
++    jsr net_far_5_10            ; net/fast.inc: FAR_CALL 5,#$10 straight
++    jmp NET_FAR_BACK_8
++    .byte $FF
++.else
+@@ -3792,0 +3952,2 @@
++.endif
++NET_FAR_BACK_8:
+@@ -6233,0 +6395,3 @@
++.ifdef NETPLAY
++    sta MMC5_NT                 ; NT_A
++.else
+@@ -6234,0 +6399 @@
++.endif
+@@ -6254,0 +6420,4 @@
++.ifdef NETPLAY
++    lda #NT_B
++    sta MMC5_NT
++.else
+@@ -6256,0 +6426 @@
++.endif
+@@ -6368,0 +6539,5 @@
++.ifdef NETPLAY
++    jmp net_four_score          ; net/ticks.inc: none in a session
++    nop
++    nop
++.else
+@@ -6370,0 +6546 @@
++.endif
+@@ -6421,0 +6598,3 @@
++.ifdef NETPLAY
++    jmp net_read_pads           ; net/ticks.inc: in a tick only
++.else
+@@ -6422,0 +6602 @@
++.endif
+@@ -6874,0 +7055,4 @@
++.ifdef NETPLAY
++    jmp net_far_1_00            ; net/fast.inc: FAR_CALL 1,#$00 straight
++    .res 4, $FF
++.else
+@@ -6877,0 +7062,5 @@
++.endif
++.ifdef NETPLAY
++    jmp net_far_3_00            ; net/fast.inc: FAR_CALL 3,#$00 straight
++    .res 4, $FF
++.else
+@@ -6880,0 +7070,5 @@
++.endif
++.ifdef NETPLAY
++    jmp net_far_6_04            ; net/fast.inc: FAR_CALL 6,#$04 straight
++    .res 4, $FF
++.else
+@@ -6883,0 +7078 @@
++.endif
+@@ -8560,0 +8756,4 @@
++.ifdef NETPLAY
++    jmp net_far_5_00            ; net/fast.inc: FAR_CALL 5,#$00 straight
++    .res 4, $FF
++.else
+@@ -8563,0 +8763 @@
++.endif
+@@ -8568,0 +8769,5 @@
++.ifdef NETPLAY
++    jsr net_far_6_00            ; net/fast.inc: FAR_CALL 6,#$00 straight
++    jmp NET_FAR_BACK_9
++    .byte $FF
++.else
+@@ -8571,0 +8777,2 @@
++.endif
++NET_FAR_BACK_9:
+@@ -10624,0 +10832,5 @@
++.ifdef NETPLAY
++    jsr net_far_2_28            ; net/fast.inc: FAR_CALL 2,#$28 straight
++    jmp NET_FAR_BACK_10
++    .byte $FF
++.else
+@@ -10627,0 +10840,2 @@
++.endif
++NET_FAR_BACK_10:
+@@ -11054,0 +11269,3 @@
++.ifdef NETPLAY
++    NET_STUB 0, RESET, NMI, FAR_CALL, FAR_JUMP, BANK_TABLE
++.else
+@@ -11113,0 +11331 @@
++.endif
+@@ -11116,0 +11335,3 @@
++.ifdef NETPLAY
++    .addr NMI, RESET, NET_IRQ         ; net/cart.inc: the split's IRQ
++.else
+@@ -11117,0 +11339 @@
++.endif
+@@ -11173,0 +11396,3 @@
++.ifdef NETPLAY
++    jsr net_row                ; net/fast.inc: the row's tiles, unrolled
++.else
+@@ -11174,0 +11400 @@
++.endif
+@@ -11180,0 +11407,3 @@
++.ifdef NETPLAY
++    jsr net_column                ; net/fast.inc: the column's tiles, unrolled
++.else
+@@ -11181,0 +11411 @@
++.endif
+@@ -11635,0 +11866,4 @@
++.ifdef NETPLAY
++    jmp net_attr_row_built     ; net/fast.inc: only the colours changed
++    .byte $EA, $EA
++.else
+@@ -11637,0 +11872 @@
++.endif
+@@ -12186,0 +12422,4 @@
++.ifdef NETPLAY
++    jmp net_attr_col_built     ; net/fast.inc: only the colours changed
++    .byte $EA, $EA
++.else
+@@ -12188,0 +12428 @@
++.endif
+@@ -14767,0 +15008,3 @@
++.ifdef NETPLAY
++    NET_STUB 1, RESET_1, NMI_1, FAR_CALL_1, FAR_JUMP_1, BANK_TABLE_1
++.else
+@@ -14817,0 +15061 @@
++.endif
+@@ -14820,0 +15065,3 @@
++.ifdef NETPLAY
++    .addr NMI_1, RESET_1, NET_IRQ         ; net/cart.inc: the split's IRQ
++.else
+@@ -14821,0 +15069 @@
++.endif
+@@ -19774,0 +20023,3 @@
++.ifdef NETPLAY
++    NET_STUB 2, RESET_2, NMI_2, FAR_CALL_2, FAR_JUMP_2, BANK_TABLE_2
++.else
+@@ -19824,0 +20076 @@
++.endif
+@@ -19827,0 +20080,3 @@
++.ifdef NETPLAY
++    .addr NMI_2, RESET_2, NET_IRQ         ; net/cart.inc: the split's IRQ
++.else
+@@ -19828,0 +20084 @@
++.endif
+@@ -19884,0 +20141,3 @@
++.ifdef NETPLAY
++    jsr net_row                ; net/fast.inc: the row's tiles, unrolled
++.else
+@@ -19885,0 +20145 @@
++.endif
+@@ -19891,0 +20152,3 @@
++.ifdef NETPLAY
++    jsr net_column                ; net/fast.inc: the column's tiles, unrolled
++.else
+@@ -19892,0 +20156 @@
++.endif
+@@ -20346,0 +20611,4 @@
++.ifdef NETPLAY
++    jmp net_attr_row_built     ; net/fast.inc: only the colours changed
++    .byte $EA, $EA
++.else
+@@ -20348,0 +20617 @@
++.endif
+@@ -20897,0 +21167,4 @@
++.ifdef NETPLAY
++    jmp net_attr_col_built     ; net/fast.inc: only the colours changed
++    .byte $EA, $EA
++.else
+@@ -20899,0 +21173 @@
++.endif
+@@ -23431,0 +23706,3 @@
++.ifdef NETPLAY
++    NET_STUB 3, RESET_3, NMI_3, FAR_CALL_3, FAR_JUMP_3, BANK_TABLE_3
++.else
+@@ -23481,0 +23759 @@
++.endif
+@@ -23484,0 +23763,3 @@
++.ifdef NETPLAY
++    .addr NMI_3, RESET_3, NET_IRQ         ; net/cart.inc: the split's IRQ
++.else
+@@ -23485,0 +23767 @@
++.endif
+@@ -24938,0 +25221,3 @@
++.ifdef NETPLAY
++    jmp net_shop_begin          ; net/ticks.inc: no press left over
++.else
+@@ -24940,0 +25226 @@
++.endif
+@@ -25027,0 +25314,5 @@
++.ifdef NETPLAY
++    jsr net_shop_draw           ; net/ticks.inc: in a tick only
++    jmp L4_9F6D
++    .res 16,$FF
++.else
+@@ -25035,0 +25327 @@
++.endif
+@@ -25037,0 +25330,9 @@
++.ifdef NETPLAY
++    lda #$00                    ; net/ticks.inc, NET_SHOP_V: the place whole
++    sta PPUSCROLL               ; in the PPU's address, not by the
++    sta PPUSCROLL               ; pre-render line's copy
++    lda #>NET_SHOP_V
++    sta PPUADDR
++    lda #<NET_SHOP_V
++    sta PPUADDR
++.else
+@@ -25044,0 +25346,2 @@
++.endif
++    .assert * = $9F7F, error
+@@ -25046,0 +25350,5 @@
++.ifdef NETPLAY
++    jsr net_shop_work           ; net/ticks.inc: the screen's work, in a tick only
++    jmp L4_9F99
++    .res 15, $FF
++.else
+@@ -25053,0 +25362,7 @@
++.endif
++L4_9F99:
++    .assert * = $9F99, error
++.ifdef NETPLAY
++    jsr net_shop_wait           ; net/ticks.inc: or the digest, in its tick
++    .res 7,$EA
++.else
+@@ -25063,0 +25379 @@
++.endif
+@@ -25075,0 +25392,3 @@
++.ifdef NETPLAY
++    jsr net_shop_tail           ; net/ticks.inc: in a lag, no more
++.else
+@@ -25076,0 +25396 @@
++.endif
+@@ -27482,0 +27803,4 @@
++.ifdef NETPLAY
++    jmp net_delay_4             ; net/ticks.inc: the delay in ticks
++    nop
++.else
+@@ -27484,0 +27809 @@
++.endif
+@@ -27500,0 +27826,3 @@
++.ifdef NETPLAY
++    NET_STUB 4, RESET_4, NMI_4, FAR_CALL_4, FAR_JUMP_4, BANK_TABLE_4
++.else
+@@ -27550,0 +27879 @@
++.endif
+@@ -27553,0 +27883,3 @@
++.ifdef NETPLAY
++    .addr NMI_4, RESET_4, NET_IRQ         ; net/cart.inc: the split's IRQ
++.else
+@@ -27554,0 +27887 @@
++.endif
+@@ -29393,0 +29727,5 @@
++.ifdef NETPLAY
++    jmp net_obj_sprites         ; net/fast.inc: the sprites from code
++    nop
++    .assert * = OBJ_SPRITES_ON, error
++.else
+@@ -29395,0 +29734 @@
++.endif
+@@ -30279,0 +30619,3 @@
++.ifdef NETPLAY
++    jmp net_car_sprites         ; net/fast.inc: the car's sprites from code
++.else
+@@ -30280,0 +30623 @@
++.endif
+@@ -34019,0 +34363,3 @@
++.ifdef NETPLAY
++    NET_STUB 5, RESET_5, NMI_5, FAR_CALL_5, FAR_JUMP_5, BANK_TABLE_5
++.else
+@@ -34069,0 +34416 @@
++.endif
+@@ -34072,0 +34420,3 @@
++.ifdef NETPLAY
++    .addr NMI_5, RESET_5, NET_IRQ         ; net/cart.inc: the split's IRQ
++.else
+@@ -34073,0 +34424 @@
++.endif
+@@ -34437,0 +34789,3 @@
++.ifdef NETPLAY
++    jsr net_row                ; net/fast.inc: the row's tiles, unrolled
++.else
+@@ -34438,0 +34793 @@
++.endif
+@@ -34444,0 +34800,3 @@
++.ifdef NETPLAY
++    jsr net_column                ; net/fast.inc: the column's tiles, unrolled
++.else
+@@ -34445,0 +34804 @@
++.endif
+@@ -34899,0 +35259,4 @@
++.ifdef NETPLAY
++    jmp net_attr_row_built     ; net/fast.inc: only the colours changed
++    .byte $EA, $EA
++.else
+@@ -34901,0 +35265 @@
++.endif
+@@ -35450,0 +35815,4 @@
++.ifdef NETPLAY
++    jmp net_attr_col_built     ; net/fast.inc: only the colours changed
++    .byte $EA, $EA
++.else
+@@ -35452,0 +35821 @@
++.endif
+@@ -38008,0 +38378,3 @@
++.ifdef NETPLAY
++    NET_STUB 6, RESET_6, NMI_6, FAR_CALL_6, FAR_JUMP_6, BANK_TABLE_6
++.else
+@@ -38058,0 +38431 @@
++.endif
+@@ -38061,0 +38435,3 @@
++.ifdef NETPLAY
++    .addr NMI_6, RESET_6, NET_IRQ         ; net/cart.inc: the split's IRQ
++.else
+@@ -38062,0 +38439 @@
++.endif
+@@ -40365,0 +40743,3 @@
++.ifdef NETPLAY
++    NET_STUB 7, RESET_7, NMI_7, FAR_CALL_7, FAR_JUMP_7, BANK_TABLE_7
++.else
+@@ -40415,0 +40796 @@
++.endif
+@@ -40418,0 +40800,3 @@
++.ifdef NETPLAY
++    .addr NMI_7, RESET_7, NET_IRQ         ; net/cart.inc: the split's IRQ
++.else
+@@ -40419,0 +40804 @@
++.endif
+@@ -40420,0 +40806,4 @@
++
++.ifdef NETPLAY
++.include "net.inc"
++.endif

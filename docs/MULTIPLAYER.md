@@ -1,16 +1,19 @@
 # Multiplayer: two consoles, one game
 
-Eight of the apps are netplay builds of a two-player game:
+Eleven of the apps are netplay builds of a two-player game:
 [Contra](../apps/contra), [Dr. Mario](../apps/drmario),
 [Tetris](../apps/tetris), [TMNT II](../apps/tmnt2),
 [Bubble Bobble](../apps/bubblebobble), [Jackal](../apps/jackal),
-[River City Ransom](../apps/rcr) and
-[Tecmo Super Bowl](../apps/superbowl).
+[River City Ransom](../apps/rcr),
+[Tecmo Super Bowl](../apps/superbowl),
+[Chip 'n Dale Rescue Rangers](../apps/rescuerangers),
+[R.C. Pro-Am II](../apps/rcproam2) and
+[Life Force](../apps/lifeforce).
 Each is
 played on two consoles, each console with a nesp32 on controller port 2,
-the nesp32s joined over the network. The eight work the same way, and this
+the nesp32s joined over the network. The eleven work the same way, and this
 is that way: what the player sees, what a tick is, how the two games are
-kept the same, and what is still left to do in all eight. Tecmo Super
+kept the same, and what is still left to do in all eleven. Tecmo Super
 Bowl is the one with a save: the two consoles' saves are made the same
 before a session (PEER's SAVE ops), so its whole game, the season with
 it, is played in one.
@@ -32,6 +35,9 @@ and from hardware) is in its own docs:
 | Jackal | [apps/jackal/README.md](../apps/jackal/README.md) | its README, "How the netplay works" |
 | River City Ransom | [apps/rcr/README.md](../apps/rcr/README.md) | its README, "How the netplay works" |
 | Tecmo Super Bowl | [apps/superbowl/README.md](../apps/superbowl/README.md) | its README, "The netplay ROM", "The menu" and "The save" |
+| Rescue Rangers | [apps/rescuerangers/README.md](../apps/rescuerangers/README.md) | its README, "How the netplay works" |
+| R.C. Pro-Am II | [apps/rcproam2/README.md](../apps/rcproam2/README.md) | its README, "Ticks", "The menu" and "The session" |
+| Life Force | [apps/lifeforce/README.md](../apps/lifeforce/README.md) | its README, "How the netplay works" and "The frame rate" |
 
 ## Playing
 
@@ -63,7 +69,7 @@ left.
   Internet, for a nesp32 that has no rooms, and for two networks that
   rooms cannot get through.
 
-All eight games' menus have both ways. Contra, TMNT II and Bubble Bobble
+All eleven games' menus have both ways. Contra, TMNT II and Bubble Bobble
 write the foot of the screen as `SELECT   BY IP`, their fonts having no
 dash.
 
@@ -77,6 +83,9 @@ dash.
 | Jackal | 2 PLAYERS | `JACK` |
 | River City Ransom | 2P PLAY | `RIVR` |
 | Tecmo Super Bowl | NETWORK GAME, beside LOCAL GAME | `TSBO` |
+| Rescue Rangers | 2 PLAYERS | `RESC` |
+| R.C. Pro-Am II | Start on the title | `RCP2` |
+| Life Force | 2 PLAYERS | `LIFE` |
 
 The console that hosted is player 1. When the two nesp32s are connected
 both consoles leave the menu and go straight into a game for two. Each
@@ -217,7 +226,16 @@ ways:
 TMNT II has been played on hardware since (October 2026, its README):
 a session, the menu, and level 7 for two at the game's own speed. And
 Bubble Bobble (November 2026, its README): a session, the menu, and its
-start straight into the game for two.
+start straight into the game for two. And Rescue Rangers (November 2026,
+its README): a session, with the line at 14 cycles a bit, and then
+with its faster ways through three of the game's routines, which felt more
+responsive. And R.C. Pro-Am II (November and December 2026, its
+README): a real NES against a second real NES and against Mesen, whole
+games in step through the races, the shop and a game over. And Life Force
+(December 2026, its README): two consoles in a session, on a real NES
+and on the MiSTer, played through to the end with the line at 14 cycles a
+bit, and every stage tried again with
+its debug build.
 
 The nesp32's log (`firmware/deploy.sh watch`) says the same of any
 network: `stun:` lines with what each server saw, and whether the router
@@ -361,6 +379,25 @@ own work is the place to find the cycles; a faster exchange (To do)
 gives some back: TMNT II's level 7 overruns some 1.5 frames in 100 with
 it, against some 4 at the link's rate.
 
+**Or the exchange after the work, left out when the frame runs late**
+(R.C. Pro-Am II, its README, "The race's exchange comes after its
+work"). The exchange is made once the frame's work is done, where most
+frames have time to spare; a frame whose work ran past a line set by a
+scanline IRQ (the MMC5's there) leaves it out, at a delay of 2 still
+sending its request so that the other console is not kept waiting. The
+ticks of the other's it missed come two at a time in the replies after:
+the console asks its nesp32 for PEER's WIDE when the session begins, and
+from then on a short TICKS reply has room for two ticks
+([`PROTOCOL.md`](PROTOCOL.md), the TICKS request's short frame). In
+R.C. Pro-Am II's simulation that took all 40 races from 14.2 frames
+dropped in 100 to 9.7 at a delay of 2. It needs a way to tell a late
+frame (a scanline IRQ, or the like), a catch-up exchange at the next
+read when the tick needed is not there, and care that the exchange does
+not hold the game's IRQs; and the game has to play without it: a
+nesp32 older than 0.5.0 answers WIDE with NO_OP, and then every
+exchange is made, as before. A game with time to spare gains nothing
+from it.
+
 ### The delay
 
 Each console keeps a delay for its own buttons, from 1 tick to 5, and
@@ -391,6 +428,9 @@ What the digest covers is each game's own:
 | Bubble Bobble | its zero page, less its scratch, the link's bytes, the sound engine's, the NMI's stack pointer as the tasks saw it and the PPU's status as the NMI read it, and its sprites |
 | River City Ransom | its zero page, less its scratch, the HUD's split, the link's bytes, the PPU's and the banks' shadows and the flag of a palette for the NMI, and its objects ($0300-$04FF), taken at the read that begins the tick |
 | Tecmo Super Bowl | its zero page ($46-$EF), less the IRQ's split ($49-$4A), and its sprites; not the library's zero page nor the sound engine's ($F0-$FF) |
+| Rescue Rangers | its zero page, less the NMI's flag, the link's bytes, the sound engine's and its queue, and its objects ($0400-$04FF) |
+| R.C. Pro-Am II | its zero page and pages 4 to 6, less the sound's memory, the link's bytes and the scratch its routines leave |
+| Life Force | its zero page from $10, less the status bar's budget, the bank the last switch came from and the sound engine's, and its sprites |
 
 Each byte goes into the digest with the digest rotated a place, its bits
 round, and EORed: a step that loses nothing, so one byte that differs
@@ -477,8 +517,8 @@ With both players' logs, the bytes that differ are where the two games
 parted. The link's own bytes and the stack below the dump's calls are the
 dump's own doing, and `PPUCTRL_COPY` ($FF) has the NMI's bit cleared.
 
-Tecmo Super Bowl and Contra send theirs the same way. Theirs are at the
-session's faster line (PEER's RATE), and a dump's requests at the link's
+Tecmo Super Bowl, Contra, Rescue Rangers, R.C. Pro-Am II and Life Force send theirs the same way.
+Theirs are at the session's faster line (PEER's RATE), and a dump's requests at the link's
 rate are heard only once the nesp32 has gone back to it, so the first
 piece is tried for up to twice `PEER_RATE_QUIET_MS` and the dump takes
 about a second. Contra's is taken in the NMI after its writes to the PPU,
@@ -526,9 +566,19 @@ passed over. With no session, the title passes over 2P CONTINUE.
 ## To do
 
 What is left on the nesp32 itself is in [`TODO.md`](TODO.md). In all
-eight games:
+eleven games:
 
 
+- **PEER's WIDE in Jackal, TMNT II, River City Ransom and Tecmo Super
+  Bowl**, if worth it ("What it costs a frame", the exchange after the
+  work): each an MMC3, with a scanline IRQ to tell a late frame by. First
+  `make bench` in each, to see how many of a session's lost frames are
+  frames run late, which WIDE can win back, and how many are stalls,
+  which it cannot. Contra and Rescue Rangers stand still in under half a
+  frame in 100 already; Dr. Mario and Tetris have time to spare; Bubble
+  Bobble's MMC1 has no scanline IRQ. Life Force's, estimated from its
+  frames of play, would win back 0.2 to 0.6 points of frames a stage, and
+  was left (its README, "Not done").
 - **Say why on the console** when a session ends (the other console left,
   the nesp32 went quiet, the games differed); it only goes back to the
   title now, but for Tecmo Super Bowl, whose NETWORK GAME screen says
@@ -616,6 +666,17 @@ eight games:
     stages 1, 4 and 6 stand still in 0.41% of frames of play, where it
     was 0.74%. Both have been played at 14 on a real NES
     (November 2026): fine, and the music as it was.
+  - *Rescue Rangers* (November 2026, its README): asks for 14 from its
+    first build. In the simulation an exchange is some 3090 cycles, where
+    it was some 3690 at 21, and with the same game on both builds the
+    frames of play that stand still went from 1.41% to 0.91%, and to
+    0.27% with faster ways through three of the game's routines. Played
+    on hardware at 14, both before those and with them.
+  - *R.C. Pro-Am II* (2026, its README): at 14 from a session's start.
+    In play (Mesen against a real NES, race 1 twice) no frame dropped in
+    some 5,300; at 21 it was 1 in 2,675.
+  - *Life Force* (December 2026, its README): at 14 from its first
+    build, and played through on hardware at it.
   - *Not the others.* Dr. Mario's and Tetris's frames have room to spare
     at 21 (Tetris's busiest is some 14800 cycles in a game for two, Dr.
     Mario's 27400 with the exchange), and each asks for a misheard reply

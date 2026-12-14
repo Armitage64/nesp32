@@ -21,7 +21,8 @@ LINK_ROM := $(BUILD)/nespedia_link.nes
 ROM_SIZE := 40976   # 16-byte header + 32 KB PRG + 8 KB CHR
 LINK_ROM_SIZE := 24592   # 16-byte header + 16 KB PRG + 8 KB CHR
 NESP := $(NESP_BUILD)/nesp.stamp
-SOURCES := nes/nespedia.s nes/split.inc nes/keyboard.inc nes/reader.inc
+# The search screen's keyboard is nesp32's, shared with the jukebox.
+SOURCES := nes/nespedia.s nes/split.inc $(NESP32)/nes/lib/keyboard.inc nes/reader.inc
 
 .PHONY: all verify test preview clean FORCE
 
@@ -42,7 +43,8 @@ $(NESP): FORCE | $(BUILD)
 
 FORCE:
 
-$(BUILD)/screen.stamp: tools/gen_screen.py tools/stick.py $(NESP) $(NESP32)/nes/lib/logo.py | $(BUILD)
+$(BUILD)/screen.stamp: tools/gen_screen.py tools/stick.py $(NESP) $(NESP32)/nes/lib/logo.py \
+		$(NESP32)/nes/lib/keyboard.py | $(BUILD)
 	$(PYTHON) tools/gen_screen.py $(BUILD)
 	touch $@
 
@@ -59,7 +61,7 @@ $(BUILD)/article.stamp: $(ARTICLE) tools/embed_article.py tools/stick.py $(NESP)
 $(BUILT_IN): $(BUILD)/article.stamp ;
 
 $(BUILD)/nespedia.o: $(SOURCES) nes/fake_link.inc $(SCREEN) $(BUILT_IN)
-	ca65 -g -I $(BUILD) -I nes --bin-include-dir $(BUILD) -o $@ $<
+	ca65 -g -I $(BUILD) -I nes -I $(NESP32)/nes/lib --bin-include-dir $(BUILD) -o $@ $<
 
 $(ROM): $(BUILD)/nespedia.o nes/nrom256.cfg
 	ld65 -C nes/nrom256.cfg -o $@ -Ln $(BUILD)/nespedia.labels \

@@ -3,11 +3,34 @@
 ## Unreleased
 
 ### Games
-- Contra saves a crash dump to the nesp32 when the consoles desync, for collecting later on the website's log page. Requires firmware 0.4.0 (#112)
+- Life Force online co-op added, optimized for frame rate, with the status bar's split moved to the MMC3's scanline IRQ. Requires a flash cart or emulator that supports the MMC3 mapper. Use with firmware >= 0.5.0 (#121)
+- Contra updated so the host's Konami code (30 lives) carries into an online game, for both players. Both players need the new patch (#122)
 
 ### Firmware
 - Built with ESP-IDF 6 instead of 5.5.5: 6.1.1 for the StickS3 and the generic ESP32-S3, 6.0.3 for the StickC Plus2 (#92, #17)
 - HTTPS servers are checked against Mozilla's current list of root certificates, kept with the firmware, instead of ESP-IDF's, which still trusted roots Mozilla has removed: an https address now verifies as it would in Firefox, and a server that still relies on one of those older roots is refused (#96)
+
+## 0.5.0 — 2026-12-06
+
+### Games
+- R.C. Pro-Am II online VS added with heavy optimization for frame rate. Requires a flash cart or emulator that supports MMC5 mapper. Use with firmware >= 0.5.0 (#119)
+- Chip 'n Dale Rescue Rangers online co-op added, with heavy optimization for frame rate (#114)
+- Contra updated to save a crash dump to the nesp32 when the consoles desync for later collection and analysis (#112)
+- Bugfix for desync after a network outage of a few seconds in every online game (#117)
+
+### Cartridge
+- Jukebox: search feature added for Zophar's Domain - play any NES game's music without having to download it first. Requires firmware 0.5.0 (#116)
+
+### Firmware
+- Bugfix for generic ESP32-S3 boards that triggered phantom button presses (#113)
+
+### Protocol
+- PEER WIDE: a session's short TICKS replies with room for two ticks, so a game can catch up after a late frame. Requires firmware 0.5.0 (#119)
+- JUKE SEARCH, OPEN and BACK: a ROM can search Zophar's Domain, open a game of the results and list its tracks. Requires firmware 0.5.0 (#116)
+
+### Other
+- Mesen bridge: PEER sessions now save a crash dump when the consoles desync, as a real NESP32 does, and the NESP32's own log lines go in the bridge's log (#119)
+- Two Mesen instances can play an online session against each other on one computer, paced like real consoles, for testing (tools/mesen_pair.py) (#119)
 
 ## 0.4.0 — 2026-11-26
 

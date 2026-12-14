@@ -145,6 +145,79 @@ def library():
         lib.host_vgm_to_jbs.restype = ctypes.c_size_t
         lib.host_vgm_to_jbs.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
                                         ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_nsf_frames.restype = ctypes.c_size_t
+        lib.host_nsf_frames.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint8,
+                                        ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t,
+                                        ctypes.POINTER(ctypes.c_uint8)]
+        lib.host_nsf_to_jbs.restype = ctypes.c_size_t
+        lib.host_nsf_to_jbs.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint8,
+                                        ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p,
+                                        ctypes.c_char_p, ctypes.c_size_t,
+                                        ctypes.POINTER(ctypes.c_uint8)]
+        lib.host_nsf_track_end.restype = ctypes.c_uint32
+        lib.host_nsf_track_end.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint8,
+                                           ctypes.c_uint32, ctypes.c_uint32,
+                                           ctypes.POINTER(ctypes.c_uint8)]
+        lib.host_nsf_frames_of.restype = ctypes.c_uint32
+        lib.host_nsf_frames_of.argtypes = [ctypes.c_int64]
+        lib.host_nsf_tracks.restype = ctypes.c_size_t
+        lib.host_nsf_tracks.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_size_t,
+                                        ctypes.c_void_p, ctypes.c_size_t]
+        lib.host_nsf_track_size.restype = ctypes.c_size_t
+        lib.host_track_add_nsf.restype = ctypes.c_bool
+        lib.host_track_add_nsf.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t,
+                                           ctypes.c_uint8, ctypes.c_uint32, ctypes.c_uint32,
+                                           ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint8)]
+        lib.host_nsf_made.restype = ctypes.c_size_t
+        lib.host_nsf_made.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint8,
+                                      ctypes.c_uint32, ctypes.c_uint32, ctypes.c_char_p,
+                                      ctypes.c_size_t, ctypes.c_uint32, ctypes.c_char_p,
+                                      ctypes.c_size_t, ctypes.POINTER(ctypes.c_uint8),
+                                      ctypes.c_bool]
+        lib.host_inflate.restype = ctypes.c_size_t
+        lib.host_inflate.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
+                                     ctypes.c_size_t]
+        lib.host_zip_count.restype = ctypes.c_size_t
+        lib.host_zip_count.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_zip_entry.restype = ctypes.c_bool
+        lib.host_zip_entry.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_size_t,
+                                       ctypes.c_char_p, ctypes.c_size_t,
+                                       ctypes.POINTER(ctypes.c_uint16),
+                                       ctypes.POINTER(ctypes.c_uint32),
+                                       ctypes.POINTER(ctypes.c_uint32),
+                                       ctypes.POINTER(ctypes.c_bool)]
+        lib.host_zip_unpack.restype = ctypes.c_bool
+        lib.host_zip_unpack.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_size_t,
+                                        ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_zophar_page.restype = ctypes.c_size_t
+        lib.host_zophar_page.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_size_t,
+                                         ctypes.c_char_p, ctypes.c_size_t]
+        for name in ("host_zophar_search_url",):
+            getattr(lib, name).restype = ctypes.c_size_t
+            getattr(lib, name).argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
+                                           ctypes.c_size_t]
+        lib.host_zophar_page_url.restype = ctypes.c_size_t
+        lib.host_zophar_page_url.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_zophar_init.restype = ctypes.c_bool
+        lib.host_zophar_init.argtypes = [ctypes.c_void_p]
+        lib.host_zophar_search.restype = ctypes.c_bool
+        lib.host_zophar_search.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_zophar_open.restype = ctypes.c_bool
+        lib.host_zophar_open.argtypes = [ctypes.c_void_p, ctypes.c_uint16]
+        lib.host_zophar_tick.argtypes = [ctypes.c_void_p]
+        lib.host_zophar_state.restype = ctypes.c_uint8
+        lib.host_zophar_state.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        lib.host_zophar_games.restype = ctypes.c_uint16
+        lib.host_zophar_games.argtypes = [ctypes.c_void_p]
+        lib.host_zophar_game.restype = ctypes.c_bool
+        lib.host_zophar_game.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_void_p]
+        lib.host_zophar_game_size.restype = ctypes.c_size_t
+        lib.host_zophar_take.restype = ctypes.c_size_t
+        lib.host_zophar_take.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t,
+                                         ctypes.c_void_p, ctypes.c_size_t,
+                                         ctypes.POINTER(ctypes.c_uint16)]
+        lib.host_make_frames.restype = ctypes.c_uint32
+        lib.host_make_frames.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_bool]
         lib.host_wiki_url.restype = ctypes.c_size_t
         lib.host_wiki_url.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
                                       ctypes.c_size_t]
@@ -182,9 +255,11 @@ def library():
         lib.host_juke_set.argtypes = [ctypes.c_void_p, ctypes.c_uint8, ctypes.c_bool]
         for name in ("host_track_reads", "host_juke_resent", "host_juke_underruns",
                      "host_tuner_held", "host_tuner_dropped", "host_tuner_dry",
-                     "host_tuner_page"):
+                     "host_tuner_page", "host_make_begins", "host_make_stops"):
             getattr(lib, name).restype = ctypes.c_uint32
             getattr(lib, name).argtypes = [ctypes.c_void_p]
+        lib.host_make_state.restype = ctypes.c_uint8
+        lib.host_make_state.argtypes = [ctypes.c_void_p]
         lib.host_tuner_turn.restype = None
         lib.host_tuner_turn.argtypes = [ctypes.c_void_p]
         lib.host_watched.restype = ctypes.c_char_p
@@ -692,6 +767,70 @@ class Stick:
         if not self._lib.host_track_add(self._host, data, len(data)):
             raise ValueError("too many tracks")
 
+    def add_nsf_track(self, data, song, length, fade, title):
+        """A track of an NSF's, after those already there: a song of it, of
+        `length` frames and a fade of `fade`, made as it plays. A service
+        finds it at its next hello. ValueError, with the reason, if it
+        cannot be played."""
+        data = bytes(data)
+        why = ctypes.c_uint8()
+        title = title.encode("utf-8") if isinstance(title, str) else title
+        if not self._lib.host_track_add_nsf(self._host, data, len(data), song, length, fade,
+                                            title, ctypes.byref(why)):
+            raise ValueError("no track: %s" % NSF_WHY[why.value])
+
+    def make_frames(self, frames=0, held=False):
+        """How the tracks of NSFs are made: `frames` frames each time the
+        service looks (0: as many as there is room for), or, held, none.
+        Returns how many frames have been made so far."""
+        return self._lib.host_make_frames(self._host, frames, held)
+
+    # --- Zophar's (zophar.c), as the jukebox will have it ------------------------------
+
+    def zophar_init(self):
+        assert self._lib.host_zophar_game_size() == ctypes.sizeof(_ZopharGame)
+        return self._lib.host_zophar_init(self._host)
+
+    def zophar_search(self, words):
+        words = words.encode("utf-8") if isinstance(words, str) else bytes(words)
+        return self._lib.host_zophar_search(self._host, words, len(words))
+
+    def zophar_open(self, index):
+        return self._lib.host_zophar_open(self._host, index)
+
+    def zophar_tick(self):
+        self._lib.host_zophar_tick(self._host)
+
+    def zophar_state(self):
+        """(one of ZOPHAR_STATES, and its words for the screen)."""
+        why = ctypes.create_string_buffer(32)
+        state = self._lib.host_zophar_state(self._host, why)
+        return ZOPHAR_STATES[state], why.value.decode("latin-1")
+
+    def zophar_games(self):
+        """The results: [(slug, title, year, maker)]."""
+        games = []
+        for index in range(self._lib.host_zophar_games(self._host)):
+            game = _ZopharGame()
+            if self._lib.host_zophar_game(self._host, index, ctypes.byref(game)):
+                games.append(tuple(value.decode("latin-1")
+                                   for value in (game.slug, game.title, game.year, game.maker)))
+        return games
+
+    def zophar_take(self):
+        """An opened game: (its NSF, [(song, title, length_ms, fade_ms)]), or
+        None if there is none to take."""
+        nsf_data = ctypes.create_string_buffer(1 << 20)
+        tracks = (_NsfTrack * 256)()
+        count = ctypes.c_uint16()
+        made = self._lib.host_zophar_take(self._host, nsf_data, 1 << 20, tracks, 256,
+                                          ctypes.byref(count))
+        if not made:
+            return None
+        return nsf_data.raw[:made], [
+            (track.song, track.title, None if track.length_ms < 0 else track.length_ms,
+             None if track.fade_ms < 0 else track.fade_ms) for track in tracks[:count.value]]
+
     def cut_track(self, index, length):
         """A track's file has gone bad: it reads as only this long."""
         self._lib.host_track_cut(self._host, index, length)
@@ -961,6 +1100,20 @@ class Stick:
     @property
     def track_reads(self):
         return self._lib.host_track_reads(self._host)
+
+    @property
+    def make_begins(self):
+        """Tracks of NSFs the hal was asked to make (make_begin)."""
+        return self._lib.host_make_begins(self._host)
+
+    @property
+    def make_stops(self):
+        return self._lib.host_make_stops(self._host)
+
+    @property
+    def make_state(self):
+        """The hal's making, as one of MAKE_STATES."""
+        return MAKE_STATES[self._lib.host_make_state(self._host)]
 
     def shown(self, row):
         """A line of the nesp32's screen that the application wrote."""
@@ -1300,6 +1453,162 @@ def vgm_to_jbs(data, name=None, room=1 << 20):
     name = name.encode("utf-8") if isinstance(name, str) else name
     length = library().host_vgm_to_jbs(bytes(data), len(data), name, out, room)
     return out.raw[:length] if length else None
+
+
+# Why an NSF's song cannot be played, as nsf.c's NESP_NSF_* number them (the
+# names apps/jukebox/tools/nsf.py gives them).
+NSF_WHY = ("ok", "not_nsf", "chips", "load", "song", "slow", "opcode", "many", "stopped")
+MAKE_STATES = ("idle", "busy", "ready", "failed")
+NSF_STREAM_UNKNOWN = 0x7FFFFFFF  # a made track's length in its header (nsf.c)
+
+
+def nsf_frames(data, song, frames, room=1 << 22):
+    """The firmware's writes of a song's first `frames` frames, as
+    ([[(register, value)]], "ok"), or (None, why) if it cannot play it."""
+    out = ctypes.create_string_buffer(room)
+    why = ctypes.c_uint8()
+    length = library().host_nsf_frames(bytes(data), len(data), song, frames, out, room,
+                                       ctypes.byref(why))
+    if not length:
+        return None, NSF_WHY[why.value]
+    raw, made, at = out.raw[:length], [], 0
+    while at < length:
+        count = raw[at] | raw[at + 1] << 8
+        at += 2
+        made.append([(raw[at + 2 * i], raw[at + 2 * i + 1]) for i in range(count)])
+        at += 2 * count
+    return made, "ok"
+
+
+def nsf_to_jbs(data, song, length, fade, title, room=1 << 20):
+    """The .jbs file the firmware makes of a track of a song of an NSF,
+    `length` frames and a fade of `fade`, as (bytes, "ok"), or (None, why):
+    why "ok" there is one that did not fit."""
+    out = ctypes.create_string_buffer(room)
+    why = ctypes.c_uint8()
+    title = title.encode("utf-8") if isinstance(title, str) else title
+    made = library().host_nsf_to_jbs(bytes(data), len(data), song, length, fade, title, out,
+                                     room, ctypes.byref(why))
+    return (out.raw[:made], "ok") if made else (None, NSF_WHY[why.value])
+
+
+def nsf_made(data, song, length, fade, title, chunk=48, again=0, room=1 << 20, raw=False):
+    """A track's .jbs file as the firmware makes it as it plays, read
+    `chunk` bytes at a time (and with `again`, from the start again once
+    that far into its stream), as (bytes, "ok") or (None, why). Its
+    header's stream length is the one known at its end, or with `raw` what
+    the maker's header says: NSF_STREAM_UNKNOWN."""
+    out = ctypes.create_string_buffer(room)
+    why = ctypes.c_uint8()
+    title = title.encode("utf-8") if isinstance(title, str) else title
+    made = library().host_nsf_made(bytes(data), len(data), song, length, fade, title, chunk,
+                                   again, out, room, ctypes.byref(why), raw)
+    return (out.raw[:made], "ok") if made else (None, NSF_WHY[why.value])
+
+
+def inflate(data, room=1 << 20):
+    """What the firmware's inflater makes of raw deflate, or None."""
+    out = ctypes.create_string_buffer(room)
+    made = library().host_inflate(bytes(data), len(data), out, room)
+    return None if made == ctypes.c_size_t(-1).value else out.raw[:made]
+
+
+def zip_entries(zip_data):
+    """The firmware's reading of a zip: [(name, method, packed, size,
+    found)], one for each entry it says it has (64 at most)."""
+    zip_data = bytes(zip_data)
+    lib = library()
+    entries = []
+    for index in range(min(64, lib.host_zip_count(zip_data, len(zip_data)))):
+        name = ctypes.create_string_buffer(256)
+        method, packed, size, found = (ctypes.c_uint16(), ctypes.c_uint32(), ctypes.c_uint32(),
+                                       ctypes.c_bool())
+        lib.host_zip_entry(zip_data, len(zip_data), index, name, 256, ctypes.byref(method),
+                           ctypes.byref(packed), ctypes.byref(size), ctypes.byref(found))
+        entries.append((name.value, method.value, packed.value, size.value, found.value))
+    return entries
+
+
+def zip_unpack(zip_data, index, room=1 << 20):
+    """An entry's bytes as the firmware unpacks them, or None."""
+    zip_data = bytes(zip_data)
+    out = ctypes.create_string_buffer(room)
+    entries = zip_entries(zip_data)
+    if index >= len(entries) or not library().host_zip_unpack(zip_data, len(zip_data), index,
+                                                               out, room):
+        return None
+    return out.raw[:entries[index][3]]
+
+
+def zophar_page(html, chunk=4096):
+    """What the firmware reads in a page of Zophar's, fed `chunk` bytes at a
+    time: {"games": [(slug, title, year, maker)], "tracks": [name],
+    "zip": the link to its zip or None}."""
+    html = html.encode("utf-8") if isinstance(html, str) else bytes(html)
+    room = 1 << 20
+    out = ctypes.create_string_buffer(room)
+    length = library().host_zophar_page(html, len(html), chunk, out, room)
+    found = {"games": [], "tracks": [], "zip": None}
+    for line in out.raw[:length].decode("latin-1").split("\n"):
+        fields = line.split("\t")
+        if fields[0] == "G":
+            found["games"].append(tuple(fields[1:5]))
+        elif fields[0] == "T":
+            found["tracks"].append(fields[1])
+        elif fields[0] == "Z":
+            found["zip"] = fields[1]
+    return found
+
+
+def zophar_search_url(words):
+    words = words.encode("utf-8") if isinstance(words, str) else bytes(words)
+    out = ctypes.create_string_buffer(512)
+    made = library().host_zophar_search_url(words, len(words), out, 512)
+    return out.raw[:made].decode() if made else None
+
+
+def zophar_page_url(slug):
+    out = ctypes.create_string_buffer(512)
+    made = library().host_zophar_page_url(slug.encode(), out, 512)
+    return out.raw[:made].decode() if made else None
+
+
+ZOPHAR_STATES = ("idle", "searching", "found", "opening", "opened", "failed")
+
+
+class _ZopharGame(ctypes.Structure):
+    _fields_ = [("slug", ctypes.c_char * 96), ("title", ctypes.c_char * 64),
+                ("year", ctypes.c_char * 8), ("maker", ctypes.c_char * 32)]
+
+
+def nsf_track_end(data, song, length, fade):
+    """How many frames the firmware makes a track of, as (frames, "ok"),
+    or (None, why)."""
+    why = ctypes.c_uint8()
+    end = library().host_nsf_track_end(bytes(data), len(data), song, length, fade,
+                                       ctypes.byref(why))
+    return (None, NSF_WHY[why.value]) if end == 0xFFFFFFFF else (end, "ok")
+
+
+def nsf_frames_of(ms):
+    return library().host_nsf_frames_of(ms)
+
+
+class _NsfTrack(ctypes.Structure):
+    _fields_ = [("song", ctypes.c_uint8), ("title", ctypes.c_char * 128),
+                ("length_ms", ctypes.c_int64), ("fade_ms", ctypes.c_int64)]
+
+
+def nsf_tracks(data, nsfe=False, room=300):
+    """The firmware's tracks of a playlist (an .m3u's text), or of an
+    NSFe's own: [(song, title bytes, length_ms or None, fade_ms or None)],
+    and how many there were in all."""
+    assert library().host_nsf_track_size() == ctypes.sizeof(_NsfTrack)
+    tracks = (_NsfTrack * room)()
+    count = library().host_nsf_tracks(1 if nsfe else 0, bytes(data), len(data), tracks, room)
+    made = [(track.song, track.title, None if track.length_ms < 0 else track.length_ms,
+             None if track.fade_ms < 0 else track.fade_ms) for track in tracks[:min(count, room)]]
+    return made, count
 
 
 def wiki_url(query):

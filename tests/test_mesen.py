@@ -4,6 +4,7 @@ ROM's files kept, fetches as the firmware makes them, and PEER between two
 boards on this computer."""
 
 import http.server
+import json
 import os
 import socket
 import sys
@@ -332,6 +333,53 @@ def test_without_a_directory_what_is_kept_lasts_while_the_bridge_runs():
     favorite_added(bridge.Board(memory))
     assert b"bsky.app" in bridge.Board(memory).stick.favorites      # a console reset
     assert bridge.Board(bridge.Memory()).stick.favorites is None     # a new bridge
+
+
+def test_a_dump_is_kept_in_the_directory(tmp_path):
+    """PEER's last DUMP, as the firmware keeps it in its flash: in a
+    session with Mesen the bridge's is the other half of what the games'
+    parting is read from."""
+    ram = bytes(range(256)) * 8
+    memory = bridge.Memory(str(tmp_path))
+    memory.keep_dump({"count": 2, "tick": 12287, "app": "RCP2", "version": 1,
+                      "firmware": "0.4.0-dev", "ram": ram})
+    assert (tmp_path / "kept-dump.bin").read_bytes() == ram
+    head = json.loads((tmp_path / "kept-dump.json").read_text())
+    assert head == {"count": 2, "tick": 12287, "app": "RCP2", "version": 1, "firmware": "0.4.0-dev"}
+
+
+def test_the_lines_for_the_nesp32s_log_are_in_the_bridges(capsys):
+    """A dump's lines among them, as a nesp32 writes them to its serial
+    port, for the web site's log page and read_dump-like tools alike."""
+    board = bridge.Board(bridge.Memory())
+    ram = bytes(range(256)) * 8
+    board.stick.set_kept_dump(3, 767, "TSBO", 2, "0.9.2", ram)
+    for now in range(0, 5000, 20):
+        board.stick.tick(now)
+        board.watch()
+    out = capsys.readouterr().out
+    assert "peer: dump of the console's RAM, kept 3, as it stood at tick 767" in out
+    assert "peer: dump 0000: " + ram[:64].hex() in out
+    assert "peer: dump 07c0: " + ram[0x7C0:].hex() in out
+    assert "peer: dump end" in out
+
+
+def test_replies_go_at_a_sessions_own_rate_and_are_no_gap_in_sound(capsys):
+    """Once a PEER session has its line at a rate of its own (RATE), the
+    nesp32's replies go at that rate, as its UART is: at the link's, a
+    console at 14 cycles a bit heard none of them, went back to the link's
+    rate and asked again, three times, with the game stalled meanwhile.
+    And a frame's wait between two replies is no gap in sound."""
+    board = bridge.Board(bridge.Memory())
+    board.port.line_rate(14)
+    for at in (1000, 30780):
+        board.console.now = at
+        board.port.write(b"\xb0\x00\x00\x7a\x3f")
+    words = board.report().split()
+    runs = int(words[2])
+    assert runs == 2
+    assert [int(words[3 + 3 * k + 1]) for k in range(runs)] == [14, 14]
+    assert "GAP" not in capsys.readouterr().out
 
 
 def test_the_airport_and_the_place_come_back_as_they_were_kept(tmp_path):
