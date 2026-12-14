@@ -252,13 +252,10 @@ def recoloured(before, after, background):
                if a != b and a != background and b != background)
 
 
-def test_a_page_after_a_clear_is_drawn_once_all_of_it_has_come(term):
-    """On the MiSTer, a PETSCII screen's colours changed as it was drawn:
-    a BBS sends a page in pieces (RapidFire's first, 137 ms apart), and its
-    first lines' colours were chosen, drawn, then chosen again as more
-    came. Now the page is held, the clear shown, until its text stops
-    coming: nothing drawn changes colour, and all of it comes in the end."""
-    rng = random.Random(5)
+def colourful_lines(seed):
+    """24 lines of a page, each character in a colour of its own, the
+    colours changing down the page: more than four palettes hold."""
+    rng = random.Random(seed)
     colours = [0x05, 0x1C, 0x1E, 0x1F, 0x81, 0x95, 0x96, 0x9C, 0x9E, 0x9F]
     lines = []
     for line in range(24):
@@ -267,6 +264,16 @@ def test_a_page_after_a_clear_is_drawn_once_all_of_it_has_come(term):
             cells += bytes((rng.choice(colours[line // 6 * 2:line // 6 * 2 + 4]),
                             rng.choice((0xA6, 0xA0))))
         lines.append(bytes(cells) + bytes([RETURN]))
+    return lines
+
+
+def test_a_page_after_a_clear_is_drawn_once_all_of_it_has_come(term):
+    """On the MiSTer, a PETSCII screen's colours changed as it was drawn:
+    a BBS sends a page in pieces (RapidFire's first, 137 ms apart), and its
+    first lines' colours were chosen, drawn, then chosen again as more
+    came. Now the page is held, the clear shown, until its text stops
+    coming: nothing drawn changes colour, and all of it comes in the end."""
+    lines = colourful_lines(5)
     console = Console(term)
     console.settle()
     pieces = [bytes([CLR]) + b"".join(lines[:6])] + [b"".join(lines[at:at + 6])

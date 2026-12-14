@@ -105,6 +105,17 @@ not on the settings screen.
   screen stays blank.
 - The background's colour as a setting. (Colour proper and colour
   sprites are built: `PLAN.md`, "Colour".)
+- Colours that change as they come, in two cases (`PLAN.md`, "A page
+  held back by the Speed setting"). Art longer than the screen: each
+  scroll has the colours chosen again, and drawn text changes colour, at
+  any Speed. A BBS that is itself slow (a real modem's 1200 or 2400
+  bps): the page comes a few characters at a time, so there is nothing
+  ahead to choose its colours from, and they change as it comes, as
+  they did at a Speed setting before the look-ahead. Holding the page
+  longer, or never changing a colour drawn, were measured and not kept
+  (`PLAN.md`, "More colour, and colours that hold").
+- The look-ahead on the board: its time there, and a look on the
+  MiSTer (simulation and Mesen only).
 - The board's ticks still reach some 12 ms while colour art comes
   (StickS3 on the MiSTer with SNAC, 2026-12-11), down from 27 ms, and a
   request during one waits. Exchanges lost were 0.5 in 100 before and

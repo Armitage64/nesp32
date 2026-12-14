@@ -699,6 +699,27 @@ typedef struct {
     uint8_t search_lit[NESP_TERM_SQUARES];
     uint8_t search_tally[NESP_TERM_SQUARES][16];
     uint16_t search_base[NESP_TERM_SQUARES];
+    /* The look-ahead: the page the console shows as the text waiting
+     * (held back by the Speed setting) will leave it, as far as the next
+     * clear, scroll or change of the character set; the background
+     * palettes are chosen from it, so that what is drawn does not change
+     * colour as the rest of the page comes. On (ahead_on) only when there
+     * is text waiting and the console shows the terminal's screen. Made
+     * again when what it was made from changes (ahead_key), or, if it took
+     * all the text waiting (ahead_to_end), when more comes (fed). */
+    uint8_t ahead_cells[NESP_TERM_ROWS][NESP_TERM_COLUMNS];
+    uint8_t ahead_colours[NESP_TERM_ROWS][NESP_TERM_COLUMNS];
+    bool ahead_on;
+    bool ahead_made;
+    bool ahead_to_end;
+    uint32_t ahead_key;
+    uint32_t ahead_view_key;        /* a key of the page it makes */
+    uint32_t ahead_fed;
+    uint32_t fed;                   /* bytes fed to the terminal, in all */
+    /* The terminal's text, kept while the look-ahead plays the waiting
+     * text over it. */
+    uint8_t ahead_keep_cells[NESP_TERM_LINES][NESP_TERM_COLUMNS];
+    uint8_t ahead_keep_colours[NESP_TERM_LINES][NESP_TERM_COLUMNS];
     /* The last colours chosen, and a key of what they were chosen from. */
     uint32_t colour_key;
     uint8_t colour_palettes[4][3];

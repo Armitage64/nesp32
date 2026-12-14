@@ -400,6 +400,31 @@ static void halves(uint8_t font, const uint8_t codes[NESP_TERM_CODES], unsigned 
     }
 }
 
+/* A line's pixels counted, by tile: each tile's left and right
+ * character's colour (a C64's, 0 to 15) and lit pixels. */
+static void count_line(uint8_t font, const group_t codes[NESP_TERM_GROUPS],
+                       const uint8_t colours[NESP_TERM_COLUMNS],
+                       uint8_t colour[NESP_TERM_TILE_COLUMNS][2],
+                       uint8_t count[NESP_TERM_TILE_COLUMNS][2])
+{
+    for (unsigned column = 0; column < TILES; column++) {
+        unsigned group = column / 3, part = column % 3;
+        /* A tile's halves: of the group's character at its part, and of the
+         * next (halves'), each a range of its columns. */
+        static const uint8_t left_of[3] = {TERM_COUNT_ALL, TERM_COUNT_LAST4, TERM_COUNT_LAST2};
+        static const uint8_t right_of_part[3] = {TERM_COUNT_FIRST2, TERM_COUNT_FIRST4,
+                                                 TERM_COUNT_ALL};
+        unsigned counts[2] = {
+            glyph_count(font, codes[group][part], left_of[part]),
+            glyph_count(font, codes[group][part + 1], right_of_part[part]),
+        };
+        for (unsigned side = 0; side < 2; side++) {
+            colour[column][side] = colours[4 * group + part + side];
+            count[column][side] = (uint8_t)counts[side];
+        }
+    }
+}
+
 /* A shown line's pixels counted, by tile: counted again only if its text,
  * colours or font have changed since (the console's frames would
  * otherwise count every line's every pixel a batch, too slow on a board:
@@ -432,22 +457,7 @@ static const nesp_term_counted_t *counted(nesp_term_screen_t *screen, uint32_t l
     kept->stamp = ++screen->stamps;
     memcpy(kept->codes, codes, NESP_TERM_COLUMNS);
     memcpy(kept->colours, colours, NESP_TERM_COLUMNS);
-    for (unsigned column = 0; column < TILES; column++) {
-        unsigned group = column / 3, part = column % 3;
-        /* A tile's halves: of the group's character at its part, and of the
-         * next (halves'), each a range of its columns. */
-        static const uint8_t left_of[3] = {TERM_COUNT_ALL, TERM_COUNT_LAST4, TERM_COUNT_LAST2};
-        static const uint8_t right_of_part[3] = {TERM_COUNT_FIRST2, TERM_COUNT_FIRST4,
-                                                 TERM_COUNT_ALL};
-        unsigned counts[2] = {
-            glyph_count(font, codes[group][part], left_of[part]),
-            glyph_count(font, codes[group][part + 1], right_of_part[part]),
-        };
-        for (unsigned side = 0; side < 2; side++) {
-            kept->colour[column][side] = colours[4 * group + part + side];
-            kept->count[column][side] = (uint8_t)counts[side];
-        }
-    }
+    count_line(font, codes, colours, kept->colour, kept->count);
     return kept;
 }
 
@@ -550,6 +560,33 @@ static unsigned index_in(const uint8_t colours[3], unsigned colour)
     return best + 1;
 }
 
+/* A shown row's pixels counted, by tile, as the colours are chosen by:
+ * the page the text waiting will leave, when there is a look-ahead
+ * (counted into *counts), or what is on the terminal now. */
+typedef struct {
+    uint8_t colour[NESP_TERM_TILE_COLUMNS][2];
+    uint8_t count[NESP_TERM_TILE_COLUMNS][2];
+} line_count_t;
+
+static const line_count_t *to_choose_by(nesp_term_screen_t *screen, unsigned shown,
+                                        line_count_t *counts)
+{
+    if (!screen->ahead_on) {
+        const nesp_term_counted_t *kept = counted(screen, screen->console.at.shown + shown);
+        memcpy(counts->colour, kept->colour, sizeof(counts->colour));
+        memcpy(counts->count, kept->count, sizeof(counts->count));
+        return counts;
+    }
+    group_t codes[NESP_TERM_GROUPS];
+    uint8_t colours[NESP_TERM_COLUMNS];
+    memcpy(codes, screen->ahead_cells[shown], NESP_TERM_COLUMNS);
+    for (unsigned column = 0; column < NESP_TERM_COLUMNS; column++) {
+        colours[column] = screen->ahead_colours[shown][column] & 15;
+    }
+    count_line(screen_font(screen), codes, colours, counts->colour, counts->count);
+    return counts;
+}
+
 /* Each square's lit pixels by colour, on the screen the console is to show. */
 static void tally_squares(nesp_term_screen_t *screen)
 {
@@ -559,7 +596,8 @@ static void tally_squares(nesp_term_screen_t *screen)
     for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
         uint32_t line = console->at.shown + shown;
         unsigned row = ring_row(line);
-        const nesp_term_counted_t *kept = counted(screen, line);
+        line_count_t counts;
+        const line_count_t *kept = to_choose_by(screen, shown, &counts);
         for (unsigned column = 0; column < TILES; column++) {
             unsigned square = square_of(row, column);
             for (unsigned side = 0; side < 2; side++) {
@@ -752,6 +790,108 @@ static void choose_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
     }
 }
 
+static void put(nesp_term_screen_t *screen, uint8_t code);
+
+/* The terminal's cursor and what is put with the text: what put changes
+ * besides the cells and their colours. */
+typedef struct {
+    uint32_t top, clears, clear_top;
+    uint8_t row, column, colour;
+    bool lower, locked, reversed;
+} text_state_t;
+
+/* The terminal's text and state kept, or put back as kept. */
+static void text_keep(nesp_term_screen_t *screen, text_state_t *state)
+{
+    *state = (text_state_t){screen->top,   screen->clears, screen->clear_top,
+                            screen->row,   screen->column, screen->colour,
+                            screen->lower, screen->locked, screen->reversed};
+    memcpy(screen->ahead_keep_cells, screen->cells, sizeof(screen->cells));
+    memcpy(screen->ahead_keep_colours, screen->colours, sizeof(screen->colours));
+}
+
+static void text_back(nesp_term_screen_t *screen, const text_state_t *state)
+{
+    screen->top = state->top;
+    screen->clears = state->clears;
+    screen->clear_top = state->clear_top;
+    screen->row = state->row;
+    screen->column = state->column;
+    screen->colour = state->colour;
+    screen->lower = state->lower;
+    screen->locked = state->locked;
+    screen->reversed = state->reversed;
+    memcpy(screen->cells, screen->ahead_keep_cells, sizeof(screen->cells));
+    memcpy(screen->colours, screen->ahead_keep_colours, sizeof(screen->colours));
+}
+
+/* The text waiting put on the terminal, up to `most` bytes or the first
+ * that clears it, scrolls it or changes its character set: how many were
+ * put before that one (*stopped), which has been put too. */
+static size_t put_ahead(nesp_term_screen_t *screen, size_t most, bool *stopped)
+{
+    uint32_t top = screen->top, clears = screen->clears;
+    bool lower = screen->lower;
+    *stopped = false;
+    for (size_t at = 0; at < most; at++) {
+        put(screen, screen->waiting[(screen->waiting_from + at) % NESP_TERM_WAITING]);
+        if (screen->top != top || screen->clears != clears || screen->lower != lower) {
+            *stopped = true;
+            return at;
+        }
+    }
+    return most;
+}
+
+/* The look-ahead (nesp_term_screen_t's ahead_*), made again if what it
+ * was made from has changed: the text waiting played over the
+ * terminal's, which is then put back as it was. */
+static void look_ahead(nesp_term_screen_t *screen)
+{
+    nesp_term_console_t *console = &screen->console;
+    if (screen->menu_on || screen->waiting_count == 0 || console->at.shown != screen->top) {
+        screen->ahead_on = false;
+        screen->ahead_made = false;
+        return;
+    }
+    /* The text waiting is put only by pump, so the page it leaves is the
+     * same until one of these changes, or more comes after a look-ahead
+     * that took it all. */
+    uint32_t from[6] = {screen->top, console->at.shown, screen->clears, screen->wipes,
+                        screen->lower, screen->emulation};
+    uint32_t key = key_of(KEY_START, from, sizeof(from));
+    if (screen->ahead_made && key == screen->ahead_key
+        && (!screen->ahead_to_end || screen->ahead_fed == screen->fed)) {
+        return;
+    }
+    text_state_t kept;
+    text_keep(screen, &kept);
+    bool stopped;
+    size_t before_stop = put_ahead(screen, screen->waiting_count, &stopped);
+    if (stopped) {
+        /* Played again, to the byte before the one that went too far. */
+        text_back(screen, &kept);
+        bool again;
+        put_ahead(screen, before_stop, &again);
+    }
+    for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
+        unsigned at = (screen->top + shown) % NESP_TERM_LINES;
+        memcpy(screen->ahead_cells[shown], screen->cells[at], NESP_TERM_COLUMNS);
+        memcpy(screen->ahead_colours[shown], screen->colours[at], NESP_TERM_COLUMNS);
+    }
+    text_back(screen, &kept);
+    screen->ahead_on = true;
+    screen->ahead_made = true;
+    screen->ahead_key = key;
+    screen->ahead_to_end = !stopped;
+    screen->ahead_fed = screen->fed;
+    uint8_t font = screen_font(screen);
+    uint32_t view = key_of(KEY_START, screen->ahead_cells, sizeof(screen->ahead_cells));
+    view = key_of(view, screen->ahead_colours, sizeof(screen->ahead_colours));
+    view = key_of(view, &font, sizeof(font));
+    screen->ahead_view_key = key_of(view, &console->at.shown, sizeof(console->at.shown));
+}
+
 /* The colours the console's screen is to have: the four palettes, each
  * three C64 colours (NO_COLOUR: none), and each square's palette, by the
  * attributes' bytes. */
@@ -760,7 +900,8 @@ static void colours_wanted(nesp_term_screen_t *screen, uint8_t palettes[4][3],
 {
     const nesp_term_console_t *console = &screen->console;
     uint32_t from = part_now();
-    uint32_t key = counts_key(screen);
+    look_ahead(screen);
+    uint32_t key = screen->ahead_on ? screen->ahead_view_key : counts_key(screen);
     part_done(MADE_COUNT, from);
     key = key_of(key, console->at.palettes, sizeof(console->at.palettes));
     key = key_of(key, console->at.attributes, sizeof(console->at.attributes));
@@ -1317,7 +1458,8 @@ static void tally_residues(nesp_term_screen_t *screen)
     for (unsigned shown = 0; shown < NESP_TERM_ROWS; shown++) {
         uint32_t line = console->at.shown + shown;
         unsigned row = ring_row(line);
-        const nesp_term_counted_t *kept = counted(screen, line);
+        line_count_t counts;
+        const line_count_t *kept = to_choose_by(screen, shown, &counts);
         for (unsigned column = 0; column < TILES; column++) {
             uint16_t has = set_of(console->at.palettes[palette_of(console->at.attributes,
                                                                   square_of(row, column))]);
@@ -1525,7 +1667,10 @@ static int by_score(const void *a, const void *b)
 static void plan_sprites(nesp_term_screen_t *screen)
 {
     nesp_term_console_t *console = &screen->console;
-    uint32_t key = counts_key(screen);
+    /* Planned from the look-ahead as the background's colours are (made
+     * by send_colours, before), so that a tile that will want a sprite has
+     * it before it is drawn. */
+    uint32_t key = screen->ahead_on ? screen->ahead_view_key : counts_key(screen);
     key = key_of(key, console->at.palettes, sizeof(console->at.palettes));
     key = key_of(key, console->at.attributes, sizeof(console->at.attributes));
     key = key_of(key, console->at.sprite_palettes, sizeof(console->at.sprite_palettes));
@@ -2378,6 +2523,7 @@ size_t nesp_term_feed(nesp_term_t *term, const uint8_t *data, size_t len)
         screen->waiting[to] = data[at];
         screen->waiting_count++;
     }
+    screen->fed += (uint32_t)len;
     if (len > 0) {
         term->heard_frame = term->frames;
         uint16_t *came = &term->came[term->frames % NESP_TERM_RATE_FRAMES];
