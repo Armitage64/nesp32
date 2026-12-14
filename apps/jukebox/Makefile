@@ -42,9 +42,10 @@ $(BUILD)/song.inc: $(BUILD)/song.bin
 # The screen: tiles, nametables and tables for nes/ui.inc.
 # gen_ui.py rewrites only the files whose contents changed, so the ROMs
 # depend on each of them, not on one that stands for all.
-UI := $(BUILD)/ui_data.inc $(BUILD)/chr.bin $(BUILD)/screen.bin $(BUILD)/screen_standalone.bin
+UI := $(BUILD)/ui_data.inc $(BUILD)/chr.bin $(BUILD)/screen.bin $(BUILD)/screen_standalone.bin \
+	$(BUILD)/search.bin $(BUILD)/search.inc
 
-$(BUILD)/ui.stamp: tools/gen_ui.py $(NESP32)/nes/lib/logo.py | $(BUILD)
+$(BUILD)/ui.stamp: tools/gen_ui.py $(NESP32)/nes/lib/logo.py $(NESP32)/nes/lib/keyboard.py | $(BUILD)
 	$(PYTHON) tools/gen_ui.py $(BUILD)
 	touch $@
 
@@ -74,6 +75,7 @@ $(BUILD)/pcm_rates.inc: tools/gen_pcm.py tools/pcm.py | $(BUILD)
 	$(PYTHON) tools/gen_pcm.py $@
 
 $(BUILD)/jukebox_link.o: nes/jukebox.s nes/ui.inc nes/serial_link.inc $(UI) $(NESP_LIB) \
+		$(NESP32)/nes/lib/keyboard.inc \
 		$(BUILD)/link.inc $(BUILD)/pcm_rates.inc $(NESP)
 	ca65 -g -D LINK -I $(BUILD) -I $(NESP_BUILD) -I nes -I $(NESP32)/nes/lib \
 		--bin-include-dir $(BUILD) -o $@ $<

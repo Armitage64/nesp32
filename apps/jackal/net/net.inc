@@ -628,7 +628,15 @@ net_exchange:
     lda net_have
     sec
     sbc net_tick
-    cmp #RING
+    ; At most RING - 1 ticks past the next to take, not RING: the tick that
+    ; carries the digests (CHECK_TICK) takes the buttons of the tick before
+    ; it, whose place in the ring the RINGth would be. With the other console
+    ; 7 ticks ahead, at a delay of 4 or 5, its tick CHECK_TICK + 7 came in
+    ; over CHECK_TICK - 1's buttons and the two consoles took that tick with
+    ; different buttons (found in R.C. Pro-Am II: two Sticks at a delay of 5,
+    ; after a network outage of nearly 3 s, 2026-12-04). The delay is at most
+    ; 5 (NET_DELAY_MAX), so 6 ahead are as many as are wanted.
+    cmp #RING - 1
     bcs @exit                   ; no room: it is asked for again
     lda net_have
     and #RING-1

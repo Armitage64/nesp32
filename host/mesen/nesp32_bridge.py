@@ -337,6 +337,21 @@ class Memory:
             os.replace(self.kept_path() + ".new", self.kept_path())
         log("kept: %s" % name)
 
+    def keep_dump(self, dump):
+        """PEER's last DUMP (Stick.kept_dump): kept-dump.bin and
+        kept-dump.json, replacing the last."""
+        head = {key: value for key, value in dump.items() if key != "ram"}
+        log("kept: dump %d, tick %d, app %s version %d" % (
+            head["count"], head["tick"], head["app"], head["version"]))
+        if self.directory is None:
+            return
+        for name, data in (("kept-dump.bin", dump["ram"]),
+                           ("kept-dump.json", json.dumps(head).encode())):
+            path = os.path.join(self.directory, name)
+            with open(path + ".new", "wb") as f:
+                f.write(data)
+            os.replace(path + ".new", path)
+
     def paired_path(self):
         return os.path.join(self.directory, "keyboard-paired")
 
@@ -747,6 +762,8 @@ class Board:
             if self.memory.kept.get(name) is not None:
                 setattr(self.stick, name, self.memory.kept[name])
         self.kept_counts = {name: getattr(self.stick, name + "_keeps") for name in KEPT}
+        self.watch_seen = self.stick.watch_count
+        self.dump_keeps = self.stick.dump_keeps
         self.bluetooth = BluetoothKeyboard(self.stick, self.memory, helper)
         self.sent = 0               # how many of the wire's bytes Mesen has been told of
         self.scans = 0
@@ -875,6 +892,7 @@ class Board:
             self.hardware()
             self.files()
             self.remember()
+            self.watch()
             self.counters()
             self.synced = time.monotonic()
             return self.report()
@@ -953,12 +971,37 @@ class Board:
                 if value is not None:
                     self.memory.keep(name, list(value) if isinstance(value, tuple) else value)
 
+    def watch(self):
+        """The lines the services give the nesp32's log, in the bridge's, as
+        a nesp32 writes them to its serial port: PEER's DUMP among them, a
+        line at a time. And the last DUMP, as the firmware keeps it in its
+        flash, kept in bridge-data (kept-dump.bin, the console's RAM, and
+        kept-dump.json, its head), for when a session's games differ."""
+        stick = self.stick
+        count = stick.watch_count
+        new = count - self.watch_seen
+        if new > 0:
+            self.watch_seen = count
+            lines = stick.watched_lines
+            if new > len(lines):
+                log("peer: %d lines for the log lost" % (new - len(lines)))
+            for line in lines[-new:]:
+                log("peer: " + line)
+        if stick.dump_keeps != self.dump_keeps:
+            self.dump_keeps = stick.dump_keeps
+            dump = stick.kept_dump
+            if dump is not None:
+                self.memory.keep_dump(dump)
+
     def report(self):
         """The reply line: bytes on the wire that Mesen hasn't been told of,
         and how the keyboard stands."""
         w = self.wire_trim()
         runs = []
         index = self.sent
+        # A reply goes at the line's rate too, which a PEER session makes
+        # its own (PEER's RATE): a gap before one is not a gap in sound.
+        replies = [at for at, _ in self.port.sent[-4:]]
         while index < len(w.starts):
             start, bit = w.starts[index], w.bits[index]
             data = bytearray([w.bytes[index]])
@@ -968,11 +1011,12 @@ class Board:
                    < 0.01):
                 data.append(w.bytes[index])
                 index += 1
-            if (bit != proto.NESP_PERIOD and self.last_end is not None
+            reply = bit != proto.NESP_PERIOD and any(abs(start - at) < 0.5 for at in replies)
+            if (bit != proto.NESP_PERIOD and not reply and self.last_end is not None
                     and start - self.last_end > bit * 22):
                 log("GAP in sound: %.1f ms with nothing on the line (cycle %d)" % (
                     (start - self.last_end) * 1000 / wire.NESP_CPU_HZ, start))
-            self.last_end = start + bit * wire.NESP_TO_NES_BITS * len(data)
+            self.last_end = None if reply else start + bit * wire.NESP_TO_NES_BITS * len(data)
             runs.append("%d %d %s" % (round(start), round(bit), data.hex()))
         self.sent = index
         return "R %d %d %s K %d %d\n" % (1 if self.busy() else 0, len(runs), " ".join(runs),

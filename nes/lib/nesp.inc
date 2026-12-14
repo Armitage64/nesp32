@@ -23,6 +23,10 @@
 ;                   (docs/PROTOCOL.md): a request of five bytes or six and
 ;                   a reply of four or five, where the least a frame can be
 ;                   is seven. With NESP_CRC_TABLE and NESP_TIMEOUT
+;   NESP_SHORT_MAKE optional, with NESP_SHORT_FRAMES. nesp_short_make and
+;                   nesp_short_send too, nesp_short in two: the request
+;                   made where a frame has time to spare, and sent later
+;                   (R.C. Pro-Am II's race, in its wait for sprite 0)
 ;   NESP_KEY_PAD    optional. nesp_key_pad, nesp_key_queue and
 ;                   nesp_key_next, for a ROM that takes the Bluetooth
 ;                   keyboard's keys (KBD KEYS) as its controller's buttons
@@ -336,7 +340,21 @@ nesp_reply_len = nesp_rx + NESP_HEADER - 1
 .endif
 
 ; A short request and its reply. See the top of the file.
+.ifdef NESP_SHORT_MAKE
+; nesp_short in two, for a ROM that has the time to make its request
+; earlier than to send it: nesp_short_make (A, Y and the data as
+; nesp_short has them) makes the request, its marker and CRC, and
+; nesp_short_send sends it and hears the reply (carry and A as nesp_short
+; leaves them), and may be called again for the same request.
 .proc nesp_short
+    jsr nesp_short_make
+    jmp nesp_short_send
+.endproc
+
+.proc nesp_short_make
+.else
+.proc nesp_short
+.endif
     sty nesp_count              ; the reply's bytes of data
     pha
     ora #NESP_SHORT_REQUEST
@@ -358,6 +376,16 @@ nesp_reply_len = nesp_rx + NESP_HEADER - 1
     sta (nesp_ptr),y
     iny
     sty nesp_tx_len
+.ifdef NESP_SHORT_MAKE
+    rts
+.endproc
+
+.proc nesp_short_send
+    lda #<nesp_tx               ; the reply's CRC begins with the request's
+    sta nesp_ptr                ; first byte of data, read from here
+    lda #>nesp_tx
+    sta nesp_ptr + 1
+.endif
     ldx #0
 @send:
     lda nesp_tx,x

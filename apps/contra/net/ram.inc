@@ -26,6 +26,7 @@ CHECK_TICK      = $FF
 ; and kept until each comes to send it: a few ticks later, by its delay.
 CHECK_AT        = CHECK_TICK - 8
 .assert NET_DELAY_MAX < CHECK_TICK - CHECK_AT, error
+.assert NET_DELAY_MAX + 1 < RING - 1, error, "the store of the other's buttons keeps one place of the ring back"
 ; When the two differ, this console's RAM goes to its nesp32 for its log
 ; first (net_differ), in pieces of this many bytes, each but the first
 ; asked up to DUMP_TRIES times.
@@ -92,7 +93,8 @@ net_rate_ask    = nesp_fast + 1 ; not 00: ask for it this many NMIs of the sessi
 net_rate_tries  = nesp_fast + 2 ; times it has been asked for in this session
 net_rate_misses = nesp_fast + 3 ; exchanges in a row that had no reply, at it
 net_dumped      = nesp_fast + 4 ; pieces of the RAM sent (net_differ)
-NET_RAM_END     = nesp_fast + 5
+net_hold        = nesp_fast + 5 ; not 00: a session has not come to tick 0 (net_hold_tick)
+NET_RAM_END     = nesp_fast + 6
 NET_RATE_TRIES  = 3
 NET_RATE_MISSES = 30            ; half a second: and the line is the link's again
 NET_RATE_WAIT   = 46            ; and asked for again after 3/4 of a second, once the nesp32
@@ -110,5 +112,6 @@ nesp_tx         = $7B00
 ; Outside what the reset clears: the order to start a session, which is
 ; carried through one (net_start_session, net_reset).
 net_boot        = $07E6         ; the mark, the role, the delay, a check
+net_code        = net_boot + 4  ; and the host's KONAMI_CODE_STATUS, for tick 0
 NET_BOOT_MARK   = $4E
 NET_BOOT_CHECK  = $B1

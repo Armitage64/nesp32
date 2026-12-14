@@ -39,6 +39,7 @@ CHECK_TICK      = $FF
 ; and kept until each comes to send it: a few ticks later, by its delay.
 CHECK_AT        = CHECK_TICK - 8
 .assert NET_DELAY_MAX < CHECK_TICK - CHECK_AT, error
+.assert NET_DELAY_MAX + 1 < RING - 1, error, "the store of the other's buttons keeps one place of the ring back"
 
 .assert RING & (RING - 1) = 0, error, "RING must be a power of two"
 .assert RING = 8, error, "the session's rings are laid out for 8 ticks"

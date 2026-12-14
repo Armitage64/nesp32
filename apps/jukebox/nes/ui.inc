@@ -54,6 +54,7 @@ STATUS_PLAYING = 3
 STATUS_PAUSED  = 4
 STATUS_ENDED   = 5
 STATUS_SOUND   = 6              ; sampled sound is about to play, or is playing
+STATUS_LOADING = 2              ; as LINK_STREAMING with nothing buffered yet
 
 BAR_DECAY = 4                   ; pixels a bar falls each time it is drawn
 TRIANGLE_VOLUME = 11            ; the triangle has no volume; draw it this loud
@@ -121,9 +122,21 @@ row_dirty:   .res 1             ; and that it has not been drawn yet
 bars_off:    .res 1             ; the menu, or its rows, are where the bars go
 foot:        .res 1             ; FOOT_*: what the foot is to say
 foot_drawn:  .res 1             ; and what it says
+ppu_base:    .res 1             ; PPUCTRL for the frame: the player's or the search's
+opening:     .res 1             ; a game of the results is being opened: LOADING
+.segment "ZEROPAGE"
+; The search screen's (nes/lib/keyboard.inc), which the NMI draws.
+draw_len:    .res 1             ; tiles staged in draw_buf; 0 for none
+draw_addr:   .res 2
+.segment "LOWRAM"
+draw_buf:    .res 32
 .endif
 
 .segment "RODATA"
+.ifdef LINK
+search_data:
+    .incbin "search.bin"
+.endif
 screen_data:
 .ifdef LINK
     .incbin "screen.bin"
@@ -154,10 +167,10 @@ LINE_COUNT = * - line_bit
 .ifdef LINK
 ; Where each foot's text is in foot_text, by FOOT_*.
 foot_place:
-.repeat 4, index
+.repeat FOOT_COUNT, index
     .byte index * FOOT_WIDTH
 .endrepeat
-.assert FOOT_ALONE = 0 && FOOT_CART = 1 && FOOT_PLAIN = 2 && FOOT_BACK = 3, error, "foot_place"
+.assert FOOT_COUNT * FOOT_WIDTH <= 256, error, "foot_place's offsets are bytes"
 .endif
 
 .segment "CODE"
@@ -202,6 +215,36 @@ foot_place:
     inx
     bne @page3
 
+.ifdef LINK
+    lda #>SEARCH_NAMETABLE      ; the search screen, in nametable 2
+    sta PPUADDR
+    lda #<SEARCH_NAMETABLE
+    sta PPUADDR
+    ldx #0
+@search0:
+    lda search_data,x
+    sta PPUDATA
+    inx
+    bne @search0
+@search1:
+    lda search_data + $100,x
+    sta PPUDATA
+    inx
+    bne @search1
+@search2:
+    lda search_data + $200,x
+    sta PPUDATA
+    inx
+    bne @search2
+@search3:
+    lda search_data + $300,x
+    sta PPUDATA
+    inx
+    bne @search3
+    lda #PPUCTRL_NMI
+    sta ppu_base
+.endif
+
     lda #$FF                    ; no status line is on the screen yet
     sta status_drawn
 .ifdef LINK
@@ -240,6 +283,28 @@ foot_place:
 .ifdef LINK
     ora pad_new
     sta pad_new
+    lda draw_len                ; what the search screen staged, first
+    beq @unstaged
+    lda draw_addr + 1
+    sta PPUADDR
+    lda draw_addr
+    sta PPUADDR
+    ldx #0
+@staged:
+    lda draw_buf,x
+    sta PPUDATA
+    inx
+    cpx draw_len
+    bne @staged
+    lda #0
+    sta draw_len
+    jmp @done
+@unstaged:
+    lda ppu_base                ; the search screen has nothing else to draw
+    cmp #PPUCTRL_NMI
+    beq @player
+    jmp @done
+@player:
     lda row_dirty
     beq @draw
     lda row_addr
@@ -356,7 +421,30 @@ foot_place:
     inx
     dey
     bne @foot_tile
-    beq @done
+    ; And over it, on a search's results alone, where the music is from.
+    lda #>CREDIT_ADDR
+    sta PPUADDR
+    lda #<CREDIT_ADDR
+    sta PPUADDR
+    ldx #0
+    ldy #CREDIT_TILES
+    lda foot_drawn
+    cmp #FOOT_OPEN
+    bne @credit_blank
+@credit_tile:
+    lda credit_text,x
+    sta PPUDATA
+    inx
+    dey
+    bne @credit_tile
+    jmp @done
+@credit_blank:
+    lda #0
+@credit_blank_tile:
+    sta PPUDATA
+    dey
+    bne @credit_blank_tile
+    jmp @done
 .endif
 
     ; The bars of this frame's half that changed, each one a column of
@@ -404,7 +492,11 @@ foot_place:
     bpl @bar
 
 @done:
+.ifdef LINK
+    lda ppu_base                ; the screen's nametable and tiles; PPUDATA steps
+.else                           ; along a row
     lda #PPUCTRL_NMI            ; nametable 0, and PPUDATA steps along a row
+.endif
     sta PPUCTRL
     lda #0
     sta PPUSCROLL
@@ -436,6 +528,10 @@ foot_place:
     ldx #STATUS_PAUSED
 @status:
 .ifdef LINK
+    lda opening                 ; a game of the results is being opened
+    beq @not_opening
+    ldx #STATUS_LOADING
+@not_opening:
     lda sound_wanted            ; the screen stands still while sound plays,
     beq @no_sound               ; so this is drawn before it starts
     ldx #STATUS_SOUND

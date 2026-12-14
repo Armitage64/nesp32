@@ -51,8 +51,12 @@ names and comments of its `tools/game.map` and the addresses its
 `tools/trace.py` saw the game run at in the simulation
 (`tools/entries.txt`). Neither file holds any of the game. The original
 built from that source is checked against the ROM's SHA-512.
-[River City Ransom](../apps/rcr) is built the same way, from its own
-`tools/convert.py`, `tools/game.map` and `tools/entries.txt`.
+[River City Ransom](../apps/rcr),
+[Chip 'n Dale Rescue Rangers](../apps/rescuerangers),
+[R.C. Pro-Am II](../apps/rcproam2) and
+[Life Force](../apps/lifeforce) are built the same
+way, each from its own `tools/convert.py`, `tools/game.map` and
+`tools/entries.txt`.
 
 [Jackal](../apps/jackal) is built from RayofJay's disassembly, a submodule
 at `third_party/NES-Jackal_Disassembly_Fully_Commented`, which is for
@@ -77,7 +81,7 @@ commit ([its README](../apps/nes-radar/README.md) has how). For the three
 games, the build copies the submodule's sources into the program's
 `build/` (`build/src` for Contra, `build/upstream` for Dr. Mario and
 Tetris) and applies its `patches/` there; the submodule is never
-written to. Bubble Bobble's, River City Ransom's, Jackal's and Tecmo Super Bowl's builds apply their `patches/` to a
+written to. Bubble Bobble's, River City Ransom's, Jackal's, Tecmo Super Bowl's, Rescue Rangers', R.C. Pro-Am II's and Life Force's builds apply their `patches/` to a
 copy of their converted source, `build/gen` copied to `build/src`. To change what nesp32 adds to their own files, edit the
 copies, then
 
@@ -110,9 +114,9 @@ Players don't build the games: each game's `dist/` has the netplay ROM
 (Family BASIC's ROM) as a BPS patch to the original, which they apply to
 their own copy. `make bps` in the app writes it, from the original as
 built and verified (Dr. Mario, Tetris, Contra, TMNT II, Bubble Bobble,
-Jackal, River City Ransom, Tecmo Super Bowl) or from `baserom.nes` (Family BASIC); `tools/gen_patch.py` copies
+Jackal, River City Ransom, Tecmo Super Bowl, Rescue Rangers, R.C. Pro-Am II, Life Force) or from `baserom.nes` (Family BASIC); `tools/gen_patch.py` copies
 what it can from the player's ROM and refuses a patch that carries sixteen
-bytes in a row of the game. `make web` puts all nine, as committed, on
+bytes in a row of the game. `make web` puts all twelve, as committed, on
 the web site's ROM patches page (`patches/`, from
 `web/patches/index.html`), which says which release of each game a player
 needs and how to apply the patch. The site's workflow has no copy of any
@@ -204,7 +208,7 @@ names it (`radio: app TSBO version 1`), and the nesp32's screen does too.
 
 **A desync's dump.** A netplay ROM whose digest differs from the other
 console's sends its 2 KB of RAM to its nesp32 (PEER's DUMP) before it
-gives the session up: Tecmo Super Bowl and Bubble Bobble do. The nesp32
+gives the session up: Tecmo Super Bowl, Bubble Bobble, Rescue Rangers, R.C. Pro-Am II and Life Force do. The nesp32
 writes it to its log at once, a heading that names the ROM and the tick,
 32 lines of 64 bytes in hex and `dump end`. With both consoles' dumps,
 the bytes that differ are where the two games parted
@@ -295,6 +299,9 @@ What is still to do on the hardware and the firmware is in
 | [Bluesky](../apps/bluesky), BSKY | on a simulated console against the firmware's code; not yet on hardware |
 | [Family BASIC](../apps/family-basic), KBD (and its KEYS_ALL) | a prototype, working on hardware, the MiSTer and an EverDrive N8: programs typed in on a Bluetooth keyboard, every key of the Famicom's that a computer's has, edited and run, and kept over a reset (on the N8, after `SYSTEM`) |
 | [Tecmo Super Bowl](../apps/superbowl), PEER and its SAVE ops | working on hardware, a real NES and the MiSTer, two consoles by room code: the save copied, whole season games played; one console stopped after a play now and then, which a fix (November 2026) has not had since in two whole games |
+| [Chip 'n Dale Rescue Rangers](../apps/rescuerangers), PEER | working on hardware (November 2026), the line at 14 cycles a bit, with the faster ways through three of the game's routines; in the simulation, the first level for two and the menu. A game over, the later zones and the end not tried yet |
+| [R.C. Pro-Am II](../apps/rcproam2), PEER (and its WIDE) | working on hardware (November and December 2026), a real NES against a second real NES and against Mesen, the line at 14 cycles a bit, an MMC5: whole games in step, races, the shop, the continue screen and a game over |
+| [Life Force](../apps/lifeforce), PEER | working on hardware (December 2026), a real NES and the MiSTer with firmware 0.5.0, two consoles in a session, the line at 14 cycles a bit: played through to the end, and every stage again with its debug build; the status bar's split from the MMC3's IRQ |
 | [Family BASIC](../apps/family-basic)'s SAVE and LOAD, TAPE | working on hardware, the MiSTer and a real NES: a program saved, the console reset, and loaded again; BG GRAPHIC's not tried |
 
 ## What is where
@@ -310,6 +317,7 @@ What is still to do on the hardware and the firmware is in
 | `web/` | the product page, the page that flashes a nesp32 from a browser, and the one that records its log and reports a crash (`web/log/`) (`make web`); `.github/workflows/web.yml` puts the site on GitHub Pages with the latest release's firmware and cartridge ([RELEASING.md](RELEASING.md)) |
 | `VERSION`, `CHANGELOG.md` | the version of the firmware and the cartridge, and what changed in each release ([RELEASING.md](RELEASING.md)) |
 | `tools/put_files.py` | puts the jukebox's tracks on a nesp32, over USB, for a board that cannot be a drive |
+| `tools/zophar_probe.py` | runs the firmware's reading of Zophar's Domain (`zophar.c`, for the jukebox) against the real site, by hand, to see that it still reads it |
 | `tools/lcd.py` | pictures of the nesp32's own screen, for trying a layout before flashing it |
 | `nes/lib/nesp.inc`, `nes/lib/gen_link.py` | the console's library, and its cycle-timed serial routines |
 | `apps/` | the programs, a directory each |
@@ -318,6 +326,7 @@ What is still to do on the hardware and the firmware is in
 | `host/nesp_host.c`, `host/nesp.py` | the firmware's code as a library for this computer, with a stand-in for the hardware |
 | `host/serial_host.py` | that, on a USB serial cable in place of a nesp32 |
 | `host/mesen/` | that, in the Mesen emulator: `nesp32.lua` on controller port 2, and `nesp32_bridge.py`, the nesp32 it talks to, which the script starts and which stops after Mesen does |
+| `tools/mesen_run.py`, `tools/mesen_pair.py`, `tools/mesen_soak.py`, `tools/png_diff.py` | Mesen with no window: a ROM with presses, shots and RAM (`--bridge` for a nesp32); two Mesens in a session at the console's frame rate, each driven by the game's own Lua script; two at full speed with random buttons, for desyncs; and which pixels of two shots differ ([host/mesen/README.md](../host/mesen/README.md)) |
 | `host/peer_net.py` | for it, PEER's connection to another nesp32 on this computer's sockets, and an opponent who never presses a button |
 | `host/peer_player.py` | a second player with no second console: the other nesp32 and its console, for trying a netplay ROM on one NES, in a room at the real rendezvous or by address. `--app` is the game's id (TMN2, CNTR, DRMA, TTRS, BUBL, JACK); each game's version is its builds' own (`VERSIONS`), and a room is met only at the same one |
 | `tests/console.py`, `tests/wire.py`, `tests/drive.py` | a console on py65, the serial line, and a hand on the controller |

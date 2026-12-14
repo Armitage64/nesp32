@@ -13,6 +13,8 @@ import itertools
 
 import jbs
 import nesp_proto as p
+import nsf
+import nsf2jbs
 import pcm
 from nes_harness import PAD_START, expected_frames
 
@@ -22,6 +24,23 @@ LINK_WAITING, LINK_STOPPED, LINK_STREAMING = 0, 1, 2    # link_state, in nes/juk
 def jbs_file(song, title):
     """A .jbs file's bytes for a song, under a title."""
     return dataclasses.replace(song, title=title).to_bytes()
+
+
+@dataclasses.dataclass
+class NsfTrack:
+    """A track of an NSF's, which the nesp32 makes as it plays: a song of
+    the file, `length` frames and a fade of `fade`."""
+    data: bytes
+    song: int
+    length: int
+    fade: int
+    title: str
+
+    def file(self):
+        """The .jbs file it should be: nsf2jbs's, which nsf.c is held to."""
+        made, _ = nsf2jbs.make_track(nsf.parse(self.data), self.song, self.title, self.length,
+                                     self.fade)
+        return made
 
 
 def pcm_file(sound, title=None):

@@ -59,7 +59,7 @@
 .export net_far_call, net_far_hello, net_far_draw, net_start_session, net_menu_local
 
 .define NESP_APP "CNTR"
-NESP_APP_VERSION = 2
+NESP_APP_VERSION = 3
 
 .pushseg
 .include "nesp.inc"
@@ -113,6 +113,7 @@ net_reset:
     lda #$ff
     sta net_margin
     lda #$01
+    sta net_hold                ; no game until tick 0 (net_hold_tick)
     sta net_rate_ask            ; the session's own rate, asked for in its first NMI
     sta net_mode                ; last, when the rest is in place
 
@@ -125,6 +126,10 @@ net_reset:
 ; from its title.
 net_start_session:
     sei
+    pha
+    lda KONAMI_CODE_STATUS      ; the 30 lives, if the code was put in on the title
+    sta net_code                ; (the host's goes to both consoles: net_store)
+    pla
     sta net_boot+1
     stx net_boot+2
     eor net_boot+2
@@ -325,10 +330,14 @@ net_read_input:
     clc
     adc net_delay
     cmp net_read
-    beq net_stall               ; this console's own buttons are still to read: no room
+    bne :+
+    jmp net_stall               ; this console's own buttons are still to read: no room
+:
     lda net_have
     cmp net_tick
-    beq net_late_stall          ; the other's are not here
+    bne :+
+    jmp net_late_stall          ; the other's are not here
+:
     sec
     sbc net_tick                ; how many ticks of them are
     cmp net_margin
@@ -340,6 +349,12 @@ net_read_input:
     bne :+
     jsr net_digest              ; for both consoles to send when they come to CHECK_TICK
     sta net_check
+:
+    lda net_hold
+    beq :+
+    lda net_tick
+    bpl :+
+    jmp net_hold_tick           ; a tick before 0
 :
     lda net_tick
     and #RING-1
@@ -368,6 +383,10 @@ net_read_input:
     tay
     lda net_remote,x
     sta $0004,y
+    lda net_hold
+    beq :+
+    jsr net_code_tick           ; tick 0: player 1's byte is the host's code
+:
     inc net_tick
     ; What the game's read leaves behind it, the same on both consoles.
     lda $04
@@ -403,6 +422,30 @@ net_stir:
     clc
     rts
 
+; A tick before 0, at the start of a session. The game waits for tick 0,
+; as a stall would (only the music runs), so that its new game (scores and
+; lives, game_routine_04) is made with the host's Konami code, which comes
+; in tick 0's buttons. The ticks before 0 are as many on both consoles.
+net_hold_tick:
+    inc net_tick
+    lda #$00
+    sta net_silent
+    lda #$01
+    sta net_stalled
+    sec
+    rts
+
+; Tick 0 of a session. Player 1's byte is the host's KONAMI_CODE_STATUS
+; (net_store) and not buttons: both consoles take it, and player 1 has no
+; buttons for that tick.
+net_code_tick:
+    lda $04
+    sta KONAMI_CODE_STATUS
+    lda #$00
+    sta $04
+    sta net_hold
+    rts
+
 net_late_stall:
     inc net_late
 
@@ -419,13 +462,22 @@ net_stall:
     rts
 
 ; A into this console's buttons, for the next tick that has none: or, if
-; that is the tick that carries the digest, the digest. One tick in 128 is
+; that is the tick that carries the digest, the digest; or, the host's
+; tick 0 at a session's start, its Konami code (net_code_tick). One tick in 128 is
 ; the one whose exchange carries the report.
 net_store:
     ldx net_read
     cpx #CHECK_TICK
     bne :+
     lda net_check
+:
+    cpx #$00
+    bne :+
+    ldy net_hold
+    beq :+
+    ldy net_role
+    bne :+
+    lda net_code                ; the host's tick 0, at a session's start: its Konami code
 :
     pha
     txa
@@ -640,7 +692,15 @@ net_exchange:
     lda net_have
     sec
     sbc net_tick
-    cmp #RING
+    ; At most RING - 1 ticks past the next to take, not RING: the tick that
+    ; carries the digests (CHECK_TICK) takes the buttons of the tick before
+    ; it, whose place in the ring the RINGth would be. With the other console
+    ; 7 ticks ahead, at a delay of 4 or 5, its tick CHECK_TICK + 7 came in
+    ; over CHECK_TICK - 1's buttons and the two consoles took that tick with
+    ; different buttons (found in R.C. Pro-Am II: two Sticks at a delay of 5,
+    ; after a network outage of nearly 3 s, 2026-12-04). The delay is at most
+    ; 5 (NET_DELAY_MAX), so 6 ahead are as many as are wanted.
+    cmp #RING - 1
     bcs @exit                   ; no room: it is asked for again
     lda net_have
     and #RING-1
