@@ -17,8 +17,9 @@ Phases 1 to 3 of the plan and colour: the screen drawn by the console,
 the terminal in PETSCII over telnet with its settings screen and phone
 book, PETSCII's two character sets, graphics and all, drawn for 6 by 8
 (`fonts/`; `make fonts` draws them to `build/fonts.png`), and colour:
-each tile a picture of its own, four palettes held, and sprites for the
-colours a square's palette lacks. C64 BBSes' art shows right, in colour,
+each tile a picture of its own, four palettes held, a palette for each
+place of 8 by 8 (the MMC5's extended attributes), and sprites for the
+colours a place's palette lacks. C64 BBSes' art shows right, in colour,
 on the MiSTer with SNAC (2026-12-11). Where it stands and what is next:
 `PLAN.md`, "Where it stands, and next"; what the building and trying
 taught: `PLAN.md`, "What has been learned".
@@ -31,7 +32,8 @@ taught: `PLAN.md`, "What has been learned".
 | The MiSTer with SNAC | with a StickS3 (2026-12-10): the demo drawn and scrolled smoothly, whole and in order at 120 to 960 characters a second; a C64 BBS over telnet, its art right in one colour. 2026-12-11: C64 BBSes' art in colour, with sprites, right and steady; clears and the settings blank the screen at once; the board's replies in time (0 to 5 exchanges in 120 lost) |
 | PETSCII | the interpreter and the keyboard's codes, tested on the computer (`tests/test_term_petscii.py`); a 40-column PETSCII BBS on the MiSTer: its text, its art and the cursor's positioning right, once the BBS's change of character set was taken as a C64 takes it |
 | The PETSCII fonts | both sets drawn (`fonts/petscii-upper.txt`, `petscii-lower.txt`), the ROM's drawing of every code of each font byte for byte as the model's (py65), the demo's box of graphics in Mesen, a BBS's art on the MiSTer |
-| Colour | colour proper and colour sprites: tested on the computer (`tests/test_term_colour.py`), py65 (the ROM's sprites against the model) and Mesen; good on the MiSTer with SNAC (2026-12-11). A screen over a table's tiles shows its last rows wrong: MMC5 planned (`PLAN.md`, "MMC5") |
+| Colour | colour proper and colour sprites: tested on the computer (`tests/test_term_colour.py`), py65 (the ROM's sprites against the model) and Mesen; good on the MiSTer with SNAC (2026-12-11), as an NROM ROM, where complex art's last rows showed wrong |
+| The MMC5 | a page of tiles for every 4 rows, a palette for every place (`PLAN.md`, "MMC5"): tested on the computer, py65 and in Mesen, where a test BBS's complex art is whole (2026-12-14). Not yet on the board or a console |
 | Telnet and raw TCP | tested on the computer against a stand-in BBS (`tests/test_term_telnet.py`); a real BBS on the MiSTer with SNAC and a StickS3 (2026-12-10); in Mesen through the bridge, on a socket of the computer's |
 | The settings screen and phone book | tested on the computer (`tests/test_term_menu.py`) and in Mesen; on the MiSTer with SNAC, Select opened it and the session went on after it (2026-12-10), Ctrl-Esc too (2026-12-11). Its changes of 2026-12-11 (no demo, Maximum to 2400 baud, `<` and `>`, hints) on the computer and in Mesen |
 
@@ -46,9 +48,11 @@ make fonts      # build/fonts.png: the fonts drawn, to look at
 make test
 ```
 
-`build/nesterm.nes` is mapper 0 (NROM-128) with 8 KB of CHR RAM and
-vertical mirroring. It needs a nesp32 with this firmware: on its own it
-shows a blank blue screen. `make WORK=5` builds one that draws 5 groups a
+`build/nesterm.nes` is mapper 5 (MMC5) with 32 KB of PRG and 32 KB of
+CHR RAM (a NES 2.0 header), in the MMC5's extended attributes' mode: a
+flash cartridge or emulator must run that. The Everdrive N8 clone and the
+MiSTer do (`make chr-test` builds the ROMs that tried them). It needs a
+nesp32 with this firmware: on its own it shows a blank screen. `make WORK=5` builds one that draws 5 groups a
 frame, not 4 (PLAN.md, "How fast").
 
 In Mesen, with no hardware:
@@ -100,11 +104,11 @@ not on the settings screen.
 
 ## Not done
 
-- Art over the console's tiles: 12 of a test BBS's 16 C64 pictures need
-  more than the two tables' 504, and their last rows show scrambled.
-  NESterm moves to the MMC5, a tile for every place and a palette for
-  every tile (`PLAN.md`, "MMC5"); not built. `make chr-test` builds the
-  ROMs that tried flash cartridges' mappers for it.
+- The MMC5 on the board and the consoles: built for art over NROM's
+  tiles (12 of a test BBS's 16 C64 pictures needed more than 504, and
+  their last rows showed scrambled), tested on the computer, py65 and in
+  Mesen (`PLAN.md`, "MMC5"). Its time on the board (TERM's state is
+  twice the size) and on the N8 clone and the MiSTer are to come.
 - Messages before the nesp32 answers (`NO ANSWER FROM THE NESP32`, `THE
   NESP32 NEEDS AN UPDATE`, `NESTERM NEEDS A BLUETOOTH KEYBOARD`): the
   screen stays blank.

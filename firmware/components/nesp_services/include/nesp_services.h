@@ -568,6 +568,8 @@ int nesp_telnet_in(nesp_telnet_t *telnet, uint8_t byte);
 size_t nesp_telnet_out(const nesp_telnet_t *telnet, const uint8_t *data, size_t len,
                        uint8_t *out, size_t max, size_t *written);
 
+#define NESP_TERM_TILE_COLUMNS 30   /* a row of text's tiles: 240 pixels */
+
 /* Where the console's screen stands, besides its tiles and names. */
 typedef struct {
     uint8_t scroll;                 /* the ring's row at the top of the screen */
@@ -577,11 +579,12 @@ typedef struct {
     uint32_t shown;                 /* the line at the top of the console's screen */
     uint8_t font;                   /* the font it draws groups from (TERM_FONT_*) */
     /* Its colours: each background palette's three, C64 colours (16:
-     * none, the background's), and the attribute table's bytes. */
+     * none, the background's), and each place's palette, by ring row (its
+     * ExRAM byte's top bits). */
     uint8_t palettes[4][3];
-    uint8_t attributes[64];
+    uint8_t place_palettes[NESP_TERM_RING][NESP_TERM_TILE_COLUMNS];
     /* The sprite palettes' three each, the same way: the first's third is
-     * the cursor's white, the second's first sprite 0's background. */
+     * the cursor's white. */
     uint8_t sprite_palettes[4][3];
     bool settled;                   /* it has the whole screen; nothing changed since */
     uint32_t cleared;               /* the terminal's clears it has had (nesp_term_screen_t's) */
@@ -591,33 +594,25 @@ typedef struct {
     uint32_t typing_drawn;
 } nesp_term_place_t;
 
-#define NESP_TERM_TILE_COLUMNS 30   /* a row of text's tiles: 240 pixels */
-#define NESP_TERM_SQUARES (NESP_TERM_RING / 2 * 16)     /* the attributes' squares of 16 by 16 */
+#define NESP_TERM_PLACES (NESP_TERM_RING * NESP_TERM_TILE_COLUMNS)   /* the text's, by ring row */
 
-/* A tile of a pattern table, as the console has it. */
+/* A tile of a page of CHR RAM, as the console has it. */
 typedef struct {
     uint8_t picture[16];            /* plane 0's 8 rows, then plane 1's */
-    uint16_t uses;                  /* the places that name it, and the crossing row's */
+    uint16_t uses;                  /* the places and sprites that name it */
 } nesp_term_tile_t;
 
 /* The console's screen, as the batches sent leave it. */
 typedef struct {
-    nesp_term_tile_t tiles[2][256];
+    nesp_term_tile_t tiles[NESP_TERM_PAGES][256];
     uint8_t names[NESP_TERM_RING][NESP_TERM_TILE_COLUMNS];  /* the text's, by ring row */
-    /* The row crossing the split next: its tiles drawn in the top table, not
-     * yet named. */
-    uint8_t ahead[NESP_TERM_TILE_COLUMNS];
-    uint32_t ahead_line;
-    bool ahead_on;
-    uint8_t ahead_kept[NESP_TERM_TILE_COLUMNS];   /* the names the console keeps for its step */
-    /* Each ring row's, and the crossing row's: a key of what it was drawn
-     * from when it was last whole (0: not whole), so that it is not looked
-     * at again until something of it changes. */
+    /* Each ring row's: a key of what it was drawn from when it was last
+     * whole (0: not whole), so that it is not looked at again until
+     * something of it changes. */
     uint32_t done[NESP_TERM_RING];
-    uint32_t ahead_done;
     uint32_t sprites_done[NESP_TERM_RING];   /* the same, of each row's sprites */
     /* The colour sprites, slots TERM_SPRITE_FIRST on, as OAM has them: Y
-     * ($FF: hidden), tile (of the second table, held), attributes, X. */
+     * ($FF: hidden), tile (of TERM_SPRITE_PAGE, held), attributes, X. */
     uint8_t sprites[NESP_TERM_SPRITES][4];
     nesp_term_place_t at;
 } nesp_term_console_t;
@@ -689,16 +684,16 @@ typedef struct {
     uint8_t waiting[NESP_TERM_WAITING];
     uint16_t waiting_from;
     uint16_t waiting_count;
-    /* The colours' working: each square's lit pixels by colour (at most
-     * 255), and which colours it has. */
-    uint8_t tally[NESP_TERM_SQUARES][16];
-    uint16_t present[NESP_TERM_SQUARES];
-    /* The palettes' search: the squares with anything lit, by number; each
+    /* The colours' working: each place's lit pixels by colour, and which
+     * colours it has. */
+    uint8_t tally[NESP_TERM_PLACES][16];
+    uint16_t present[NESP_TERM_PLACES];
+    /* The palettes' search: the places with anything lit, by number; each
      * one's pixels by the candidate colours, most used first (the rest 0);
      * and each one's best of the palettes not being replaced. */
-    uint8_t search_lit[NESP_TERM_SQUARES];
-    uint8_t search_tally[NESP_TERM_SQUARES][16];
-    uint16_t search_base[NESP_TERM_SQUARES];
+    uint16_t search_lit[NESP_TERM_PLACES];
+    uint8_t search_tally[NESP_TERM_PLACES][16];
+    uint16_t search_base[NESP_TERM_PLACES];
     /* The look-ahead: the page the console shows as the text waiting
      * (held back by the Speed setting) will leave it, as far as the next
      * clear, scroll or change of the character set; the background
@@ -723,10 +718,10 @@ typedef struct {
     /* The last colours chosen, and a key of what they were chosen from. */
     uint32_t colour_key;
     uint8_t colour_palettes[4][3];
-    uint8_t colour_attributes[64];
-    uint32_t tiles_short;           /* places that wanted a tile, and a table had none */
+    uint8_t colour_place_palettes[NESP_TERM_RING][NESP_TERM_TILE_COLUMNS];
+    uint32_t tiles_short;           /* places that wanted a tile, and a page had none */
     /* The sprites' working: each shown tile's two characters' pixels its
-     * square's palette lacks, by colour and count (0: none); the sprite
+     * place's palette lacks, by colour and count (0: none); the sprite
      * palettes chosen, and a key of what from; and the sprite each tile is
      * to have (its sprite palette + 1, 0 for none). */
     nesp_term_counted_t counted[NESP_TERM_RING];    /* by ring row */

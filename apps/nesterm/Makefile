@@ -14,7 +14,7 @@ NESP32 ?= ../..
 NESP_BUILD ?= $(abspath $(BUILD))/nesp
 export NESP32 NESP_BUILD
 ROM := $(BUILD)/nesterm.nes
-ROM_SIZE := 16400   # 16-byte header + 16 KB PRG, and CHR RAM
+ROM_SIZE := 32784   # 16-byte header + 32 KB PRG, and CHR RAM
 NESP := $(NESP_BUILD)/nesp.stamp
 SOURCES := nes/nesterm.s
 
@@ -49,8 +49,8 @@ $(BUILD)/fonts.png: $(wildcard fonts/*.txt) tools/font.py | $(BUILD)
 $(BUILD)/nesterm.o: $(SOURCES) $(NESP_LIB) $(BUILD)/link.inc $(NESP) $(BUILD)/font.bin
 	ca65 -g $(if $(ROOM),-D ROOM=$(ROOM)) $(if $(WORK),-D WORK=$(WORK)) -I $(BUILD) --bin-include-dir $(BUILD) -I $(NESP_BUILD) -I nes -I $(NESP32)/nes/lib -o $@ $<
 
-$(ROM): $(BUILD)/nesterm.o nes/nrom128.cfg
-	ld65 -C nes/nrom128.cfg -o $@ -Ln $(BUILD)/nesterm.labels \
+$(ROM): $(BUILD)/nesterm.o nes/nesterm.cfg
+	ld65 -C nes/nesterm.cfg -o $@ -Ln $(BUILD)/nesterm.labels \
 		--dbgfile $(BUILD)/nesterm.dbg -m $(BUILD)/nesterm.map $<
 
 # The CHR RAM test, one ROM for each mapper: build/chr_test_<n>.nes.
@@ -75,7 +75,7 @@ $(BUILD)/chr_test_%.nes: nes/chr_test.s nes/chr_test.cfg | $(BUILD)
 
 verify: $(ROM)
 	test "$$(wc -c < $(ROM) | tr -d ' ')" = "$(strip $(ROM_SIZE))" && \
-		printf 'NES\032\001\000\001\000' | cmp -n 8 - $(ROM)
+		printf 'NES\032\002\000\120\010' | cmp -n 8 - $(ROM)
 
 # On every core if this Python has pytest-xdist (conftest.py at the top of
 # nesp32 starts the longest first).

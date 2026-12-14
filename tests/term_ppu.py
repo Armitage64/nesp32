@@ -1,14 +1,15 @@
 """TERM's screen as a console's PPU shows it, and as it should look, for the
 tests of the service (test_term.py) and of NESterm's ROM (apps/nesterm).
 
-- Ppu applies a WRITES batch's runs to a PPU's memory, as NESterm's ROM
-  does: it draws each group of four characters into the tiles it names
-  from the font, each character's pixels in the planes the run says, and
-  makes the other runs' writes. And it draws the picture from the PPU's
-  memory: the ring scrolled, the top rows of text from the first pattern
-  table and the rest from the second, each pixel's colour from its
-  square's palette, sprite 0's dot over the mark, and the colour sprites
-  in front (at most 8 sprites a line, as a PPU shows).
+- Ppu applies a WRITES batch's runs to a PPU's memory and an MMC5's, as
+  NESterm's ROM does: it draws each group of four characters into the
+  tiles it names, in its ring row's page of CHR RAM, from the font, each
+  character's pixels in the planes the run says, and makes the other
+  runs' writes, ExRAM's among them. And it draws the picture from that
+  memory: the ring scrolled, each place's tile from the page and in the
+  palette its ExRAM byte says (the MMC5's extended attributes), and the
+  colour sprites in front, from the sprites' page (at most 8 sprites a
+  line, as a PPU shows).
 - Terminal is the terminal as the firmware's is meant to be, to say what
   the screen should be: printable ASCII, CR, LF, backspace and form feed,
   40 by 25, wrapping and scrolling.
@@ -29,10 +30,11 @@ sys.path.insert(0, os.path.join(ROOT, "apps", "nesterm", "tools"))
 import font  # noqa: E402
 
 COLUMNS, ROWS = p.NESP_TERM_COLUMNS, p.NESP_TERM_ROWS
-RING, TOP, SPLIT = p.NESP_TERM_RING, p.NESP_TERM_TOP, p.NESP_TERM_SPLIT
+RING, TOP = p.NESP_TERM_RING, p.NESP_TERM_TOP
+PAGE_ROWS, SPRITE_PAGE = p.NESP_TERM_PAGE_ROWS, p.NESP_TERM_SPRITE_PAGE
+PAGE = 0x1000                       # a page of CHR RAM: 256 tiles
 LEFT = 8                            # the text's first pixel across
 TEXT_TOP = 8 * TOP                  # and its first line
-SPLIT_LINE = 8 * (TOP + SPLIT)      # the first line from the second table
 KIND = 0xC0
 FONTS = font.load_all()             # by TERM_FONT_*
 ASCII = p.NESP_TERM_FONT_ASCII
@@ -47,23 +49,39 @@ def glyph(code, which=ASCII):
 
 
 GROUP_BYTES = p.NESP_TERM_GROUP_BYTES
-HIT = (p.NESP_TERM_HIT_X, p.NESP_TERM_HIT_Y + 1)   # sprite 0's dot, in front of the mark
 FIRST_SPRITE = p.NESP_TERM_SPRITE_FIRST
 HIDDEN = 0xFF
 SPRITE_TOP = 8 * TOP - 1            # the first row of text's sprites' Y
 
 
+def start_exram():
+    """ExRAM as the ROM starts it: each ring row's places in its page, in
+    palette 0 (and the two rows past the ring, ExRAM's last 64 bytes,
+    page 7's)."""
+    exram = bytearray(1024)
+    for row in range(32):
+        for column in range(32):
+            exram[32 * row + column] = row // PAGE_ROWS
+    return exram
+
+
 class Ppu:
     def __init__(self):
-        self.vram = bytearray(0x4000)
+        self.vram = bytearray(0x4000)       # the nametables and palettes ($2000 on)
+        self.chr = bytearray(p.NESP_TERM_PAGES * PAGE)
+        self.exram = start_exram()
         self.scroll = 0             # the ring's row at the top of the screen
         self.cursor = (0, 0xFF)     # the cursor sprite's X and Y, as OAM has them
         self.font = p.NESP_TERM_FONT_UPPER  # what groups are drawn from, as the ROM starts
-        self.ahead = bytearray(30)  # the names kept for the row crossing the split
         self.oam = [[HIDDEN, 0, 0, 0] for _ in range(64)]   # the colour sprites' slots
 
     def write(self, address, value):
         address &= 0x3FFF
+        if address < 0x2000:
+            # The sprites' page is at $1000; nothing is written at $0000.
+            assert address >= 0x1000, "a write to $%04X: no page is there" % address
+            self.chr[SPRITE_PAGE * PAGE + (address & 0xFFF)] = value
+            return
         if address >= 0x3F00:
             address = 0x3F00 + (address & 0x1F)
             if address & 0x13 == 0x10:
@@ -106,11 +124,15 @@ class Ppu:
                     self.oam[slot] = [HIDDEN, 0, 0, 0]
                 at += 1
                 continue
-            if kind == p.NESP_TERM_RUN_AHEAD:
-                first, count = runs[at + 1:at + 3]
-                assert count > 0 and first + count <= 30
-                self.ahead[first:first + count] = runs[at + 3:at + 3 + count]
-                at += 3 + count
+            if kind == p.NESP_TERM_RUN_EXRAM:
+                row, first, count = runs[at + 1:at + 4]
+                assert row < RING and count > 0 and first + count <= 30
+                values = runs[at + 4:at + 4 + count]
+                assert len(values) == count, "a run cut short"
+                for column, value in enumerate(values, first):
+                    assert value & 0x3F == row // PAGE_ROWS, "a place's page is its row's"
+                    self.exram[32 * row + 1 + column] = value
+                at += 4 + count
                 continue
             if kind == p.NESP_TERM_RUN_GROUP:
                 where, first, count = runs[at + 1:at + 4]
@@ -139,18 +161,20 @@ class Ppu:
             for index, value in enumerate(values):
                 self.write(address + index * step, value)
 
-    def draw(self, row, table, tiles_only, group, data):
-        """A group of a ring row, in a pattern table: the tiles it says to
-        draw, each character's pixels in the planes it says, and its three
-        names, unless it is tiles only."""
+    def draw(self, row, sprites, tiles_only, group, data):
+        """A group of a ring row, in its page (the sprites', if sprites): the
+        tiles it says to draw, each character's pixels in the planes it
+        says, and its three names, unless it is tiles only."""
         assert row < RING
+        assert sprites == tiles_only, "a sprite's tile has no name; a place's is in its page"
+        page = SPRITE_PAGE if sprites else row // PAGE_ROWS
         codes = data[:CODES]
         glyphs = [glyph(code, self.font) for code in codes]
         for index in range(3):
             name, how = data[CODES + 2 * index:CODES + 2 * index + 2]
             if not how & p.NESP_TERM_HOW_DRAW:
                 continue
-            assert 2 <= name <= 0xFD, "tile $%02X is not the text's" % name
+            assert 1 <= name <= 0xFE, "tile $%02X is not the text's" % name
             for y in range(8):
                 left = glyphs[index][y] << (2 * index) & 0xFF
                 right = glyphs[index + 1][y] >> (6 - 2 * index)
@@ -158,26 +182,18 @@ class Ppu:
                        | (right if how & p.NESP_TERM_HOW_RIGHT_0 else 0))
                 high = ((left if how & p.NESP_TERM_HOW_LEFT_1 else 0)
                         | (right if how & p.NESP_TERM_HOW_RIGHT_1 else 0))
-                self.vram[table * 0x1000 + name * 16 + y] = low
-                self.vram[table * 0x1000 + name * 16 + 8 + y] = high
+                self.chr[page * PAGE + name * 16 + y] = low
+                self.chr[page * PAGE + name * 16 + 8 + y] = high
         if tiles_only:
             return
         for index in range(3):
             name = data[CODES + 2 * index]
             self.write(0x2000 + 32 * row + 1 + 3 * group + index, name)
 
-    def mark_row(self):
-        """The ring row with the mark: the top table's last of text."""
-        return (self.scroll + TOP + SPLIT - 1) % RING
-
     def step(self, scroll):
-        """One line on: the row leaving the top's names cleared, the row
-        crossing the split given the names kept, and the mark moved to the
-        split's row, which it is."""
+        """One line on: the row leaving the top's names cleared."""
         assert scroll == (self.scroll + 1) % RING, "a step is one row"
         leaving = (self.scroll + TOP) % RING
-        assert self.vram[0x2000 + 32 * self.mark_row() + 31] == p.NESP_TERM_MARK_TILE
-        self.write(0x2000 + 32 * self.mark_row() + 31, 0)
         for column in range(1, 31):
             self.write(0x2000 + 32 * leaving + column, 0)
         self.scroll = scroll
@@ -188,32 +204,26 @@ class Ppu:
                 sprite[:] = [HIDDEN, 0, 0, 0]
             else:
                 sprite[0] -= 8
-        self.write(0x2000 + 32 * self.mark_row() + 31, p.NESP_TERM_MARK_TILE)
-        for column in range(30):
-            self.write(0x2000 + 32 * self.mark_row() + 1 + column, self.ahead[column])
 
-    def tile_values(self, table, tile, line):
-        low = self.vram[table * 0x1000 + tile * 16 + line]
-        high = self.vram[table * 0x1000 + tile * 16 + line + 8]
+    def tile_values(self, page, tile, line):
+        low = self.chr[page * PAGE + tile * 16 + line]
+        high = self.chr[page * PAGE + tile * 16 + line + 8]
         return [(low >> (7 - bit) & 1) | (high >> (7 - bit) & 1) << 1 for bit in range(8)]
 
     def picture(self):
         """The 240 lines of 256 pixels, each (colour, value): value 0 to 3,
-        what sprite 0's hit sees, and the colour from the palette."""
+        and the colour from the palette."""
         lines = []
         for y in range(240):
             ring_line = (self.scroll * 8 + y) % 240
             row, fine = divmod(ring_line, 8)
-            table = 0 if y < SPLIT_LINE else 1
             line = []
             for column in range(32):
                 tile = self.vram[0x2000 + 32 * row + column]
-                attribute = self.vram[0x23C0 + 8 * (row // 4) + column // 4]
-                palette = attribute >> (4 * ((row % 4) // 2) + 2 * ((column % 4) // 2)) & 3
-                for value in self.tile_values(table, tile, fine):
+                extended = self.exram[32 * row + column]
+                page, palette = extended & 0x3F & (p.NESP_TERM_PAGES - 1), extended >> 6
+                for value in self.tile_values(page, tile, fine):
                     colour = self.vram[0x3F00 + (4 * palette + value if value else 0)]
-                    if (len(line), y) == HIT:
-                        colour = self.vram[0x3F15]      # sprite 0, palette 1, in front
                     line.append((colour, value))
             self.sprites_on(line, y)
             lines.append(line)
@@ -221,16 +231,15 @@ class Ppu:
 
     def sprites_on(self, line, y):
         """The colour sprites on a line, in front: the first slot's pixel
-        over a later one's. A line shows 8 sprites at most, sprite 0's and
-        the cursor's among them."""
+        over a later one's. A line shows 8 sprites at most, the cursor's
+        among them."""
         on = [sprite for sprite in self.oam[FIRST_SPRITE:]
               if sprite[0] != HIDDEN and sprite[0] + 1 <= y < sprite[0] + 9]
-        others = (p.NESP_TERM_HIT_Y + 1 <= y < p.NESP_TERM_HIT_Y + 9) + \
-            (self.cursor[1] != 0xFF and self.cursor[1] + 1 <= y < self.cursor[1] + 9)
+        others = self.cursor[1] != 0xFF and self.cursor[1] + 1 <= y < self.cursor[1] + 9
         assert len(on) + others <= 8, "%d sprites on line %d" % (len(on) + others, y)
         drawn = set()
         for top, tile, attributes, x in on:
-            for bit, value in enumerate(self.tile_values(1, tile, y - top - 1)):
+            for bit, value in enumerate(self.tile_values(SPRITE_PAGE, tile, y - top - 1)):
                 at = x + bit
                 if value and at < 256 and at not in drawn:
                     drawn.add(at)
@@ -353,8 +362,8 @@ def work_of(runs):
         elif kind == p.NESP_TERM_RUN_STEP:
             work += p.NESP_TERM_WORK_STEP
             at += 2
-        elif kind == p.NESP_TERM_RUN_AHEAD:
-            at += 3 + runs[at + 2]
+        elif kind == p.NESP_TERM_RUN_EXRAM:
+            at += 4 + runs[at + 3]
         elif kind == p.NESP_TERM_RUN_SPRITE:
             at += 6
         elif kind == p.NESP_TERM_RUN_SPRITES_OFF:

@@ -5,14 +5,12 @@ straight from the font."""
 import random
 
 import nesp_proto as p
-from console import FRAME_CYCLES, VBLANK_CYCLES, Console
-from session import PPUCTRL_BOTTOM, PPUCTRL_TOP
-from term_ppu import SPLIT_LINE, Ppu
+from console import VBLANK_CYCLES, Console
+from term_ppu import TEXT_TOP, Ppu, differences, start_exram
+from test_term_petscii import Shown
 from wire import ms
 
-LINE_CYCLES = FRAME_CYCLES / 262
-
-HBLANK = (257, 320)                 # the dots of a line where PPUCTRL may change
+DRAW_MOST = 13000                   # cycles a batch's drawing may take: the exchange is after it
 
 
 def lines_of(count, seed=1):
@@ -24,15 +22,11 @@ def lines_of(count, seed=1):
 
 
 def frames_are_good(session, frames):
-    """Every frame: the NMI's writes inside the vblank, and the table
-    changed once, in the hblank of the line before the split."""
+    """Every frame: the NMI's writes inside the vblank, and ExRAM's in the
+    top border's lines, before the text, so that they show with them."""
     for frame in frames:
         assert frame.last_write < VBLANK_CYCLES, frame.last_write
-        splits = [(line, dot) for line, dot, value in frame.ctrl_writes
-                  if value == PPUCTRL_BOTTOM]
-        assert frame.hit and len(splits) == 1, splits
-        line, dot = splits[0]
-        assert line == SPLIT_LINE - 1 and HBLANK[0] <= dot <= HBLANK[1], (line, dot)
+        assert all(0 <= line < TEXT_TOP for line in frame.exram_writes), frame.exram_writes
 
 
 def test_it_says_hello_and_shows_an_empty_screen(nesterm):
@@ -43,17 +37,32 @@ def test_it_says_hello_and_shows_an_empty_screen(nesterm):
     ppu = s.ppu()
     assert ppu.border_clear()
     assert ppu.background == 0x0F            # black
-    assert s.c.oam[0:4] == bytearray((p.NESP_TERM_HIT_Y, p.NESP_TERM_HIT_TILE, 0x01,
-                                      p.NESP_TERM_HIT_X))   # in front, palette 1
+    assert s.c.exram == start_exram()        # each ring row's page, palette 0
+    assert s.c.exram_mode == 1               # the extended attributes
+    assert s.c.chr_banks[4:] == [4 * p.NESP_TERM_SPRITE_PAGE + bank for bank in range(4)]
+    assert s.c.oam[1] == p.NESP_TERM_CURSOR_TILE
 
 
-def test_the_split_is_in_the_hblank_every_frame(nesterm):
+def test_colour_art_is_right_and_its_palettes_written_in_the_top_border(nesterm):
+    """PETSCII art in many colours: the places' palettes go to ExRAM in the
+    top border's lines, the screen as the terminal has it."""
     s = nesterm()
+    s.stick.term_emulation(0)       # PETSCII, from the hello
     s.settle()
-    s.run(10)
-    frames_are_good(s, s.c.frames[-10:])
-    assert all(value in (PPUCTRL_TOP, PPUCTRL_BOTTOM) for frame in s.c.frames[-10:]
-               for _, _, value in frame.ctrl_writes)
+    rng = random.Random(3)
+    colours = [0x05, 0x1C, 0x9E, 0x9A, 0x1E, 0x9F, 0x81, 0x95, 0x96, 0x97, 0x9C]
+    stream = bytearray([0x93])
+    for _ in range(p.NESP_TERM_ROWS - 1):
+        for _ in range(p.NESP_TERM_COLUMNS - 1):
+            stream += bytes((rng.choice(colours), rng.randrange(0xA1, 0xC0)))
+        stream.append(0x0D)
+    start = len(s.c.frames)
+    s.stick.term_feed(bytes(stream))
+    s.run_until(lambda: differences(s.ppu(), Shown(s.stick)) == [], frames=3000)
+    frames = s.c.frames[start + 1:]
+    frames_are_good(s, frames)
+    assert sum(len(frame.exram_writes) for frame in frames) > 100
+    assert s.c.exram != start_exram()
 
 
 def test_text_is_shown(nesterm):
@@ -62,7 +71,7 @@ def test_text_is_shown(nesterm):
     s.feed(b"Welcome to the NESterm BBS!\r\n\r\nLogin: ")
     s.settle()
     assert s.differences() == []
-    assert s.c.oam[4 + 3] == 8 + 6 * s.terminal.column
+    assert s.c.oam[3] == 8 + 6 * s.terminal.column     # the cursor, sprite 0
 
 
 def test_text_that_scrolls_as_a_bbs_sends_it(nesterm):
@@ -88,7 +97,7 @@ def test_text_that_scrolls_as_a_bbs_sends_it(nesterm):
 
 
 def test_a_full_screen_takes_so_many_frames(nesterm):
-    """A figure for the plan: one exchange a frame, after the split."""
+    """A figure for the plan: one exchange a frame."""
     s = nesterm()
     s.settle()
     text = ("".join(chr(0x21 + (row + column) % 94) for column in range(40))
@@ -120,32 +129,44 @@ def test_a_nesp32_that_starts_again_has_the_screen_drawn_again(nesterm):
     assert s.differences() == []
 
 
-def groups(row, table, first, codes, rng, tiles_only=False, draw=3):
+def groups(row, sprites, first, codes, rng, draw=3):
     """A group run: codes, four a group, and for each of its tiles a number
-    and how to draw it, at random; `draw` of the three drawn."""
+    and how to draw it, at random; `draw` of the three drawn. In the ring
+    row's page, named; or the sprites' tiles, not named."""
     assert len(codes) % 4 == 0
-    where = row | (p.NESP_TERM_SECOND if table else 0) | (p.NESP_TERM_TILES_ONLY if tiles_only
-                                                          else 0)
+    where = row | (p.NESP_TERM_SECOND | p.NESP_TERM_TILES_ONLY if sprites else 0)
     out = bytearray((p.NESP_TERM_RUN_GROUP, where, first, len(codes) // 4))
     for at in range(0, len(codes), 4):
         out += bytes(codes[at:at + 4])
         for tile in range(3):
             how = rng.randrange(16) | (p.NESP_TERM_HOW_DRAW if tile < draw else 0)
-            out += bytes((rng.randrange(2, 0xFE), how))
+            out += bytes((rng.randrange(1, 0xFF), how))
     return bytes(out)
+
+
+def palettes(row, first, count, rng):
+    """An ExRAM run: the places' palettes, at random, in their row's page."""
+    page = row // p.NESP_TERM_PAGE_ROWS
+    return bytes((p.NESP_TERM_RUN_EXRAM, row, first, count)) + bytes(
+        page | rng.randrange(4) << 6 for _ in range(count))
 
 
 def test_the_console_draws_every_code_as_the_model_does(rom):
     """The ROM's drawing, called by itself on batches of groups: the PPU's
-    memory it leaves byte for byte the model's (tests/term_ppu.py at the
-    top of nesp32), for each of the 256 codes of each of the three fonts,
-    in both tables, each character's pixels in every choice of planes,
-    tiles drawn or only named, names written or not; and steps. And how
-    long the drawing and the NMI's writes take, for WORK tiles."""
+    and the MMC5's memory it leaves byte for byte the model's
+    (tests/term_ppu.py at the top of nesp32), for each of the 256 codes of
+    each of the three fonts, in every page, each character's pixels in
+    every choice of planes, tiles drawn or only named, the sprites' tiles
+    not named; ExRAM's palettes; and steps. And how long the drawing and
+    the NMI's writes take, for WORK tiles."""
     c = Console(*rom)
+    c.call("mmc5_start")
     c.call("start_screen")
+    c.exram_mode = 2                # ExRAM as RAM: the writes' timing is another test's
     model = Ppu()
     model.vram[:] = c.vram
+    model.chr[:] = c.chr_ram
+    model.exram[:] = c.exram
     reply = c.labels["nesp_rx"] + p.NESP_HEADER
     work = c.labels.get("WORK", 8)          # nesterm.s's WORK, unless built with another
     per_batch = work // 4                       # groups of 3 tiles drawn, and their names
@@ -154,20 +175,21 @@ def test_the_console_draws_every_code_as_the_model_does(rom):
     rng.shuffle(codes)
     batches = []
     at = 0
-    for number, (row, table) in enumerate([(2, 0), (5, 1), (11, 0), (16, 1), (17, 0), (29, 1),
-                                           (0, 0), (14, 1), (15, 1)] * 24):
+    for number, (row, sprites) in enumerate([(2, 0), (5, 1), (11, 0), (16, 0), (17, 0), (29, 0),
+                                             (0, 0), (14, 1), (25, 0), (8, 0)] * 24):
         first = (3 * number) % (p.NESP_TERM_GROUPS - per_batch + 1)
         chunk = [codes[(at + index) % 256] for index in range(4 * per_batch)]
         at += 4 * per_batch
         font = (number // 64) % 3               # 64 batches: every code, in each font
         batches.append(bytes((p.NESP_TERM_RUN_FONT, font))
-                       + groups(row, table, first, chunk, rng, tiles_only=number % 5 == 4))
+                       + groups(row, sprites, first, chunk, rng)
+                       + palettes(row, number % 20, 1 + number % 10, rng))
     # Groups that draw fewer tiles, and more of them a batch.
     batches.append(groups(4, 1, 2, [0x41, 0xC2, 0x20, 0x7E] * 3, rng, draw=1))
     batches.append(groups(7, 0, 0, [0x30, 0x31, 0x32, 0x33] * 3, rng, draw=0))
-    # The mark, where the setup puts it at scroll 0, then steps around the ring.
-    mark = 0x2000 + 32 * (p.NESP_TERM_TOP + p.NESP_TERM_SPLIT - 1) + 31
-    batches.append(bytes((0x20 | mark >> 8, mark & 0xFF, 1, p.NESP_TERM_MARK_TILE)))
+    # ExRAM runs, two in a batch, and a long one.
+    batches.append(palettes(3, 0, 5, rng) + palettes(28, 25, 5, rng))
+    batches.append(palettes(21, 0, 30, rng))
     # Colour sprites: put in slots at random rows, moved up by each step
     # (those it takes above the text hidden), and all hidden at once.
     first, slots = p.NESP_TERM_SPRITE_FIRST, p.NESP_TERM_SPRITES
@@ -182,7 +204,7 @@ def test_the_console_draws_every_code_as_the_model_does(rom):
         return runs
     batches.append(sprites(5))
     for scroll in range(1, p.NESP_TERM_RING + 3):
-        batches.append(groups(scroll % p.NESP_TERM_RING, 1, 0, [0x48, 0x49, 0x21, 0x20], rng)
+        batches.append(groups(scroll % p.NESP_TERM_RING, 0, 0, [0x48, 0x49, 0x21, 0x20], rng)
                        + sprites(scroll % 3)
                        + bytes((p.NESP_TERM_RUN_STEP, scroll % p.NESP_TERM_RING)))
         if scroll == 20:
@@ -198,8 +220,13 @@ def test_the_console_draws_every_code_as_the_model_does(rom):
         start = c.mpu.processorCycles
         c.call("apply")
         longest_apply = max(longest_apply, c.mpu.processorCycles - start)
+        c.memory[c.labels["ex_due"]] = c.byte("ex_ready")   # as the NMI does
+        c.memory[c.labels["ex_ready"]] = 0
+        c.call("palettes")
         model.apply(runs)
-        assert c.vram[:0x2800] == model.vram[:0x2800], number
+        assert c.vram[0x2000:0x2800] == model.vram[0x2000:0x2800], number
+        assert c.chr_ram == model.chr, number
+        assert c.exram == model.exram, number
         assert c.byte("scroll_y") == 8 * model.scroll, number
         oam = 0x200                     # nesterm.s's oam (an equate, not a label)
         for slot in range(first, 64):
@@ -209,6 +236,4 @@ def test_the_console_draws_every_code_as_the_model_does(rom):
             else:
                 assert sprite == model.oam[slot], (number, slot)
     print("WORK %d: drawing %d cycles, the NMI's writes %d" % (work, longest_draw, longest_apply))
-    # The drawing is done between the NMI and the split, on the line before
-    # SPLIT_LINE: from the vblank's start, less the NMI.
-    assert longest_draw < (VBLANK_CYCLES + (SPLIT_LINE - 1) * LINE_CYCLES) / 2
+    assert longest_draw < DRAW_MOST
