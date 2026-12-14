@@ -118,7 +118,7 @@ typedef struct {
     char host[NESP_TERM_HOST_MAX];
     uint16_t port;
     uint8_t protocol;               /* NESP_TERM_TELNET or _RAW */
-    uint8_t emulation;              /* NESP_TERM_PETSCII or _ASCII */
+    uint8_t emulation;              /* NESP_TERM_PETSCII, _ASCII, _ASCII80 or _ANSI80 */
     bool lower;                     /* not used: the BBS chooses PETSCII's set; kept so
                                      * that the settings kept keep their size */
 } nesp_term_entry_t;
@@ -525,6 +525,14 @@ typedef struct {
 /* What the terminal makes of the bytes that come (nesp_term_t's emulation). */
 #define NESP_TERM_PETSCII 0         /* a C64's: its cells are screen codes */
 #define NESP_TERM_ASCII 1           /* CR, LF, BS and FF, and printable ASCII */
+#define NESP_TERM_ASCII80 2         /* the same at 80 columns, in the wide font */
+#define NESP_TERM_ANSI80 3          /* ANSI as BBSes use it, CP437, at 80 columns */
+#define NESP_TERM_EMULATIONS 4
+/* The most columns a line of the terminal has: the wide font's. A
+ * terminal of 40 uses the first 40 of each line. */
+#define NESP_TERM_WIDTH_MAX NESP_TERM_COLUMNS_WIDE
+#define NESP_TERM_ANSI_PARAMS 8     /* an ANSI sequence's numbers kept */
+#define NESP_TERM_ANSWER_MAX 32     /* what the terminal answers the server, waiting to go */
 
 
 /* The connection, as the terminal has it. */
@@ -592,6 +600,7 @@ typedef struct {
     /* The frame the cursor's line was last drawn in a batch: taken back
      * with a batch that did not reach the console, as the rest is. */
     uint32_t typing_drawn;
+    bool cursor_wide;               /* its cursor's tile is the wide font's, 3 pixels */
 } nesp_term_place_t;
 
 #define NESP_TERM_PLACES (NESP_TERM_RING * NESP_TERM_TILE_COLUMNS)   /* the text's, by ring row */
@@ -631,9 +640,9 @@ typedef struct {
     uint8_t font;
     uint32_t line;
     uint32_t stamp;
-    uint8_t codes[NESP_TERM_COLUMNS];
-    uint8_t colours[NESP_TERM_COLUMNS];
-    uint8_t raw[NESP_TERM_COLUMNS];     /* the terminal's colour bytes, as they were */
+    uint8_t codes[NESP_TERM_WIDTH_MAX];
+    uint8_t colours[NESP_TERM_WIDTH_MAX];
+    uint8_t raw[NESP_TERM_WIDTH_MAX];   /* the terminal's colour bytes, as they were */
     uint8_t colour[NESP_TERM_TILE_COLUMNS][2];
     uint8_t count[NESP_TERM_TILE_COLUMNS][2];
 } nesp_term_counted_t;
@@ -646,8 +655,11 @@ typedef struct {
      * NESP_TERM_REVERSED for reversed. The lines on the screen are top to
      * top + 24, and the screen's worth before them is kept too, for a
      * console behind; line n in cells[n % NESP_TERM_LINES]. */
-    uint8_t cells[NESP_TERM_LINES][NESP_TERM_COLUMNS];
-    uint8_t colours[NESP_TERM_LINES][NESP_TERM_COLUMNS];    /* each cell's, a C64's 0 to 15 */
+    uint8_t cells[NESP_TERM_LINES][NESP_TERM_WIDTH_MAX];
+    /* Each cell's colour: PETSCII's a C64's, 0 to 15; ANSI's its
+     * foreground (0 to 15, bold the bright eight) and background (0 to 7)
+     * << 4 (term.c's ANSI_*). */
+    uint8_t colours[NESP_TERM_LINES][NESP_TERM_WIDTH_MAX];
     uint32_t top;
     /* Clears of the screen so far, and the line at the top at the last: the
      * console's screen is cleared when it shows that line, before what
@@ -683,6 +695,23 @@ typedef struct {
     bool locked;
     bool reversed;
     uint8_t colour;
+    /* ANSI's: a sequence part way (term.c's ANSI_*), its numbers so far, and
+     * its private mark ('?' and the like, 0 for none); what comes is drawn
+     * in (ANSI's attributes: colours, bold, reversed); the cursor kept (ESC
+     * 7, CSI s); a character put in the last column, the cursor waiting
+     * there for the next to wrap. And what the terminal answers the server
+     * (where its cursor is, what it is), for the connection to send. */
+    uint8_t ansi_state;
+    uint8_t ansi_count;
+    uint8_t ansi_private;
+    uint16_t ansi_params[NESP_TERM_ANSI_PARAMS];
+    uint8_t ansi_attr;
+    uint8_t saved_row;
+    uint8_t saved_column;
+    uint8_t saved_attr;
+    bool wrap_waits;
+    uint8_t answer[NESP_TERM_ANSWER_MAX];
+    uint8_t answer_len;
     /* Text that has come and not yet gone to the terminal: it goes only
      * as far as the lines kept for the console reach, so that the console
      * shows every line, however far behind. */
@@ -716,8 +745,8 @@ typedef struct {
     uint32_t fed;                   /* bytes fed to the terminal, in all */
     /* The terminal's text, kept while the look-ahead plays the waiting
      * text over it. */
-    uint8_t ahead_keep_cells[NESP_TERM_LINES][NESP_TERM_COLUMNS];
-    uint8_t ahead_keep_colours[NESP_TERM_LINES][NESP_TERM_COLUMNS];
+    uint8_t ahead_keep_cells[NESP_TERM_LINES][NESP_TERM_WIDTH_MAX];
+    uint8_t ahead_keep_colours[NESP_TERM_LINES][NESP_TERM_WIDTH_MAX];
     /* The last colours chosen, and a key of what they were chosen from. */
     uint32_t colour_key;
     uint8_t colour_palettes[4][3];

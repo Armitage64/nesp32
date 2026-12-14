@@ -1363,6 +1363,26 @@ bool host_term_colours(host_t *host, uint8_t *colours)
     return true;
 }
 
+/* The terminal's 25 lines at their full width (NESP_TERM_WIDTH_MAX): cells
+ * and colours, each 25 rows of 80; and the cursor's row and column, and
+ * whether a character waits in the last column for the next to wrap. */
+bool host_term_wide(host_t *host, uint8_t *cells, uint8_t *colours, uint8_t *state)
+{
+    const nesp_term_screen_t *screen = host->stick.term.screen;
+    if (screen == NULL) {
+        return false;
+    }
+    for (unsigned row = 0; row < NESP_TERM_ROWS; row++) {
+        unsigned line = (screen->top + row) % NESP_TERM_LINES;
+        memcpy(cells + row * NESP_TERM_WIDTH_MAX, screen->cells[line], NESP_TERM_WIDTH_MAX);
+        memcpy(colours + row * NESP_TERM_WIDTH_MAX, screen->colours[line], NESP_TERM_WIDTH_MAX);
+    }
+    state[0] = screen->row;
+    state[1] = screen->column;
+    state[2] = screen->wrap_waits;
+    return true;
+}
+
 uint8_t host_term_petscii_key(uint8_t key, bool ctrl, bool alt)
 {
     return nesp_term_petscii_key(key, ctrl, alt);

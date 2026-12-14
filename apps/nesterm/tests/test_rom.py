@@ -6,7 +6,7 @@ import random
 
 import nesp_proto as p
 from console import VBLANK_CYCLES, Console
-from term_ppu import TEXT_TOP, Ppu, differences, start_exram
+from term_ppu import TEXT_TOP, Ppu, Terminal, differences, start_exram
 from test_term_petscii import Shown
 from wire import ms
 
@@ -306,3 +306,82 @@ def test_the_console_draws_every_code_as_the_model_does(rom):
                 assert sprite == model.oam[slot], (number, slot)
     print("WORK %d: drawing %d cycles, the NMI's writes %d" % (work, longest_draw, longest_apply))
     assert longest_draw < DRAW_MOST
+
+
+def wide_groups(row, first, codes, rng):
+    """A group run at the wide font: codes, eight a group, which are
+    reversed at random, and for each of its tiles a number and how (its
+    planes, LEFT_0 and LEFT_1), drawn or only named, at random."""
+    assert len(codes) % 8 == 0
+    out = bytearray((p.NESP_TERM_RUN_GROUP, row, first, len(codes) // 8))
+    for at in range(0, len(codes), 8):
+        out += bytes(codes[at:at + 8]) + bytes((rng.randrange(256),))
+        for _ in range(3):
+            how = rng.randrange(4) | (p.NESP_TERM_HOW_DRAW if rng.randrange(4) else 0)
+            out += bytes((rng.randrange(1, 0xFF), how))
+    return bytes(out)
+
+
+def test_the_console_draws_wide_groups_as_the_model_does(rom):
+    """The ROM's drawing of TERM_FONT_WIDE's groups of 8, by itself: the
+    PPU's memory it leaves byte for byte the model's, for each of the 256
+    codes, reversed and not, in every page and in each choice of planes;
+    and how long it takes."""
+    c = Console(*rom)
+    c.call("mmc5_start")
+    c.call("start_screen")
+    c.exram_mode = 2
+    model = Ppu()
+    model.vram[:] = c.vram
+    model.chr[:] = c.chr_ram
+    model.exram[:] = c.exram
+    reply = c.labels["nesp_rx"] + p.NESP_HEADER
+    rng = random.Random(80)
+    codes = list(range(256)) * 2
+    rng.shuffle(codes)
+    longest_draw = longest_apply = 0
+    for number in range(1, 160):
+        row = rng.randrange(p.NESP_TERM_RING)
+        first = rng.randrange(p.NESP_TERM_GROUPS - 1)
+        chunk = [codes[(16 * number + index) % len(codes)] for index in range(16)]
+        runs = bytes((p.NESP_TERM_RUN_FONT, p.NESP_TERM_FONT_WIDE)) + wide_groups(row, first, chunk,
+                                                                                  rng)
+        c.memory[reply - 1] = 1 + len(runs)
+        c.memory[reply:reply + 1 + len(runs)] = bytes((number & 0xFF,)) + runs
+        c.memory[c.labels["staged"]] = 1
+        start = c.mpu.processorCycles
+        c.call("draw")
+        longest_draw = max(longest_draw, c.mpu.processorCycles - start)
+        start = c.mpu.processorCycles
+        c.call("apply")
+        longest_apply = max(longest_apply, c.mpu.processorCycles - start)
+        model.apply(runs)
+        assert c.vram[0x2000:0x2800] == model.vram[0x2000:0x2800], number
+        assert c.chr_ram == model.chr, number
+    print("wide, 2 groups: drawing %d cycles, the NMI's writes %d" % (longest_draw, longest_apply))
+    assert longest_draw < DRAW_MOST
+
+
+def test_ascii80_text_is_shown_and_how_fast(nesterm):
+    """ASCII/80 through the firmware: 80 columns in the wide font, the
+    cursor 3 pixels a column; a full screen's frames."""
+    s = nesterm()
+    s.stick.term_emulation(2)
+    s.terminal = Terminal(80)
+    s.settle()
+    s.feed(b"Welcome to the NESterm BBS, now at eighty columns: " * 2 + b"\r\n\r\nLogin: ")
+    s.settle()
+    assert s.differences() == []
+    assert s.c.oam[3] == 8 + 3 * s.terminal.column
+    text = ("".join(chr(0x21 + (row + column) % 94) for column in range(80))
+            for row in range(24))
+    start = len(s.c.frames)
+    s.feed(b"\x0c" + "\r\n".join(text).encode())
+    frames = s.settle()
+    assert s.differences() == []
+    frames_are_good(s, s.c.frames[start + 1:])
+    longest = max(frame.nmi_cycles for frame in s.c.frames[start + 1:])
+    print("a full screen of 80 columns in %d frames; the longest NMI %d cycles"
+          % (frames, longest))
+    assert longest < VBLANK_CYCLES
+    assert frames < 300

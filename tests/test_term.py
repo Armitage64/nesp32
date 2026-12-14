@@ -36,7 +36,7 @@ class Console:
         reply = self.stick.ask(TERM, p.NESP_TERM_WRITES, request)
         assert reply.ok, reply
         assert len(reply.payload) <= 1 + self.room
-        assert work_of(reply.payload[1:]) <= self.work
+        assert work_of(reply.payload[1:], self.ppu.font) <= self.work
         return reply.payload
 
     def step(self, lose=False):

@@ -82,7 +82,7 @@ def test_the_settings_screen_comes_first(session):
     assert session.stick.term_menu_on
     assert session.line("Host").startswith("> Host")
     assert session.line("Port").rstrip().endswith("23")
-    assert session.line("Terminal").rstrip().endswith("PETSCII")
+    assert session.line("Terminal").rstrip().endswith("PETSCII/40")
     assert session.line("Connect") is not None
     assert any(line.startswith("Phone book") for line in session.screen())
 
@@ -362,3 +362,30 @@ def test_a_speed_kept_that_is_gone_is_maximum_and_the_book_is_kept(session, stic
     fresh = Session(other)
     assert fresh.line("Speed").rstrip().endswith("Maximum")
     assert any("bbs.example:23 PETSCII" in line for line in fresh.screen())
+
+
+def test_the_terminal_line_and_80_columns_told_to_the_server(session):
+    """PETSCII/40, ASCII/40, ASCII/80 and ANSI/80, Left and Right; leaving
+    at another width tells the server (NAWS) and draws in the wide font."""
+    from term_bbs import DO, NAWS, SB
+    online(session)
+    session.bbs.command(DO, NAWS)
+    session.frames(2)
+    assert (SB, bytes([NAWS, 0, 40, 0, 25])) in session.bbs.take_heard()
+    session.press(SELECT)
+    session.choose("Terminal")
+    names = []
+    for _ in range(4):
+        session.type(p.NESP_KEY_RIGHT)
+        names.append(session.line("Terminal").split()[-2])     # between < and >
+    assert names == ["ASCII/40", "ASCII/80", "ANSI/80", "PETSCII/40"]
+    session.type(p.NESP_KEY_LEFT)
+    assert "ANSI/80" in session.line("Terminal")
+    session.press(B)
+    assert not session.stick.term_menu_on
+    session.frames(10)
+    assert (SB, bytes([NAWS, 0, 80, 0, 25])) in session.bbs.take_heard()
+    session.bbs.send(b"\x1b[2J\x1b[3;70Hwide")
+    session.frames(60)                  # a page after a clear is held while it may still come
+    assert session.console.ppu.font == p.NESP_TERM_FONT_WIDE
+    assert read_screen(session.console.ppu, wide=True)[2][69:73] == "wide"

@@ -238,7 +238,7 @@ nothing done on the nesp32.
 | `$14` | WEATHER | the weather at a place, as rows for the screen | done |
 | `$15` | BSKY | Bluesky: an account's posts as lines, and favorites | done |
 | `$16` | TAPE | Family BASIC's data recorder: programs and screens kept as files | done |
-| `$18` | TERM | NESterm: a terminal's screen, as characters for the console to draw and writes to its PPU | a telnet or raw TCP terminal, PETSCII or ASCII, in colour |
+| `$18` | TERM | NESterm: a terminal's screen, as characters for the console to draw and writes to its PPU | a telnet or raw TCP terminal: PETSCII or ASCII at 40 columns, in colour; ASCII or ANSI at 80, in one colour |
 | `$80`-`$FF` | | experiments and other people's | |
 
 Multi-byte numbers are low byte first, except the CRC.
@@ -1728,7 +1728,8 @@ name of nothing is `%20`. A board that keeps no files answers FAILED.
 ### TERM `$18`: NESterm's screen
 
 The screen of [NESterm](../apps/nesterm), a terminal for bulletin boards:
-40 by 25 characters of 6 by 8 pixels in the console's CHR RAM, on an MMC5
+40 by 25 characters of 6 by 8 pixels (or 80 by 25 of 3 by 8, in the wide
+font) in the console's CHR RAM, on an MMC5
 with 32 KB of it, in the MMC5's extended attributes' mode (each place of
 the nametable has its page of tiles and its palette in ExRAM). The nesp32
 has the terminal, and a copy of what the console's screen shows; the
@@ -1781,7 +1782,7 @@ font, and makes the writes in its vblank. How the screen is laid out is in
 | `$C0` | the scroll: the row of the nametable's ring at the top of the screen, 0 to 29 |
 | `$C1` | the cursor sprite: its X and Y, as OAM has them; Y `$FF` for none |
 | `$C2` | groups: the ring's row; or that, with `TERM_SECOND` (`$80`) and `TERM_TILES_ONLY` (`$40`), for sprites' tiles, in the sprites' page and without names; the first group, 0 to 9; `COUNT`; then `TERM_GROUP_BYTES` (10) for each group: 4 codes, then for each of its 3 tiles its number and how it is drawn |
-| `$C3` | the font: the groups after it are drawn from it, `TERM_FONT_UPPER` (PETSCII's upper case and graphics), `_LOWER` (its lower and upper case) or `_ASCII`. The console starts with `_UPPER` |
+| `$C3` | the font: the groups after it are drawn from it, `TERM_FONT_UPPER` (PETSCII's upper case and graphics), `_LOWER` (its lower and upper case), `_ASCII`, or `_WIDE` (CP437 in 3 by 8, for 80 columns: its groups are 8 characters, below). The console starts with `_UPPER` |
 | `$C4` | a step: the row of the ring at the top of the screen, one on from where it was. The console clears the names of the row leaving the top |
 | `$C6` | a colour sprite: its slot, `TERM_SPRITE_FIRST` (1) to 63, and its 4 OAM bytes (Y, tile, attributes, X). The console takes it into its sprites as it draws the batch, so that the vblank that makes the batch's writes shows it. A step (`$C4`) moves every colour sprite up 8 pixels, and hides those it takes above the text (Y under `8 * TERM_TOP + 7`) |
 | `$C7` | every colour sprite hidden (a clear) |
@@ -1797,7 +1798,16 @@ font, and makes the writes in its vblank. How the screen is laid out is in
   writes the group's three names unless the run is `TERM_TILES_ONLY`. A
   tile without `TERM_HOW_DRAW` is one the page has already, and is only
   named. A code is a character of the font the last `$C3` named, with
-  `TERM_REVERSED` (bit 7) for the character reversed. The tiles are the
+  `TERM_REVERSED` (bit 7) for the character reversed.
+
+  At `TERM_FONT_WIDE` a group is `TERM_GROUP_WIDE_BYTES` (15): 8 codes, all
+  256 of them CP437's characters, then a byte with bit n set if code n is
+  reversed, then the 3 tiles' numbers and hows. Each character is 3
+  pixels wide: tile 0 has the first two and two pixels of the third, tile
+  1 its last, the fourth, the fifth and one pixel of the sixth, tile 2
+  the rest. A wide tile is in one colour: its how's `TERM_HOW_LEFT_0` and
+  `_LEFT_1` are its planes, and `_RIGHT_*` are not used. There are no
+  sprites' tiles at the wide font. The tiles are the
   nesp32's to hand out, 1 to `$FE` of each page: 0 is the blank, and the
   sprites' page's `$FF` the cursor's.
 - **Colour sprites** show the colours a tile's place's palette lacks: a
