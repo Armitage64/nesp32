@@ -105,7 +105,8 @@ MIN_ROOTS = 100  # Mozilla's list has about 120; an empty or truncated file is n
 # The HTTPS servers the firmware and the programs on the cartridge name: the services' (firmware/), the update
 # check's (main/update.c and nes/cart/update.inc), NPR's stations (apps/npr/tools/gen_screen.py) and the HTTPS sample
 # program's (samplecode/https). refresh.py checks each against a new list. KUSC's address sends the fetch on to a
-# numbered *.live.streamtheworld.com, which changes, so it is not here.
+# numbered *.live.streamtheworld.com, which changes, so it is not here. Nor is the host a Zophar's Domain game's zip
+# is fetched from (zophar.c takes the address from the page; fi.zophar.net when last seen), so it is not here.
 HOSTS = [
     "nesp32.retrobits.tv",
     "nesp32-rendezvous.retrobits.workers.dev",
@@ -126,6 +127,7 @@ HOSTS = [
     "stream.radioparadise.com",
     "ice2.somafm.com",
     "raw.githubusercontent.com",
+    "www.zophar.net",
 ]
 # Where test_hosts_are_every_https_server_the_firmware_and_npr_name looks: C, C++ and Python sources for any
 # https:// address, and the NES programs' assembly (.s, .inc, .asm) for one inside a "string" (so not in a ; comment).
