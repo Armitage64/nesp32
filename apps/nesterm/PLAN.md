@@ -63,7 +63,10 @@ a firmware after it.
   and 1200, 2026-12-14): the look-ahead made again when a picture comes 2.7 to 4.9 ms,
   otherwise some 60 us; the slowest tick 17.0 ms at 2400 and 18.6 at
   1200 (16.3 at Maximum: the look-ahead and the search in one batch);
-  no exchange lost or batch sent again in some 7,800 requests.
+  no exchange lost or batch sent again in some 7,800 requests. Seen
+  there by Armitage64: at both, the colours stayed put as each picture
+  was drawn, and it all looked good. Not tried: a BBS that is itself
+  slow (the test BBS sends a picture at once).
 - **Complex art over the tiles, and MMC5** (2026-12-13 and 14): 12 of a
   test BBS's 16 pictures need more tiles than the two tables have, and
   their last rows showed scrambled. NESterm is now an MMC5 ROM, which ran
