@@ -26,7 +26,8 @@ The figures, for each screen:
   `nes_colours` in term.c), of all lit pixels (a pixel of a character's,
   in its colour; a black one is lit too, in black);
 - dE: how far what the NES shows is from what the C64 shows, as the eye
-  sees it (CIEDE2000, VICE's palette against Mesen's NES palette), the
+  sees it (CIEDE2000, the C64's palette against an NES palette, Mesen's
+  unless --nes-palette says another), the
   mean over lit pixels; "floor" is that mean were every pixel its own
   colour, the part that is `nes_colours`' alone; "far" is the share of lit
   pixels more than 10 apart;
@@ -73,14 +74,37 @@ FAR = 10                            # dE past which a pixel is far from its colo
 # term.c's TIME_*: those of the colours' choosing.
 TIMES = {"head": 10, "plan": 11, "tally": 21, "search": 22, "pick": 23}
 
-# Mesen's NES palette (its default, as its settings have it).
-NES_RGB = [int(word, 16) for word in """
+
+def rgb_table(text):
+    values = [int(word, 16) for word in text.split()]
+    assert len(values) == 64
+    return [(value >> 16, value >> 8 & 255, value & 255) for value in values]
+
+
+# NES palettes: Mesen's default (as its settings have it); and the MiSTer
+# NES core's (rtl/video.sv), its default, Kitrinx's, and FirebrandX's
+# Smooth.
+NES_PALETTES = {
+    "mesen": rgb_table("""
 666666 002A88 1412A7 3B00A4 5C007E 6E0040 6C0600 561D00 333500 0B4800 005200 004F08 00404D 000000 000000 000000
 ADADAD 155FD9 4240FF 7527FE A01ACC B71E7B B53120 994E00 6B6D00 388700 0C9300 008F32 007C8D 000000 000000 000000
 FFFEFF 64B0FF 9290FF C676FF F36AFF FE6ECC FE8170 EA9E22 BCBE00 88D800 5CE430 45E082 48CDDE 4F4F4F 000000 000000
 FFFEFF C0DFFF D3D2FF E8C8FF FBC2FF FEC4EA FECCC5 F7D8A5 E4E594 CFEF96 BDF4AB B3F3CC B5EBF2 B8B8B8 000000 000000
-""".split()]
-NES_RGB = [(value >> 16, value >> 8 & 255, value & 255) for value in NES_RGB]
+"""),
+    "kitrinx": rgb_table("""
+666666 01247B 1B1489 39087C 520257 5C0725 571300 472300 2D3300 0E4000 004500 004124 003456 000000 000000 000000
+ADADAD 2759C9 4845DB 6F34CA 922B9B A1305A 9B4018 885400 686700 3E7A00 1B8213 0D7C57 136C99 000000 000000 000000
+FFFFFF 78ABFF 9897FF C086FF E27DEF F281AF ED916D DBA43B BDB825 92CB33 6DD463 5ECEA8 65BEEA 525252 000000 000000
+FFFFFF CADBFF D8D2FF E7CCFF F4C9F9 FACBDF F7D2C4 EEDAAF E1E3A5 D0EBAB C2EEBF BDEBDB C0E4F7 B8B8B8 000000 000000
+"""),
+    "fbx": rgb_table("""
+6A6D6A 001380 1E008A 39007A 550056 5A0018 4F1000 3D1C00 253200 003D00 004000 003924 002E55 000000 000000 000000
+B9BCB9 1850C7 4B30E3 7322D6 951FA9 9D285C 983700 7F4C00 5E6400 227700 027E02 007645 006E8A 000000 000000 000000
+FFFFFF 68A6FF 8C9CFF B586FF D975FD E377B9 E58D68 D49D29 B3AF0C 7BC211 55CA47 46CB81 47C1C5 4A4D4A 000000 000000
+FFFFFF CCEAFF DDDEFF ECDAFF F8D7FE FCD6F5 FDDBCF F9E7B5 F1F0AA DAFAA9 C9FFBC C3FBD7 C4F6F6 BEC1BE 000000 000000
+"""),
+}
+NES_RGB = NES_PALETTES["mesen"]     # --nes-palette chooses
 
 
 def nes_colours():
@@ -441,7 +465,12 @@ def main():
     parser.add_argument("--images", action="store_true")
     parser.add_argument("--detail", action="store_true")
     parser.add_argument("--json", help="the figures, kept in this file")
+    parser.add_argument("--nes-palette", choices=sorted(NES_PALETTES), default="mesen",
+                        help="the NES's colours as which emulator shows them (default mesen; "
+                        "kitrinx and fbx are the MiSTer's)")
     args = parser.parse_args()
+    global NES_RGB
+    NES_RGB = NES_PALETTES[args.nes_palette]
     load_firmware(args.build or os.path.join(args.out, "lib"))
     to_nes = nes_colours()
     refs = references(args.files, os.path.join(args.out, "ref"))

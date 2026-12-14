@@ -480,10 +480,14 @@ _Static_assert(CANDIDATE_COLOURS * (CANDIDATE_COLOURS - 1) * (CANDIDATE_COLOURS 
 
 /* A C64's 16 colours, as the NES's nearest: black, white, red, cyan,
  * purple, green, blue, yellow, orange, brown, light red, dark grey, grey,
- * light green, light blue, light grey. */
+ * light green, light blue, light grey. Nearest as the eye sees them
+ * (CIEDE2000), a C64's colours as colodore has them against the mean of
+ * three NES palettes (Mesen's, and the MiSTer's Kitrinx and FirebrandX
+ * Smooth), each pair of colours kept at least half as far apart as on a
+ * C64 (apps/nesterm/PLAN.md, "Colour reproduction"). */
 static const uint8_t nes_colours[16] = {
-    0x0F, 0x30, 0x16, 0x2C, 0x14, 0x1A, 0x12, 0x28,
-    0x27, 0x17, 0x26, 0x2D, 0x00, 0x2A, 0x21, 0x10,
+    0x0F, 0x30, 0x16, 0x2C, 0x14, 0x2A, 0x02, 0x38,
+    0x17, 0x07, 0x26, 0x2D, 0x00, 0x3A, 0x11, 0x10,
 };
 
 /* And as a C64 shows them, for which is nearer. */
