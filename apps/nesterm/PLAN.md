@@ -17,7 +17,7 @@ Not yet: the tile fallback (colour proper's step 3), ANSI and VT100
 (phase 7), the cartridge (phase 8), 80 columns and SSH (the stretch
 goals), and the messages the ROM shows before the nesp32 answers.
 
-### Where it stands, and next (2026-12-11)
+### Where it stands, and next (2026-12-13)
 
 Branch `nesterm`, pushed; no pull request yet (it needs a line in
 `CHANGELOG.md` under Unreleased, and `make test` and `make test-apps
@@ -49,10 +49,20 @@ a firmware after it.
   read from a table made with the fonts (`term_font_counts`): the
   slowest tick from 27 ms to some 12, exchanges lost from 0.5 in 100 to
   1 in some 4,800. Judged fast enough; what is left is in `README.md`.
+- **Connect starts on a clean screen** (2026-12-13): the last call's
+  screen, and its text still waiting, are no longer drawn before the new
+  BBS's. Tested on the computer.
+- **Colours at a Speed setting chosen from the page ahead** (2026-12-13):
+  at 1200 and 2400 baud the colours changed far more than at Maximum
+  (seen in Mesen); now the palettes and the sprites are chosen from the
+  page the text held back will leave ("Colour proper", "A page held back
+  by the Speed setting"). In Mesen it looked much better. Not yet on the
+  board, nor its time there.
 - **To do**, in `README.md`, "Not done": the tile fallback; a real NES;
   messages before the nesp32 answers; the background's colour as a
-  setting; what is left of the long ticks; ANSI, VT100, 80 columns, SSH,
-  the cartridge.
+  setting; what is left of the long ticks; colours that change while
+  art scrolls, and with a BBS that is itself slow; ANSI, VT100, 80
+  columns, SSH, the cartridge.
 - **Speed-ups weighed and not done**: rendering off in the top border's
   lines, for a longer vblank (the most, and the most risk); the row
   crossing the split given the same tile numbers in both tables (up to
@@ -1157,6 +1167,37 @@ on hardware):
   the board (the same day, "Where it stands"): the palettes' searches
   and the pixels' counting made faster, choosing and counting exactly as
   before, the slowest tick down to some 12 ms; not split over ticks.
+- **A page held back by the Speed setting** (2026-12-13): at 1200 and
+  2400 baud the BBS's page came at network speed and waited on the
+  nesp32, going to the terminal 2 to 4 characters a frame. The hold
+  after a clear ends when the network is quiet, so it ended with little
+  of the page on the terminal, and the palettes were chosen from its
+  first lines and again as the rest went. Now, while text waits and the
+  console shows the terminal's screen, the nesp32 plays the waiting text
+  over a copy of the terminal (`look_ahead` in `term.c`), as far as the
+  next clear, scroll or change of character set, and the background
+  palettes and the sprites' palettes and places are chosen from that
+  page; the lines are still drawn from the terminal as it is. Made again
+  only when a clear, a scroll, a wipe or new text after it changes it:
+  4 to 59 times a capture, at most 28 us each on this computer. 6 KB
+  more of the screen's memory (78 to 84 KB). Pixels drawn that changed
+  colour, RapidFire's captures, the BBS sending at once (simulation):
+
+  | | Maximum | 1200, before | after | 2400, before | after |
+  |---|---|---|---|---|---|
+  | rf2 | 524 | 13,506 | 556 | 11,529 | 556 |
+  | rapidfire-3k | 124 | 23,431 | 404 | 28,654 | 1,460 |
+  | rf4-3k | 846 | 19,317 | 750 | 18,914 | 499 |
+  | rf5-3k | 124 | 36,491 | 8,092 | 43,462 | 7,308 |
+
+  Background palettes alone from the page ahead left a tile drawn in
+  its nearest colour and changed when a sprite palette took its colour
+  later: the sprites are planned from it too. What is left is mostly art
+  longer than the screen, which scrolls and ends the look-ahead; the
+  whole captures, art scrolling on, change as much at Maximum (rf4
+  302,100 pixels; 280,447 at 2400). A BBS that is itself slow (fed 4
+  bytes a frame at Maximum) leaves nothing waiting to look at, and
+  changes exactly as before (rf2 11,083, rf5-3k 40,662).
 
 ## ANSI, later
 

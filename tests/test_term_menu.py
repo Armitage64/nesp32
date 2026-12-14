@@ -6,7 +6,7 @@ import nesp
 import nesp_proto as p
 import pytest
 from term_bbs import Bbs
-from term_ppu import read_screen
+from term_ppu import differences, read_screen
 from test_term import Console
 from test_term_petscii import Shown, petscii
 
@@ -289,6 +289,36 @@ def test_arrows_round_a_setting_left_and_right_change(session):
     session.choose("Host")
     assert session.line("Host").rstrip() == "> Host"
     assert not any("<" in line for line in session.screen())
+
+
+@pytest.mark.parametrize("speed", [2, 3])         # 1200 and 2400 baud
+def test_a_page_held_back_by_the_speed_is_drawn_in_its_colours_once(session, speed):
+    """At 1200 and 2400 baud on the MiSTer, colours changed far more than
+    at Maximum: the page came at once and went to the terminal a few
+    characters a frame, its palettes chosen from its first lines and again
+    as the rest went. Now they are chosen from the page the text waiting
+    will leave: nothing drawn changes colour, and all of it comes."""
+    from test_term_colour import colourful_lines, recoloured
+    session.choose("Speed")
+    for _ in range(speed):
+        session.type(p.NESP_KEY_RIGHT)
+    session.type(p.NESP_KEY_ESCAPE)
+    stick, console = session.stick, session.console
+    assert not stick.term_menu_on
+    session.screen()
+    stick.term_feed(bytes([0x93]) + b"".join(colourful_lines(5)))
+    picture = console.ppu.picture()
+    quiet = 0
+    for frame in range(3000):
+        drew = console.step()
+        session.bbs.tick()
+        after = console.ppu.picture()
+        assert recoloured(picture, after, console.ppu.background) == 0, frame
+        picture = after
+        quiet = 0 if drew else quiet + 1
+        if quiet > 120:
+            break
+    assert differences(console.ppu, Shown(stick)) == []
 
 
 def test_speed_offers_maximum_and_300_to_2400(session):
