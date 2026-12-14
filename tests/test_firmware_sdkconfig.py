@@ -7,9 +7,11 @@ or an option ESP-IDF renames or stops knowing, which Kconfig passes over
 
 - FreeRTOS and the ring buffer in IRAM, for the link task's path through a
   request (sdkconfig.defaults).
-- On the ESP32-S3s, Mbed TLS's memory from PSRAM (upstream's
-  CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC): in the chip's own RAM, with Bluetooth
-  on, a TLS handshake did not fit.
+- On the ESP32-S3s, Mbed TLS's memory from PSRAM
+  (CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC): in the chip's own RAM, with Bluetooth
+  on, a TLS handshake did not fit. This needs PSRAM that malloc or heap_caps
+  can reach, not one that is only memory-mapped: ESP-IDF then drops the
+  setting without a warning and falls back to internal memory.
 - On the StickC Plus2, Mbed TLS's memory as ESP-IDF leaves it: internal.
 - TLS as a client only, without renegotiation, and only the elliptic curves
   in use.
@@ -75,6 +77,11 @@ S3 = {
     "CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC": "y",
     "CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC": "n",
     "CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC": "n",
+    # EXTERNAL_MEM_ALLOC depends on PSRAM in use and reachable by malloc or
+    # heap_caps (SPIRAM_USE_MALLOC or SPIRAM_USE_CAPS_ALLOC, either): with
+    # SPIRAM_USE_MEMMAP, ESP-IDF drops it and takes INTERNAL_MEM_ALLOC.
+    "CONFIG_SPIRAM": "y",
+    "CONFIG_SPIRAM_USE_MEMMAP": "n",
 }
 PLUS2 = {
     "CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC": "n",
@@ -89,6 +96,7 @@ OFF_BY_DEFAULT = {"CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC", "CONFIG_MBEDTLS_EXTERNAL_M
                   "CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC", "CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC",
                   "CONFIG_MBEDTLS_IRAM_8BIT_MEM_ALLOC",
                   "CONFIG_MBEDTLS_TLS_SERVER_AND_CLIENT", "CONFIG_MBEDTLS_TLS_SERVER_ONLY",
+                  "CONFIG_SPIRAM_USE_MEMMAP",
                   "CONFIG_MBEDTLS_SSL_PROTO_TLS1_3", "CONFIG_MBEDTLS_SSL_VARIABLE_BUFFER_LENGTH"}
 
 SET = re.compile(r"^(CONFIG_\w+)=(.*)$")
@@ -211,6 +219,10 @@ MUTANTS = {
                                            "CONFIG_MBEDTLS_TLS_SERVER_ONLY=y"),
     "the S3s on custom memory after PSRAM's": (
         "esp32s3", "sdkconfig.defaults.esp32s3", None, "CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC=y"),
+    "PSRAM as a memory map only": ("esp32s3", "sdkconfig.defaults.esp32s3", None,
+                                   "CONFIG_SPIRAM_USE_MEMMAP=y"),
+    "PSRAM turned off": ("esp32s3-generic", "sdkconfig.defaults.esp32s3", None,
+                         "CONFIG_SPIRAM=n"),
     "the Plus2 on custom memory": ("esp32", "sdkconfig.defaults.esp32", None,
                                    "CONFIG_MBEDTLS_CUSTOM_MEM_ALLOC=y"),
     "TLS 1.3": ("esp32s3", "sdkconfig.defaults", None, "CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y"),
