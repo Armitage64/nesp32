@@ -58,7 +58,14 @@ a firmware after it.
   page the text held back will leave ("Colour proper", "A page held back
   by the Speed setting"). In Mesen it looked much better. Not yet on the
   board, nor its time there.
-- **To do**, in `README.md`, "Not done": the tile fallback; a real NES;
+- **Complex art over the tiles, and MMC5** (2026-12-13 and 14): 12 of a
+  test BBS's 16 pictures need more tiles than the two tables have, and
+  their last rows showed scrambled. NESterm goes to the MMC5, which ran
+  32 KB of CHR RAM and its extended attributes on the N8 clone and the
+  MiSTer: a tile for every place and a palette for every tile ("MMC5",
+  under "Colour"). Planned, not built; the test ROMs are
+  `nes/chr_test.s`.
+- **To do**, in `README.md`, "Not done": MMC5; a real NES;
   messages before the nesp32 answers; the background's colour as a
   setting; what is left of the long ticks; colours that change while
   art scrolls, and with a BBS that is itself slow; ANSI, VT100, 80
@@ -100,7 +107,7 @@ a firmware after it.
 | 6 | Colour, version 1: a colour a square of 16 by 16 | the computer, Mesen, the MiSTer (not good enough) |
 | 6 | Colour proper, steps 1 and 2: up to 3 colours a square and 12 a screen | the computer, py65, Mesen, the MiSTer (good) |
 | 6 | Colour sprites: the colours a square's palette lacks | the computer, py65, Mesen, the MiSTer (good) |
-| 6 | Colour proper, step 3: the fallback for a screen over a table's tiles | not built |
+| 6 | Colour proper, step 3: the fallback for a screen over a table's tiles | not built; MMC5 planned in its place |
 
 ## What has been learned
 
@@ -1199,6 +1206,83 @@ on hardware):
   bytes a frame at Maximum) leaves nothing waiting to look at, and
   changes exactly as before (rf2 11,083, rf5-3k 40,662).
 
+### MMC5: a tile for every place, a palette for every tile (planned)
+
+**Why.** Complex art showed its last 5 to 10 rows scrambled on the
+MiSTer (2026-12-13, a test BBS of 16 C64 pictures). TERM's screen was
+right: fed the same pictures, its characters and colours were byte for
+byte those VICE's C64 printed. The tiles were not: 12 of the 16 need
+more than a table holds (the Christmas picture 166 and 340, where the
+tables have 253 and 251; Fly Agaric 550 in all, where both have 504), at
+any split, and the places that find no tile show what they had (step 3's
+fallback, not built). The fallback would cost colour, a colour a square
+in the rows it takes. Armitage64 chose fidelity, even at the price of a
+mapper and a cartridge of NESterm's own (2026-12-13).
+
+**What the flash cartridges give**, measured with `nes/chr_test.s`
+(`make chr-test`: a ROM for each mapper that writes 32 banks of 1 KB of
+CHR RAM, all of them, then reads each back, and shows a square for each,
+green or red), 2026-12-13 and 14:
+
+| Mapper | Everdrive N8 clone (a real NES) | MiSTer | Mesen |
+|---|---|---|---|
+| 4, MMC3, 32 KB of CHR RAM asked for | 8 KB | 32 KB, the IRQ's switch | 32 KB, the IRQ's switch |
+| 4, MMC3, 32 KB of CHR ROM written to | not written | | not written |
+| 30, UNROM 512 | not run | | 32 KB |
+| 5, MMC5 | 32 KB, extended attributes | 32 KB, extended attributes | 32 KB, extended attributes |
+| 69, Sunsoft FME-7 | 32 KB, the IRQ's switch | 32 KB, the IRQ's switch | 32 KB, the IRQ's switch |
+| 28, Action 53 | 32 KB | | 32 KB |
+| 1, MMC1 | 4 KB | | 32 KB |
+| 64, RAMBO-1 | some banks | | 32 KB |
+| 118, TxSROM | 1 KB | | 32 KB |
+
+The N8 clone's mappers are those its SD card has: 0, 1, 2, 4, 5, 9, 19,
+22, 24, 28, 32, 33, 64, 65, 69 and 118.
+
+**MMC5's extended attributes** (ExRAM in mode 1): each place of the
+nametable has a byte of ExRAM, its 4 KB page of tiles (6 bits) and its
+palette (2). With 32 KB of CHR RAM that is 8 pages, 2,048 tiles, for the
+text's 750 places, and a palette for each tile of 8 by 8 where now each
+square of 16 by 16 has one. So:
+
+- **No screen is over the tiles**: every place can have a tile of its
+  own. The fallback is not needed, and the split goes: no sprite 0, no
+  mark, no row crossing it as text scrolls, no table for each half. The
+  link's routines are not interrupted, as no IRQ is needed.
+- **More colour.** Four palettes of three still, but each tile takes
+  its own. Lit pixels in their own colour, the 16 pictures, four greedy
+  palettes and no sprites (`colour_budget.py`'s search, a palette a
+  square and a palette a tile; the computer only): 88.2% a square,
+  94.5% a tile; the Christmas picture 86.3% and 95.1%, Girl Power Up
+  70.9% and 85.7%. The colour sprites add to either.
+- **ExRAM takes writes only while the screen is drawn**, in mode 1: a
+  write in the vblank writes 0 (nesdev's wiki). Tried, with the top row's
+  bytes written in the NMI and in lines 18 to 28: in the NMI they did
+  not take, on the N8 clone, the MiSTer and in Mesen alike; in the
+  picture they did, on all three. So the console writes a batch's
+  palettes and pages outside the vblank, which leaves the vblank to the
+  tiles and names. A place's name (in the vblank) and its page (in the
+  picture) then change a frame apart, and a name in another page's
+  table is another tile for that frame: a place changing page goes by
+  its blank tile (tile 0 blank in every page), or keeps its page. Not
+  yet tried: ExRAM put in mode 2, as RAM, in the vblank, written, and
+  back to 1, which would change all three at once at some vblank time.
+- **Tiles are drawn through the 1 KB banks** of the sprites' set
+  ($5120-$5127), which the extended attributes do not use: a bank chosen
+  for the drawing in the vblank, and the sprites' banks put back after.
+- **What changes**: the ROM's header and setup, its drawing (a group's
+  tiles anywhere in 2,048; the ExRAM writes; no split), the firmware's
+  tile handing out (pages rather than tables, the crossing row gone),
+  its palettes (a choice for each tile), the tests' model of the PPU,
+  and the tests' py65 console, which needs the MMC5's banks and ExRAM.
+- **Where it runs**: flash cartridges with an MMC5 (the N8 clone tried;
+  the N8 Pro has one too) and the MiSTer. No MMC5 is made any more, so
+  not a cartridge of its own in plastic. The test ran on the N8 clone in
+  a real NES; NESterm itself has not.
+- **nesp32's cartridge** could follow: MMC5's 32 KB mode of PRG is what
+  the MMC1's is to the NROM programs now ("The cartridge, later").
+  Not decided.
+
 ## ANSI, later
 
 - An ANSI interpreter (cursor addressing, erase, SGR's colours and
@@ -1330,6 +1414,10 @@ link's routines anyway.
 
 To try first, before the cartridge changes: SUROM on the flash cartridges
 people use, on the MiSTer and in Mesen.
+
+Since then (2026-12-14): NESterm needs the MMC5 ("MMC5", under
+"Colour"), whose 32 KB mode of PRG would carry the NROM programs as the
+MMC1's does. Whether the cartridge follows is not decided.
 
 ## Not done, and not planned yet
 

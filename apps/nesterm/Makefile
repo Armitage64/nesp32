@@ -2,6 +2,8 @@
 #
 #   make                         build/nesterm.nes
 #   make test
+#   make chr-test                build/chr_test_<mapper>.nes: does a cartridge
+#                                give 32 KB of CHR RAM (nes/chr_test.s)
 
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 BUILD ?= build
@@ -16,7 +18,7 @@ ROM_SIZE := 16400   # 16-byte header + 16 KB PRG, and CHR RAM
 NESP := $(NESP_BUILD)/nesp.stamp
 SOURCES := nes/nesterm.s
 
-.PHONY: all verify test clean fonts FORCE
+.PHONY: all verify test clean fonts chr-test FORCE
 
 all: $(ROM)
 
@@ -50,6 +52,26 @@ $(BUILD)/nesterm.o: $(SOURCES) $(NESP_LIB) $(BUILD)/link.inc $(NESP) $(BUILD)/fo
 $(ROM): $(BUILD)/nesterm.o nes/nrom128.cfg
 	ld65 -C nes/nrom128.cfg -o $@ -Ln $(BUILD)/nesterm.labels \
 		--dbgfile $(BUILD)/nesterm.dbg -m $(BUILD)/nesterm.map $<
+
+# The CHR RAM test, one ROM for each mapper: build/chr_test_<n>.nes.
+CHR_TEST_MAPPERS := 1 4 5 28 64 69 118
+CHR_TESTS := $(foreach m,$(CHR_TEST_MAPPERS),$(BUILD)/chr_test_$(m).nes)
+
+chr-test: $(CHR_TESTS) $(BUILD)/chr_test_5v.nes $(BUILD)/chr_test_5r.nes
+
+# MMC5's extended attributes written in the vblank (v) and while the
+# screen is drawn (r).
+$(BUILD)/chr_test_5v.nes: nes/chr_test.s nes/chr_test.cfg | $(BUILD)
+	ca65 -D MAPPER=5 -D EXWRITE=1 -o $(BUILD)/chr_test_5v.o $<
+	ld65 -C nes/chr_test.cfg -o $@ $(BUILD)/chr_test_5v.o
+
+$(BUILD)/chr_test_5r.nes: nes/chr_test.s nes/chr_test.cfg | $(BUILD)
+	ca65 -D MAPPER=5 -D EXWRITE=2 -o $(BUILD)/chr_test_5r.o $<
+	ld65 -C nes/chr_test.cfg -o $@ $(BUILD)/chr_test_5r.o
+
+$(BUILD)/chr_test_%.nes: nes/chr_test.s nes/chr_test.cfg | $(BUILD)
+	ca65 -D MAPPER=$* -o $(BUILD)/chr_test_$*.o $<
+	ld65 -C nes/chr_test.cfg -o $@ $(BUILD)/chr_test_$*.o
 
 verify: $(ROM)
 	test "$$(wc -c < $(ROM) | tr -d ' ')" = "$(strip $(ROM_SIZE))" && \
