@@ -27,10 +27,10 @@ The figures, for each screen:
   in its colour; a black one is lit too, in black);
 - dE: how far what the NES shows is from what the C64 shows, as the eye
   sees it (CIEDE2000, the C64's palette against an NES palette, Mesen's
-  unless --nes-palette says another), the
+  unless --nes-palette says another: kitrinx or fbx, the MiSTer's), the
   mean over lit pixels; "floor" is that mean were every pixel its own
-  colour, the part that is `nes_colours`' alone; "far" is the share of lit
-  pixels more than 10 apart;
+  colour, the part that is `nes_colours`' alone; "far" is the share of
+  lit pixels more than 10 apart;
 - why each wrong pixel is wrong: its colour in no palette ("none"), or
   not in its place's ("place"); and, of those, why no sprite gave it: the
   sprite palettes lack the colour ("spal"), the row's 7 sprites are taken
@@ -38,9 +38,13 @@ The figures, for each screen:
   "nearest", the mean dE of the wrong pixels from their own NES colour,
   which is the nearest colour's choice;
 - the search's profile: places lit (tiles of 8 by 8 with a lit pixel),
-  places alike (the same pixels by colour, as the search scores them),
-  colours (the candidates the search takes are the 10 most used), and the
-  sets of three tried.
+  places alike (the same pixels by colour), colours (term.c's
+  CANDIDATE_COLOURS most used are the candidates), the sets of three
+  tried, and colour sprites; and on this computer, in microseconds, the
+  slowest background search and sprite planning while the screen was
+  made (term.c's "palettes searched" and "sprites planned").
+
+--apart prints term.c's colour_apart, made from its nes_colours.
 
 --images writes DIR/NAME.png for each screen: the C64's (VICE's frame),
 NESterm's were every pixel its own NES colour, NESterm's as shown, and
@@ -73,6 +77,7 @@ CLR = 0x93
 FAR = 10                            # dE past which a pixel is far from its colour
 # term.c's TIME_*: those of the colours' choosing.
 TIMES = {"head": 10, "plan": 11, "tally": 21, "search": 22, "pick": 23}
+CANDIDATES = int(re.search(r"#define CANDIDATE_COLOURS (\d+)", open(TERM_C).read()).group(1))
 
 
 def rgb_table(text):
@@ -380,7 +385,7 @@ def measure(c64, nes, to_nes, detail=False):
     wrong = lit - right
     # The search's profile: places lit, alike, the candidate colours.
     alike = {tuple(sorted(tally.items())) for tally in place_tally.values()}
-    candidates = min(10, len(used))
+    candidates = min(CANDIDATES, len(used))
     figures = {
         "differ": differ, "lit": lit, "right": right, "wrong": wrong, "stray": stray,
         "de": de / lit if lit else 0, "floor": floor / lit if lit else 0,
