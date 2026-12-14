@@ -87,14 +87,16 @@ enum {
     TIME_PUMP, TIME_HEAD, TIME_PLAN, TIME_SPRITES, TIME_LINES, TIME_STEP, TIME_CURSOR,
     TIME_STEPS,
     /* The head's parts: the setup, the clears, the font; and the colours'
-     * pixels counted, tallied by place, the palettes searched for, and
-     * each place's palette picked. */
-    TIME_SETUP, TIME_CLEAR, TIME_FONT, TIME_COUNT, TIME_TALLY, TIME_SEARCH, TIME_PICK,
+     * look-ahead made, pixels counted, tallied by place, the palettes
+     * searched for, and each place's palette picked. */
+    TIME_SETUP, TIME_CLEAR, TIME_FONT, TIME_AHEAD, TIME_COUNT, TIME_TALLY, TIME_SEARCH,
+    TIME_PICK, TIME_PARTS
 };
+_Static_assert(TIME_PARTS <= NESP_TERM_TIMES, "term->slowest has a place for each");
 /* The parts of a batch's making, timed while it is made. */
 enum { MADE_HEAD, MADE_PLAN, MADE_SPRITES, MADE_LINES, MADE_STEP, MADE_CURSOR, MADE_STEPS,
-       MADE_SETUP, MADE_CLEAR, MADE_FONT, MADE_COUNT, MADE_TALLY, MADE_SEARCH, MADE_PICK,
-       MADE_PARTS };
+       MADE_SETUP, MADE_CLEAR, MADE_FONT, MADE_AHEAD, MADE_COUNT, MADE_TALLY, MADE_SEARCH,
+       MADE_PICK, MADE_PARTS };
 static uint32_t (*part_clock)(void *ctx);   /* NULL: not timed */
 static void *part_ctx;
 static uint32_t part_spent[MADE_PARTS];
@@ -918,6 +920,8 @@ static void colours_wanted(nesp_term_screen_t *screen, uint8_t palettes[4][3],
     const nesp_term_console_t *console = &screen->console;
     uint32_t from = part_now();
     look_ahead(screen);
+    part_done(MADE_AHEAD, from);
+    from = part_now();
     uint32_t key = screen->ahead_on ? screen->ahead_view_key : counts_key(screen);
     part_done(MADE_COUNT, from);
     key = key_of(key, console->at.palettes, sizeof(console->at.palettes));
@@ -2680,7 +2684,8 @@ static size_t pump_and_make(nesp_term_t *term, unsigned part, uint8_t *out, size
         [MADE_HEAD] = TIME_HEAD, [MADE_PLAN] = TIME_PLAN, [MADE_SPRITES] = TIME_SPRITES,
         [MADE_LINES] = TIME_LINES, [MADE_STEP] = TIME_STEP, [MADE_CURSOR] = TIME_CURSOR,
         [MADE_STEPS] = TIME_STEPS, [MADE_SETUP] = TIME_SETUP, [MADE_CLEAR] = TIME_CLEAR,
-        [MADE_FONT] = TIME_FONT, [MADE_COUNT] = TIME_COUNT, [MADE_TALLY] = TIME_TALLY,
+        [MADE_FONT] = TIME_FONT, [MADE_AHEAD] = TIME_AHEAD, [MADE_COUNT] = TIME_COUNT,
+        [MADE_TALLY] = TIME_TALLY,
         [MADE_SEARCH] = TIME_SEARCH, [MADE_PICK] = TIME_PICK,
     };
     for (unsigned index = 0; index < MADE_PARTS; index++) {
@@ -3667,9 +3672,11 @@ static void watch(nesp_term_t *term, uint32_t now_ms)
         hal->watch(hal->ctx, line);
         snprintf(line, sizeof(line),
                  "term head: most a batch spent on setup %lu us, clears %lu, font %lu; colours: "
-                 "pixels counted %lu, tallied %lu, palettes searched %lu, places picked %lu",
+                 "look-ahead %lu, pixels counted %lu, tallied %lu, palettes searched %lu, "
+                 "places picked %lu",
                  (unsigned long)t[TIME_SETUP], (unsigned long)t[TIME_CLEAR],
-                 (unsigned long)t[TIME_FONT], (unsigned long)t[TIME_COUNT],
+                 (unsigned long)t[TIME_FONT], (unsigned long)t[TIME_AHEAD],
+                 (unsigned long)t[TIME_COUNT],
                  (unsigned long)t[TIME_TALLY], (unsigned long)t[TIME_SEARCH],
                  (unsigned long)t[TIME_PICK]);
         hal->watch(hal->ctx, line);

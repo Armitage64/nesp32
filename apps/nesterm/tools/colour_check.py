@@ -76,7 +76,7 @@ COLUMNS, ROWS, TILES = 40, 25, 30
 CLR = 0x93
 FAR = 10                            # dE past which a pixel is far from its colour
 # term.c's TIME_*: those of the colours' choosing.
-TIMES = {"head": 10, "plan": 11, "tally": 21, "search": 22, "pick": 23}
+TIMES = {"head": 10, "plan": 11, "ahead": 20, "tally": 22, "search": 23, "pick": 24}
 CANDIDATES = int(re.search(r"#define CANDIDATE_COLOURS (\d+)", open(TERM_C).read()).group(1))
 
 
