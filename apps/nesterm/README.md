@@ -113,7 +113,9 @@ not on the settings screen.
   came, the board's slowest tick (1 exchange in some 1,200 lost). Made
   faster on 2026-12-14 (on this computer from 215 to some 50 us), and
   the colours made nearer a C64's (`PLAN.md`, "Colour reproduction and
-  the palettes' search"); not yet timed or seen on a board.
+  the palettes' search"). On the StickS3 (2026-12-14): the search at
+  most 11.6 ms, the slowest tick 16.3 ms, no exchange lost in some
+  6,900.
 - Messages before the nesp32 answers (`NO ANSWER FROM THE NESP32`, `THE
   NESP32 NEEDS AN UPDATE`, `NESTERM NEEDS A BLUETOOTH KEYBOARD`): the
   screen stays blank.

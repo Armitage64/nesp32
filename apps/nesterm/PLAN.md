@@ -1541,7 +1541,15 @@ set, measured.
 - **Judged** by Armitage64 from the side-by-side images (2026-12-14):
   good. The 15 pictures are the set: a good representation of complex
   full-screen PETSCII, so RapidFire's screens are not needed.
-- **Not yet**: the board's time; the pictures seen on the MiSTer (yellow
+- **The board's time** (StickS3 on the MiSTer with SNAC, the test BBS's
+  pictures, 16 of them, 2026-12-14): the search at most 11.6 ms (was
+  37), the sprites' planning at most 3.8 ms, the slowest tick 16.3 ms
+  (was 40); no exchange lost or batch sent again in some 6,900
+  requests (was 1 in some 1,200). The board took some 230 times this
+  computer's time, not 170: what is left of the search is its passes
+  over the places, whose state is in PSRAM. Just over the 10 ms aimed
+  at; the rest of the slowest tick is the lines' making (up to 9.2 ms).
+- **Not yet**: the pictures seen on the MiSTer (yellow
   $38 is paler than a C64's); the palettes and sprites chosen
   together (the wrong pixels left are mostly sprites not placed: all 63
   taken, or a tile's two colours in two sprite palettes).
