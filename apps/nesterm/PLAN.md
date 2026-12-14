@@ -14,7 +14,7 @@ settings screen, their PETSCII art right in colour, little of it
 changing colour as it is drawn, at a good speed at Speed's Maximum;
 "everything worked perfectly" once the board's time was cut (below).
 Since 2026-12-14 an MMC5 ROM, for complex art whose last rows showed
-wrong (tested on the computer and in Mesen, not yet on the MiSTer).
+wrong: works well on the MiSTer with SNAC and a StickS3.
 Not yet: ANSI and VT100
 (phase 7), the cartridge (phase 8), 80 columns and SSH (the stretch
 goals), and the messages the ROM shows before the nesp32 answers.
@@ -67,10 +67,11 @@ a firmware after it.
   MiSTer: a tile for every place and a palette for every tile ("MMC5",
   under "Colour"). Built, and tested on the computer and py65; in Mesen
   through the bridge, calling the test BBS itself, every one of its
-  pictures drawn to the bottom of the screen right (Armitage64,
-  2026-12-14). Not yet on the board, the MiSTer or the N8 clone. The
-  test ROMs are `nes/chr_test.s`.
-- **To do**, in `README.md`, "Not done": MMC5 on the board; a real NES;
+  pictures drawn to the bottom of the screen right; then on the MiSTer
+  with SNAC and a StickS3, where it works well (Armitage64, 2026-12-14).
+  Not yet with NESterm on the N8 clone in a real NES, and the board's
+  time not measured. The test ROMs are `nes/chr_test.s`.
+- **To do**, in `README.md`, "Not done": the MMC5's time on the board; a real NES;
   messages before the nesp32 answers; the background's colour as a
   setting; what is left of the long ticks; colours that change while
   art scrolls, and with a BBS that is itself slow; ANSI, VT100, 80
@@ -1360,7 +1361,10 @@ square of 16 by 16 has one. So:
 - **In Mesen with the test BBS** (Armitage64, 2026-12-14, through the
   bridge, the firmware's code on this computer): all 16 pictures drawn
   to the bottom of the screen right.
-- **Not yet**: the board and the consoles. TERM's state on the board
+- **On the MiSTer with SNAC and a StickS3** (Armitage64, 2026-12-14):
+  works well.
+- **Not yet**: NESterm on the N8 clone in a real NES, and the board's
+  time measured. TERM's state on the board
   grows from some 96 KB to 195 KB (in the StickS3's PSRAM), and the
   copies of the console's state it makes in a tick from some 10 KB to 39
   KB each; and the palettes' search has up to 750 places where it had
