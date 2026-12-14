@@ -104,12 +104,16 @@ not on the settings screen.
 
 ## Not done
 
-- The MMC5's time on the board and a real NES: built for art over
-  NROM's tiles (12 of a test BBS's 16 C64 pictures needed more than 504,
-  and their last rows showed scrambled), it works well on the MiSTer
-  with SNAC and a StickS3 (`PLAN.md`, "MMC5"). The board's time (TERM's
-  state is twice the size) is not measured, and NESterm has not run on
-  the N8 clone in a real NES.
+- The MMC5 on a real NES: built for art over NROM's tiles (12 of a
+  test BBS's 16 C64 pictures needed more than 504, and their last rows
+  showed scrambled), it works well on the MiSTer with SNAC and a
+  StickS3 (`PLAN.md`, "MMC5"); NESterm has not run on the N8 clone in
+  a real NES.
+- The palettes' search on the board: up to 37 ms when a picture comes,
+  with a palette for each of up to 750 places (it was up to 10 ms by
+  square), the board's slowest tick; 1 exchange in some 1,200 lost.
+  Next, with the colours measured against a C64's (`PLAN.md`, "Colour
+  reproduction and the palettes' search").
 - Messages before the nesp32 answers (`NO ANSWER FROM THE NESP32`, `THE
   NESP32 NEEDS AN UPDATE`, `NESTERM NEEDS A BLUETOOTH KEYBOARD`): the
   screen stays blank.
@@ -126,8 +130,9 @@ not on the settings screen.
   (`PLAN.md`, "More colour, and colours that hold").
 - The look-ahead on the board: its time there, and a look on the
   MiSTer (simulation and Mesen only).
-- The board's ticks still reach some 12 ms while colour art comes
-  (StickS3 on the MiSTer with SNAC, 2026-12-11), down from 27 ms, and a
+- Before the MMC5 (2026-12-11; since then, the search above): the
+  board's ticks still reached some 12 ms while colour art came
+  (StickS3 on the MiSTer with SNAC), down from 27 ms, and a
   request during one waits. Exchanges lost were 0.5 in 100 before and
   1 in some 4,800 after. Judged fast enough. Measured with TERM's own
   timing in the log (`PLAN.md`, "For looking at the board"), in a
