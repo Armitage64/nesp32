@@ -2,6 +2,7 @@
 #
 #   make                         build/nesterm.nes
 #   make test
+#   make wide-test               build/wide_test.nes: can 80 columns be read
 #   make chr-test                build/chr_test_<mapper>.nes: does a cartridge
 #                                give 32 KB of CHR RAM (nes/chr_test.s)
 
@@ -18,7 +19,7 @@ ROM_SIZE := 32784   # 16-byte header + 32 KB PRG, and CHR RAM
 NESP := $(NESP_BUILD)/nesp.stamp
 SOURCES := nes/nesterm.s
 
-.PHONY: all verify test clean fonts chr-test FORCE
+.PHONY: all verify test clean fonts chr-test wide-test FORCE
 
 all: $(ROM)
 
@@ -72,6 +73,17 @@ $(BUILD)/chr_test_5r.nes: nes/chr_test.s nes/chr_test.cfg | $(BUILD)
 $(BUILD)/chr_test_%.nes: nes/chr_test.s nes/chr_test.cfg | $(BUILD)
 	ca65 -D MAPPER=$* -o $(BUILD)/chr_test_$*.o $<
 	ld65 -C nes/chr_test.cfg -o $@ $(BUILD)/chr_test_$*.o
+
+# The 80-column test: build/wide_test.nes, still screens of text 3 and 4
+# pixels wide (nes/wide_test.s), and build/wide-test/*.png of them.
+wide-test: $(BUILD)/wide_test.nes
+
+$(BUILD)/wide_test.bin: tools/wide_test.py $(wildcard fonts/cp437-*.txt) | $(BUILD)
+	$(PYTHON) tools/wide_test.py $@ --png $(BUILD)/wide-test
+
+$(BUILD)/wide_test.nes: nes/wide_test.s nes/wide_test.cfg $(BUILD)/wide_test.bin
+	ca65 --bin-include-dir $(BUILD) -o $(BUILD)/wide_test.o $<
+	ld65 -C nes/wide_test.cfg -o $@ $(BUILD)/wide_test.o
 
 verify: $(ROM)
 	test "$$(wc -c < $(ROM) | tr -d ' ')" = "$(strip $(ROM_SIZE))" && \
