@@ -114,8 +114,6 @@ not on the settings screen.
   faster on 2026-12-14 (on this computer from 215 to some 50 us), and
   the colours made nearer a C64's (`PLAN.md`, "Colour reproduction and
   the palettes' search"); not yet timed or seen on a board.
-- A second set of pictures to measure the colours on: RapidFire's
-  screens were captured once (2026-12-10) and are gone.
 - Messages before the nesp32 answers (`NO ANSWER FROM THE NESP32`, `THE
   NESP32 NEEDS AN UPDATE`, `NESTERM NEEDS A BLUETOOTH KEYBOARD`): the
   screen stays blank.
