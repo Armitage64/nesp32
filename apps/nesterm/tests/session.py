@@ -10,11 +10,12 @@ should be by a Terminal there, fed the same text as the nesp32.
 import nesp
 import nesp_proto as p
 from console import Console
-from term_ppu import Ppu, Terminal, differences
+from term_ppu import Ppu, Terminal, differences, glyph
 from wire import link
 
 PPUCTRL_ON = 0x88
 QUIET_FRAMES = 8                    # with no new batch: the nesp32 has nothing more
+MESSAGE_ROWS = (11, 13)             # the text's rows a message has (nesterm.s's MESSAGE_ROW)
 
 
 class Session:
@@ -24,6 +25,7 @@ class Session:
         self.stick.term_demo(demo)
         self.stick.term_settings_first(False)     # the terminal at once, not the settings
         self.stick.term_emulation(1)     # ASCII: the test's Terminal is a plain one
+        self.stick.kbd_state = p.NESP_KEYBOARD_CONNECTED   # no message about one
         self.terminal = Terminal()
 
     def run(self, frames=1):
@@ -78,3 +80,21 @@ class Session:
 
     def differences(self):
         return differences(self.ppu(), self.terminal)
+
+    def message(self):
+        """The ROM's message before the nesp32 takes over: its two lines,
+        read from the screen in the upper case font, stripped."""
+        glyphs = {}
+        for code in range(0x40):
+            rows = glyph(code, p.NESP_TERM_FONT_UPPER)
+            shape = tuple(bool(rows[y] & 0x80 >> x) for y in range(8) for x in range(6))
+            glyphs.setdefault(shape, chr(code + 0x40) if 1 <= code <= 26 else chr(code))
+        lit = self.ppu().lit()
+        lines = []
+        for row in MESSAGE_ROWS:
+            line = ""
+            for column in range(p.NESP_TERM_COLUMNS):
+                shape = tuple(lit[8 * row + y][6 * column + x] for y in range(8) for x in range(6))
+                line += glyphs.get(shape, "?")
+            lines.append(line.strip())
+        return lines

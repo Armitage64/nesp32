@@ -74,7 +74,12 @@ what the screen made of it.
 ## Using it
 
 A Bluetooth keyboard paired with the nesp32 (in nesp32's Setup, on a
-StickS3). NESterm starts at its settings screen:
+StickS3). NESterm starts at its settings screen. Before the nesp32
+answers, the screen says why, if it takes long: `NO ANSWER FROM THE
+NESP32` (none for a second), `THE NESP32 NEEDS AN UPDATE` (a firmware
+with no TERM), or `NESTERM NEEDS A BLUETOOTH KEYBOARD` (none paired, or a
+board with no Bluetooth), which Start passes over: the settings screen
+and a BBS's art need none.
 
 | Settings screen | Keyboard | Controller |
 |---|---|---|
@@ -109,11 +114,8 @@ not on the settings screen.
   showed scrambled), it works well on the MiSTer with SNAC and a
   StickS3 (`PLAN.md`, "MMC5"); NESterm has not run on the N8 clone in
   a real NES.
-- Messages before the nesp32 answers (`NO ANSWER FROM THE NESP32`, `THE
-  NESP32 NEEDS AN UPDATE`, `NESTERM NEEDS A BLUETOOTH KEYBOARD`): the
-  screen stays blank.
-- The background's colour as a setting. (Colour proper and colour
-  sprites are built: `PLAN.md`, "Colour".)
+- The messages before the nesp32 answers: tested on py65 and seen in
+  Mesen (no answer), not on a console.
 - Colours that change as they come, in two cases (`PLAN.md`, "A page
   held back by the Speed setting"). Art longer than the screen: each
   scroll has the colours chosen again, and drawn text changes colour, at
