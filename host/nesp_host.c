@@ -1339,6 +1339,17 @@ uint8_t host_term_link(const host_t *host)
 
 /* The terminal's screen's colours: each cell's, a C64's 0 to 15, its 25
  * lines of 40. False: no screen yet. */
+/* TERM's slowest of each part of its work since the last call, in
+ * microseconds of this computer's (term.c's TIME_*), up to `most` of them,
+ * and those cleared: how many there are. */
+size_t host_term_slowest(host_t *host, uint32_t *out, size_t most)
+{
+    size_t count = NESP_TERM_TIMES < most ? NESP_TERM_TIMES : most;
+    memcpy(out, host->stick.term.slowest, count * sizeof(*out));
+    memset(host->stick.term.slowest, 0, sizeof(host->stick.term.slowest));
+    return count;
+}
+
 bool host_term_colours(host_t *host, uint8_t *colours)
 {
     const nesp_term_screen_t *screen = host->stick.term.screen;

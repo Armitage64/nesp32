@@ -99,6 +99,8 @@ def library():
         lib.host_term_link.argtypes = [ctypes.c_void_p]
         lib.host_term_screen.restype = ctypes.c_bool
         lib.host_term_screen.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+        lib.host_term_slowest.restype = ctypes.c_size_t
+        lib.host_term_slowest.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
         lib.host_term_colours.restype = ctypes.c_bool
         lib.host_term_colours.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
         lib.host_term_petscii_key.restype = ctypes.c_uint8
@@ -791,6 +793,13 @@ class Stick:
         if not self._lib.host_term_colours(self._host, colours):
             return None
         return [list(colours.raw[at:at + 40]) for at in range(0, 40 * 25, 40)]
+
+    def term_slowest(self):
+        """TERM's slowest of each part of its work since the last call, in
+        microseconds of this computer's, by term.c's TIME_*; cleared."""
+        out = (ctypes.c_uint32 * 64)()
+        count = self._lib.host_term_slowest(self._host, out, 64)
+        return list(out)[:count]
 
     def term_petscii_key(self, key, ctrl=False, alt=False):
         """What a key sends in PETSCII: 0 for nothing."""
