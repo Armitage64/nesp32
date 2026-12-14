@@ -618,8 +618,7 @@ static void place_colours(uint8_t colours[3], uint16_t set)
     }
 }
 
-_Static_assert(CANDIDATE_COLOURS < 16, "a column of the search's tallies is left 0");
-#define NO_CANDIDATE 15             /* the search's column that is always 0 */
+#define NO_CANDIDATE 0xFF           /* a set's place for no colour, and a colour not a candidate */
 
 /* The four palettes' sets of colours to be, from those they are: the
  * palette that gives least (none, if no place needs it) to the set that
@@ -629,7 +628,6 @@ _Static_assert(CANDIDATE_COLOURS < 16, "a column of the search's tallies is left
 static void choose_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
 {
     uint16_t *lit = screen->search_lit;
-    uint16_t *base = screen->search_base;
     unsigned places = 0;
     uint32_t used[16] = {0};
     for (unsigned place = 0; place < NESP_TERM_PLACES; place++) {
@@ -657,15 +655,10 @@ static void choose_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
         top[count++] = (uint8_t)most;
         used[most] = 0;
     }
-    /* Each place's pixels by the candidates, so that a set of three
-     * shows right the sum of three of them (a colour a place has not has
-     * a count of 0). */
-    for (unsigned index = 0; index < places; index++) {
-        uint8_t *own = screen->search_tally[index];
-        memset(own, 0, 16);
-        for (unsigned at = 0; at < count; at++) {
-            own[at] = screen->tally[lit[index]][top[at]];
-        }
+    uint8_t column_of[16];          /* each colour's candidate, NO_CANDIDATE if none */
+    memset(column_of, NO_CANDIDATE, sizeof(column_of));
+    for (unsigned at = 0; at < count; at++) {
+        column_of[top[at]] = (uint8_t)at;
     }
     /* The sets tried, as three columns each: all of three or fewer. */
     uint8_t tried[120][3];
@@ -689,16 +682,23 @@ static void choose_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
             }
         }
     }
+    /* Each place's pixels each palette shows right, kept as the rounds
+     * change one palette at a time. */
+    uint8_t (*shows)[4] = screen->search_shows;
+    for (unsigned index = 0; index < places; index++) {
+        for (unsigned at = 0; at < 4; at++) {
+            shows[index][at] = (uint8_t)(sets[at] ? right_of(screen, lit[index], sets[at]) : 0);
+        }
+    }
     for (unsigned round = 0; round < 4; round++) {
         /* Over the screen, the pixels shown right with each place taking
          * its best of the four, and of all but each. */
         uint32_t all = 0;
         uint32_t but[4] = {0};
         for (unsigned index = 0; index < places; index++) {
-            unsigned right[4];
+            const uint8_t *right = shows[index];
             unsigned best = 0;
             for (unsigned at = 0; at < 4; at++) {
-                right[at] = sets[at] ? right_of(screen, lit[index], sets[at]) : 0;
                 best = right[at] > best ? right[at] : best;
             }
             all += best;
@@ -722,33 +722,73 @@ static void choose_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
             }
         }
         uint32_t without = all - weakest_gives;
-        /* Each place's best of the others, and the set that adds most to
-         * them. */
+        /* The set that adds most to each place's best of the others. What a
+         * set adds to a place depends only on which of the place's colours
+         * it has, and a place has at most two (a tile's two sides): summed
+         * over the places by candidate, and by pair of candidates, a set is
+         * scored from those sums, not place by place. only[x]: what x adds
+         * to places whose one candidate it is; alone[x][y]: x without y, to
+         * places of both; both[x][y] (x < y): the two together. */
+        uint32_t only[CANDIDATE_COLOURS] = {0};
+        uint32_t alone[CANDIDATE_COLOURS][CANDIDATE_COLOURS] = {{0}};
+        uint32_t both[CANDIDATE_COLOURS][CANDIDATE_COLOURS] = {{0}};
         for (unsigned index = 0; index < places; index++) {
-            unsigned most = 0;
+            unsigned place = lit[index];
+            unsigned floor = 0;
             for (unsigned at = 0; at < 4; at++) {
-                if (at != weakest && sets[at]) {
-                    unsigned right = right_of(screen, lit[index], sets[at]);
-                    most = right > most ? right : most;
+                if (at != weakest && shows[index][at] > floor) {
+                    floor = shows[index][at];
                 }
             }
-            base[index] = (uint16_t)most;
+            unsigned have = 0, column[2], pixels[2];
+            for (unsigned bits = screen->present[place]; bits; bits &= bits - 1) {
+                unsigned colour = (unsigned)__builtin_ctz(bits);
+                if (column_of[colour] != NO_CANDIDATE) {
+                    column[have] = column_of[colour];
+                    pixels[have] = screen->tally[place][colour];
+                    have++;
+                }
+            }
+            if (have == 1) {
+                only[column[0]] += pixels[0] > floor ? pixels[0] - floor : 0;
+            } else if (have == 2) {
+                unsigned x = column[0], y = column[1], sum = pixels[0] + pixels[1];
+                alone[x][y] += pixels[0] > floor ? pixels[0] - floor : 0;
+                alone[y][x] += pixels[1] > floor ? pixels[1] - floor : 0;
+                both[x < y ? x : y][x < y ? y : x] += sum > floor ? sum - floor : 0;
+            }
+        }
+        uint32_t row[CANDIDATE_COLOURS];
+        for (unsigned x = 0; x < count; x++) {
+            row[x] = only[x];
+            for (unsigned y = 0; y < count; y++) {
+                row[x] += alone[x][y];
+            }
         }
         uint32_t best = but[weakest];
         uint16_t set = 0;
         for (unsigned at = 0; at < tries; at++) {
-            unsigned a = tried[at][0], b = tried[at][1], c = tried[at][2];
-            uint32_t right = 0;
-            for (unsigned index = 0; index < places; index++) {
-                const uint8_t *own = screen->search_tally[index];
-                unsigned shown = (unsigned)own[a] + own[b] + own[c];
-                right += shown > base[index] ? shown : base[index];
+            /* A set's columns, in order, and NO_CANDIDATE after them. */
+            const uint8_t *in = tried[at];
+            unsigned size = in[1] == NO_CANDIDATE ? 1 : in[2] == NO_CANDIDATE ? 2 : 3;
+            uint32_t right = but[weakest];
+            for (unsigned i = 0; i < size; i++) {
+                right += row[in[i]];
+                for (unsigned j = 0; j < size; j++) {
+                    if (j != i) {
+                        right -= alone[in[i]][in[j]];
+                    }
+                }
+                for (unsigned j = i + 1; j < size; j++) {
+                    right += both[in[i]][in[j]];
+                }
             }
             if (right > best) {
                 best = right;
-                set = (uint16_t)(1u << top[a]);
-                set |= b != NO_CANDIDATE ? (uint16_t)(1u << top[b]) : 0;
-                set |= c != NO_CANDIDATE ? (uint16_t)(1u << top[c]) : 0;
+                set = 0;
+                for (unsigned i = 0; i < size; i++) {
+                    set |= (uint16_t)(1u << top[in[i]]);
+                }
             }
         }
         if (!set || set == sets[weakest] || best <= without
@@ -756,6 +796,9 @@ static void choose_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
             break;
         }
         sets[weakest] = set;
+        for (unsigned index = 0; index < places; index++) {
+            shows[index][weakest] = (uint8_t)right_of(screen, lit[index], set);
+        }
     }
 }
 
@@ -1348,6 +1391,7 @@ static bool send_step(nesp_term_screen_t *screen, batch_t *batch)
 #define SPRITE_RESERVE 64           /* the sprites' page's tiles left for its rows' text */
 #define SPRITE_LEAST 4              /* pixels a sprite must show right */
 #define SPRITE_COLOURS 8            /* the most-wrong colours sprite palettes are made of */
+#define SPRITE_COLUMNS (SPRITE_COLOURS + 1)     /* and the cursor's white, fixed */
 #define HIDDEN 0xFF
 #define SPRITE_TOP (8 * NESP_TERM_TOP - 1)  /* the first row of text's sprites' Y */
 #define SPRITE_BYTES 6              /* a sprite run */
@@ -1479,6 +1523,24 @@ static void choose_sprite_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
         top[colours++] = (uint8_t)most;
         used[most] = 0;
     }
+    /* Each colour a set may have by column: the candidates, then the
+     * fixed colours that are not. */
+    uint8_t column_of[16], colour_at[SPRITE_COLUMNS];
+    memset(column_of, NO_CANDIDATE, sizeof(column_of));
+    unsigned columns = 0;
+    for (unsigned at = 0; at < colours; at++) {
+        column_of[top[at]] = (uint8_t)columns;
+        colour_at[columns++] = top[at];
+    }
+    for (unsigned at = 0; at < 4; at++) {
+        for (unsigned bits = sprite_fixed_set(at); bits; bits &= bits - 1) {
+            unsigned colour = (unsigned)__builtin_ctz(bits);
+            if (column_of[colour] == NO_CANDIDATE) {
+                column_of[colour] = (uint8_t)columns;
+                colour_at[columns++] = (uint8_t)colour;
+            }
+        }
+    }
 /* A listed tile's wrong pixels a set of colours shows right. */
 #define SIDES_IN(index, set)                                                        \
     ((((set) & side_set[index][0]) ? side_count[index][0] : 0u)                     \
@@ -1522,6 +1584,48 @@ static void choose_sprite_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
             base[index] = (uint16_t)most;
             without += most;
         }
+        /* What a set adds to each tile's best of the others, summed by
+         * colour and pair of colours as the background's search does (a
+         * tile's two sides, at most two colours): only[x] what x adds to
+         * tiles of x alone, alone[x][y] x without y to tiles of both,
+         * both[x][y] (x < y) the two together; by column. */
+        uint32_t only[SPRITE_COLUMNS] = {0};
+        uint32_t alone[SPRITE_COLUMNS][SPRITE_COLUMNS] = {{0}};
+        uint32_t both[SPRITE_COLUMNS][SPRITE_COLUMNS] = {{0}};
+        for (unsigned index = 0; index < count; index++) {
+            unsigned floor = base[index], have = 0, column[2], pixels[2];
+            for (unsigned side = 0; side < 2; side++) {
+                if (!side_count[index][side]) {
+                    continue;
+                }
+                unsigned at = column_of[__builtin_ctz(side_set[index][side])];
+                if (at == NO_CANDIDATE) {
+                    continue;
+                }
+                if (have == 1 && column[0] == at) {
+                    pixels[0] += side_count[index][side];
+                    continue;
+                }
+                column[have] = at;
+                pixels[have] = side_count[index][side];
+                have++;
+            }
+            if (have == 1) {
+                only[column[0]] += pixels[0] > floor ? pixels[0] - floor : 0;
+            } else if (have == 2) {
+                unsigned x = column[0], y = column[1], sum = pixels[0] + pixels[1];
+                alone[x][y] += pixels[0] > floor ? pixels[0] - floor : 0;
+                alone[y][x] += pixels[1] > floor ? pixels[1] - floor : 0;
+                both[x < y ? x : y][x < y ? y : x] += sum > floor ? sum - floor : 0;
+            }
+        }
+        uint32_t row[SPRITE_COLUMNS];
+        for (unsigned x = 0; x < columns; x++) {
+            row[x] = only[x];
+            for (unsigned y = 0; y < columns; y++) {
+                row[x] += alone[x][y];
+            }
+        }
         /* The candidates for the weakest: its fixed colours and up to its
          * room of the most-wrong. */
         uint16_t fixed = sprite_fixed_set(weakest);
@@ -1539,11 +1643,36 @@ static void choose_sprite_palettes(nesp_term_screen_t *screen, uint16_t sets[4])
                     set |= (uint16_t)(1u << top[at]);
                 }
             }
-            uint32_t right = 0;
+            unsigned in[4], members = 0;      /* the set's columns, in order */
+            for (unsigned at = 0; at < columns; at++) {
+                if (set & (1u << colour_at[at])) {
+                    in[members++] = at;
+                }
+            }
+            uint32_t right = without;
+            for (unsigned i = 0; i < members; i++) {
+                right += row[in[i]];
+                for (unsigned j = 0; j < members; j++) {
+                    if (j != i) {
+                        right -= alone[in[i]][in[j]];
+                    }
+                }
+                for (unsigned j = i + 1; j < members; j++) {
+                    right += both[in[i]][in[j]];
+                }
+            }
+#ifdef TERM_SEARCH_CHECK
+            uint32_t old = 0;
             for (unsigned index = 0; index < count; index++) {
                 unsigned own = SIDES_IN(index, set);
-                right += own > base[index] ? own : base[index];
+                old += own > base[index] ? own : base[index];
             }
+            if (old != right) {
+                fprintf(stderr, "sprite search: set %04X scored %u, was %u\n", set,
+                        (unsigned)right, (unsigned)old);
+                abort();
+            }
+#endif
             if (right > best) {
                 best = right;
                 best_set = set;

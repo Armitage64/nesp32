@@ -693,12 +693,10 @@ typedef struct {
      * colours it has. */
     uint8_t tally[NESP_TERM_PLACES][16];
     uint16_t present[NESP_TERM_PLACES];
-    /* The palettes' search: the places with anything lit, by number; each
-     * one's pixels by the candidate colours, most used first (the rest 0);
-     * and each one's best of the palettes not being replaced. */
+    /* The palettes' search: the places with anything lit, by number, and
+     * the pixels each of the four palettes shows right in each. */
     uint16_t search_lit[NESP_TERM_PLACES];
-    uint8_t search_tally[NESP_TERM_PLACES][16];
-    uint16_t search_base[NESP_TERM_PLACES];
+    uint8_t search_shows[NESP_TERM_PLACES][4];
     /* The look-ahead: the page the console shows as the text waiting
      * (held back by the Speed setting) will leave it, as far as the next
      * clear, scroll or change of the character set; the background
