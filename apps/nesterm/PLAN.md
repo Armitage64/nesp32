@@ -1363,8 +1363,17 @@ square of 16 by 16 has one. So:
   to the bottom of the screen right.
 - **On the MiSTer with SNAC and a StickS3** (Armitage64, 2026-12-14):
   works well.
-- **Not yet**: NESterm on the N8 clone in a real NES, and the board's
-  time measured. TERM's state on the board
+- **The board's time** (StickS3 on the MiSTer with SNAC, the test BBS's
+  pictures, 2026-12-14): copying the console's state whole, now 39 KB,
+  took 4 to 6 ms in every tick and every reply, and up to 15 exchanges
+  in 120 were lost (1 in some 4,800 before). Copying only the pages of
+  tiles a batch changed (each page stamped when it changes; the same
+  replies as whole copies, byte for byte, on the computer): copies 0.4
+  to 1.7 ms, replies at most 1.3 ms, 1 exchange lost in some 1,200.
+  What is left is the palettes' search: up to 37 ms when a picture
+  comes, where it was up to 10 ms by square; the slowest tick 40 ms.
+- **Not yet**: NESterm on the N8 clone in a real NES, and the palettes'
+  search made faster. TERM's state on the board
   grows from some 96 KB to 195 KB (in the StickS3's PSRAM), and the
   copies of the console's state it makes in a tick from some 10 KB to 39
   KB each; and the palettes' search has up to 750 places where it had
