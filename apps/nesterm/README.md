@@ -121,11 +121,6 @@ not on the settings screen.
   they did at a Speed setting before the look-ahead. Holding the page
   longer, or never changing a colour drawn, were measured and not kept
   (`PLAN.md`, "More colour, and colours that hold").
-- The look-ahead at Speed 2400 and 1200, a look on the MiSTer. Its time
-  on the StickS3 (2026-12-14): the look-ahead made again when a picture comes 2.7 to 4.9 ms,
-  otherwise some 60 us; the slowest tick 17.0 ms at 2400 and 18.6 at
-  1200 (16.3 at Maximum: the look-ahead and the search in one batch);
-  no exchange lost or batch sent again in some 7,800 requests.
 - The board's time with colour art (StickS3 on the MiSTer with SNAC,
   2026-12-14): the slowest tick 16.3 ms, no exchange lost in some
   6,900; judged fast enough. The palettes' search is at most 11.6 ms
