@@ -1538,9 +1538,11 @@ set, measured.
   that looks nearer (6.94 to 6.88; a character can vanish); sprite
   palettes from 15 colours, not 8 (98.11% to 98.20%, planning three
   times as long, Girl Power Up further).
+- **Judged** by Armitage64 from the side-by-side images (2026-12-14):
+  good. The 15 pictures are the set: a good representation of complex
+  full-screen PETSCII, so RapidFire's screens are not needed.
 - **Not yet**: the board's time; the pictures seen on the MiSTer (yellow
-  $38 is paler than a C64's); RapidFire's screens, the second set, are
-  gone and would be captured again; the palettes and sprites chosen
+  $38 is paler than a C64's); the palettes and sprites chosen
   together (the wrong pixels left are mostly sprites not placed: all 63
   taken, or a tile's two colours in two sprite palettes).
 
