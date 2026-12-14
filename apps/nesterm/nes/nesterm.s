@@ -157,7 +157,8 @@ banks_set:    .res 1            ; the banks at $0000 now (apply's)
 ex_ready:     .res 1            ; draw kept ExRAM runs with the page drawn
 ex_due:       .res 1            ; the NMI made that page: its ExRAM runs, this frame
 names:        .res 2            ; the group's first name's address
-glyph:        .res 8            ; the four characters' rows in the font, as pointers
+glyph:        .res 16           ; the characters' rows in the font, as pointers: 4, or 8 wide
+reversed:     .res 8            ; a wide group's: each character's $E0 if reversed, else 0
 tile:         .res 6            ; the three tiles' plane 0 in the page drawn, as pointers
 plane1:       .res 6            ; and their plane 1
 mask0:        .res 3            ; the bits of each tile's row in plane 0: its characters' (TERM_HOW_*)
@@ -1004,7 +1005,13 @@ main_wait:
     sty out
     jmp @run
 @group:
+    lda font_page
+    cmp #NESP_TERM_FONT_WIDE * 8
+    beq @wide
     jsr draw_groups
+    jmp @run
+@wide:
+    jsr draw_wide_groups
     jmp @run
 @exram:                         ; kept for the frame after the NMI that makes the page
     ldy nesp_reply + 1,x        ; the ring row: ExRAM's address, its names' less $2000 - $5C00
@@ -1310,6 +1317,242 @@ main_wait:
     rts
 .endproc
 .assert NESP_TERM_TILES_ONLY = $40, error, "draw_groups tests it with bit"
+
+; A run of groups of TERM_FONT_WIDE's, as draw_groups's: a group is its 8
+; codes, a byte with bit n set if code n is reversed, then its 3 tiles'
+; numbers and hows. Each character is 3 pixels, in bits 7 to 5 of the
+; font's rows, and its 3 tiles are:
+;   tile 0: a | b >> 3 | c >> 6
+;   tile 1: c << 2 | d >> 1 | e >> 4 | f >> 7
+;   tile 2: f << 1 | g >> 2 | h >> 5
+; A tile is in one colour: its how's LEFT_0 and LEFT_1 are its planes.
+.proc draw_wide_groups
+    lda nesp_reply + 1,x        ; the ring row, TERM_SECOND, TERM_TILES_ONLY
+    sta where
+    and #$3F
+    tay
+    lda nesp_reply + 2,x        ; the first group: its names 3 a group on
+    sta joined
+    asl a
+    adc joined                  ; carry clear: under 30
+    adc row_names_lo,y
+    sta names
+    lda row_names_hi,y
+    adc #0
+    sta names + 1
+    lda where
+    and #NESP_TERM_SECOND
+    beq @own_page
+    lda #NO_BANKS               ; the sprites' page, at $1000
+    sta banks
+    lda #$10
+    bne @table
+@own_page:
+    tya                         ; the ring row's page, as banks: (row / 4) * 4
+    and #$FC
+    sta banks
+    lda #0
+@table:
+    sta table_hi
+    lda nesp_reply + 3,x
+    sta count
+    txa
+    clc
+    adc #4
+    sta from
+@group:
+    ldx from
+.repeat 8, c
+    ldy nesp_reply + c,x
+    lda font_lo,y
+    sta glyph + 2 * c
+    lda font_hi,y
+    clc
+    adc font_page
+    sta glyph + 2 * c + 1
+.endrepeat
+    lda nesp_reply + 8,x        ; which are reversed
+.repeat 8, c
+    ldy #0
+    lsr a
+    bcc :+
+    ldy #$E0
+:   sty reversed + c
+.endrepeat
+.repeat 3, t
+    lda nesp_reply + 9 + 2 * t,x
+    sta name + t
+    lda nesp_reply + 10 + 2 * t,x
+    sta how + t
+.endrepeat
+.repeat 3, t
+    ldy #0
+    lda how + t
+    lsr a                       ; LEFT_0
+    bcc :+
+    dey
+:   sty mask0 + t
+    ldy #0
+    lsr a                       ; LEFT_1
+    bcc :+
+    dey
+:   sty mask1 + t
+    lda how + t
+    bmi :+
+    lda #<nowhere
+    sta tile + 2 * t
+    lda #<(nowhere + 8)
+    sta plane1 + 2 * t
+    lda #>nowhere
+    sta tile + 2 * t + 1
+    sta plane1 + 2 * t + 1
+    jmp :++
+:
+    ldy out
+    lda #NESP_TERM_RUN_GROUP    ; in the page, a tile
+    sta page,y
+    lda banks
+    sta page + 1,y
+    lda name + t
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    ora table_hi
+    sta page + 2,y
+    lda name + t
+    asl a
+    asl a
+    asl a
+    asl a
+    sta page + 3,y
+    tya
+    clc
+    adc #4
+    sta tile + 2 * t
+    adc #8
+    sta plane1 + 2 * t
+    adc #8
+    sta out
+    lda #>page
+    sta tile + 2 * t + 1
+    sta plane1 + 2 * t + 1
+:
+.endrepeat
+    ldy #7
+@row:
+    ; tile 0: a | b >> 3 | c >> 6
+    lda (glyph + 2),y           ; b
+    eor reversed + 1
+    lsr a
+    lsr a
+    lsr a
+    sta joined
+    lda (glyph + 4),y           ; c
+    eor reversed + 2
+    tax
+    lda right_6,x
+    ora joined
+    sta joined
+    lda (glyph),y               ; a
+    eor reversed
+    ora joined
+    sta row_bits
+    and mask0
+    sta (tile),y
+    lda row_bits
+    and mask1
+    sta (plane1),y
+    ; tile 1: c << 2 | d >> 1 | e >> 4 | f >> 7
+    lda left_2,x
+    sta joined
+    lda (glyph + 6),y           ; d
+    eor reversed + 3
+    lsr a
+    ora joined
+    sta joined
+    lda (glyph + 8),y           ; e
+    eor reversed + 4
+    tax
+    lda right_4,x
+    ora joined
+    sta joined
+    lda (glyph + 10),y          ; f
+    eor reversed + 5
+    asl a                       ; f's first pixel into carry: bit 0 of tile 1
+    sta row_bits                ; f << 1, for tile 2
+    lda joined
+    adc #0                      ; bit 0 is clear: the carry is f >> 7
+    sta joined
+    and mask0 + 1
+    sta (tile + 2),y
+    lda joined
+    and mask1 + 1
+    sta (plane1 + 2),y
+    ; tile 2: f << 1 | g >> 2 | h >> 5
+    lda (glyph + 12),y          ; g
+    eor reversed + 6
+    lsr a
+    lsr a
+    ora row_bits
+    sta joined
+    lda (glyph + 14),y          ; h
+    eor reversed + 7
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    lsr a
+    ora joined
+    sta row_bits
+    and mask0 + 2
+    sta (tile + 4),y
+    lda row_bits
+    and mask1 + 2
+    sta (plane1 + 4),y
+    dey
+    bmi @rows_done
+    jmp @row
+@rows_done:
+    bit where                   ; TERM_TILES_ONLY: no names
+    bvs @named
+    ldy out
+    lda names + 1
+    sta page,y
+    lda names
+    sta page + 1,y
+    lda #3
+    sta page + 2,y
+    lda name
+    sta page + 3,y
+    lda name + 1
+    sta page + 4,y
+    lda name + 2
+    sta page + 5,y
+    tya
+    clc
+    adc #NAMES_PAGE
+    sta out
+@named:
+    lda names
+    clc
+    adc #3
+    sta names
+    bcc :+
+    inc names + 1
+:
+    lda from
+    clc
+    adc #NESP_TERM_GROUP_WIDE_BYTES
+    sta from
+    dec count
+    beq @end
+    jmp @group
+@end:
+    rts
+.endproc
+.assert NESP_TERM_GROUP_WIDE_BYTES = 9 + 6, error, "a wide group: 8 codes, which are reversed, three names and hows"
+.assert NESP_TERM_HOW_LEFT_0 = 1 && NESP_TERM_HOW_LEFT_1 = 2, error, "draw_wide_groups shifts them out"
 .assert NESP_TERM_PAGE_ROWS = 4, error, "draw_groups takes a row's page's banks as row & $FC"
 .assert NESP_TERM_HOW_DRAW = $80, error, "draw_groups tests it with bmi"
 

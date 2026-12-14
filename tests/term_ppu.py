@@ -2,8 +2,8 @@
 tests of the service (test_term.py) and of NESterm's ROM (apps/nesterm).
 
 - Ppu applies a WRITES batch's runs to a PPU's memory and an MMC5's, as
-  NESterm's ROM does: it draws each group of four characters into the
-  tiles it names, in its ring row's page of CHR RAM, from the font, each
+  NESterm's ROM does: it draws each group of four characters (eight of 3
+  pixels, at TERM_FONT_WIDE) into the tiles it names, in its ring row's page of CHR RAM, from the font, each
   character's pixels in the planes the run says, and makes the other
   runs' writes, ExRAM's among them. And it draws the picture from that
   memory: the ring scrolled, each place's tile from the page and in the
@@ -12,7 +12,8 @@ tests of the service (test_term.py) and of NESterm's ROM (apps/nesterm).
   line, as a PPU shows).
 - Terminal is the terminal as the firmware's is meant to be, to say what
   the screen should be: printable ASCII, CR, LF, backspace and form feed,
-  40 by 25, wrapping and scrolling.
+  40 by 25 (or 80, Terminal(80), in the wide font), wrapping and
+  scrolling.
 - expected() draws a Terminal's screen from the fonts' own text
   (apps/nesterm/fonts), which is not the firmware's C: a Terminal's own
   is ASCII's; another screen says its font (TERM_FONT_*) as .font.
@@ -37,8 +38,13 @@ LEFT = 8                            # the text's first pixel across
 TEXT_TOP = 8 * TOP                  # and its first line
 KIND = 0xC0
 FONTS = font.load_all()             # by TERM_FONT_*
+WIDE_FONT = font.load_wide()        # TERM_FONT_WIDE's
 ASCII = p.NESP_TERM_FONT_ASCII
+WIDE = p.NESP_TERM_FONT_WIDE
 CODES = 4                           # characters in a group, and 3 tiles
+WIDE_CODES = p.NESP_TERM_CODES_WIDE
+WIDE_GROUP_BYTES = p.NESP_TERM_GROUP_WIDE_BYTES
+REVERSED_WIDE = 0x100               # a wide cell's bit, in a Terminal's cells: reversed
 
 
 def glyph(code, which=ASCII):
@@ -46,6 +52,17 @@ def glyph(code, which=ASCII):
     or blank where it has none (ASCII's below $20); bit 7 reverses it."""
     rows = FONTS[which].get(code & 0x7F, [0] * 8)
     return [row ^ 0xFC for row in rows] if code & p.NESP_TERM_REVERSED else list(rows)
+
+
+def wide_glyph(code, reversed_=False):
+    """A wide font's code's 8 rows, 3 pixels each in bits 7 to 5."""
+    rows = WIDE_FONT[code & 0xFF]
+    return [row ^ 0xE0 for row in rows] if reversed_ else list(rows)
+
+
+def group_bytes(which):
+    """A group's bytes in a run, drawn from font `which`."""
+    return WIDE_GROUP_BYTES if which == WIDE else GROUP_BYTES
 
 
 GROUP_BYTES = p.NESP_TERM_GROUP_BYTES
@@ -105,7 +122,7 @@ class Ppu:
                 at += 3
                 continue
             if kind == p.NESP_TERM_RUN_FONT:
-                assert runs[at + 1] < len(FONTS)
+                assert runs[at + 1] <= WIDE
                 self.font = runs[at + 1]
                 at += 2
                 continue
@@ -138,12 +155,14 @@ class Ppu:
                 where, first, count = runs[at + 1:at + 4]
                 at += 4
                 assert count > 0 and first + count <= p.NESP_TERM_GROUPS
+                size = group_bytes(self.font)
                 for group in range(first, first + count):
-                    data = runs[at:at + GROUP_BYTES]
-                    assert len(data) == GROUP_BYTES, "a run cut short"
-                    at += GROUP_BYTES
-                    self.draw(where & 0x3F, bool(where & p.NESP_TERM_SECOND),
-                              bool(where & p.NESP_TERM_TILES_ONLY), group, data)
+                    data = runs[at:at + size]
+                    assert len(data) == size, "a run cut short"
+                    at += size
+                    draw = self.draw_wide if self.font == WIDE else self.draw
+                    draw(where & 0x3F, bool(where & p.NESP_TERM_SECOND),
+                         bool(where & p.NESP_TERM_TILES_ONLY), group, data)
                 continue
             assert kind & KIND != KIND, "no such run: $%02X" % kind
             address = (kind & 0x3F) << 8 | runs[at + 1]
@@ -189,6 +208,34 @@ class Ppu:
         for index in range(3):
             name = data[CODES + 2 * index]
             self.write(0x2000 + 32 * row + 1 + 3 * group + index, name)
+
+    def draw_wide(self, row, sprites, tiles_only, group, data):
+        """A group of 8 characters of the wide font, as draw's: its codes,
+        a byte of which are reversed, then its tiles' names and hows. A
+        tile is in one colour, its planes LEFT_0 and LEFT_1."""
+        assert row < RING
+        assert not sprites and not tiles_only, "no sprites at 80 columns"
+        page = row // PAGE_ROWS
+        codes, which = data[:WIDE_CODES], data[WIDE_CODES]
+        glyphs = [wide_glyph(code, bool(which >> index & 1)) for index, code in enumerate(codes)]
+        for index in range(3):
+            name, how = data[9 + 2 * index:11 + 2 * index]
+            if not how & p.NESP_TERM_HOW_DRAW:
+                continue
+            assert 1 <= name <= 0xFE, "tile $%02X is not the text's" % name
+            assert not how & (p.NESP_TERM_HOW_RIGHT_0 | p.NESP_TERM_HOW_RIGHT_1)
+            for y in range(8):
+                bits = 0
+                for character in range(8):
+                    at = 3 * character - 8 * index      # its first pixel in the tile
+                    if -3 < at < 8:
+                        row_bits = glyphs[character][y]
+                        bits |= (row_bits >> at if at >= 0 else row_bits << -at) & 0xFF
+                self.chr[page * PAGE + name * 16 + y] = bits if how & p.NESP_TERM_HOW_LEFT_0 else 0
+                self.chr[page * PAGE + name * 16 + 8 + y] = (
+                    bits if how & p.NESP_TERM_HOW_LEFT_1 else 0)
+        for index in range(3):
+            self.write(0x2000 + 32 * row + 1 + 3 * group + index, data[9 + 2 * index])
 
     def step(self, scroll):
         """One line on: the row leaving the top's names cleared."""
@@ -274,10 +321,10 @@ class Ppu:
 
 
 class Terminal:
-    font = ASCII
-
-    def __init__(self):
-        self.cells = [[0x20] * COLUMNS for _ in range(ROWS)]
+    def __init__(self, columns=COLUMNS):
+        self.columns = columns
+        self.font = WIDE if columns > COLUMNS else ASCII
+        self.cells = [[0x20] * columns for _ in range(ROWS)]
         self.row = self.column = 0
         self.scrolled = 0           # lines that have left the top
         self.gone = []              # and what they had
@@ -287,7 +334,7 @@ class Terminal:
             self.row += 1
             return
         self.gone.append(self.cells.pop(0))
-        self.cells.append([0x20] * COLUMNS)
+        self.cells.append([0x20] * self.columns)
         self.scrolled += 1
 
     def feed(self, data):
@@ -301,12 +348,12 @@ class Terminal:
                     self.column -= 1
                     self.cells[self.row][self.column] = 0x20
             elif code == 0x0C:
-                self.cells = [[0x20] * COLUMNS for _ in range(ROWS)]
+                self.cells = [[0x20] * self.columns for _ in range(ROWS)]
                 self.row = self.column = 0
             elif 0x20 <= code <= 0x7E:
                 self.cells[self.row][self.column] = code
                 self.column += 1
-                if self.column == COLUMNS:
+                if self.column == self.columns:
                     self.column = 0
                     self.new_line()
 
@@ -315,41 +362,49 @@ class Terminal:
 
 
 def expected(terminal):
-    """The 240 by 200 pixels a Terminal's screen should light."""
+    """The 240 by 200 pixels a Terminal's screen should light. At the wide
+    font a cell is its code, | REVERSED_WIDE if reversed."""
     lit = []
     which = getattr(terminal, "font", ASCII)
     for row in terminal.cells:
         for y in range(8):
             line = []
             for code in row:
-                bits = glyph(code, which)[y]
-                line.extend(bool(bits & (0x80 >> x)) for x in range(6))
-            lit.append(line)
+                if which == WIDE:
+                    bits = wide_glyph(code, bool(code & REVERSED_WIDE))[y]
+                    line.extend(bool(bits & (0x80 >> x)) for x in range(3))
+                else:
+                    bits = glyph(code, which)[y]
+                    line.extend(bool(bits & (0x80 >> x)) for x in range(6))
+            lit.append(line[:240])
     return lit
 
 
-def read_screen(ppu):
+def read_screen(ppu, wide=False):
     """The console's screen as text: each character the font's that has
-    its pixels, '?' if none has."""
+    its pixels, '?' if none has; at 80 columns, the wide font's ASCII."""
+    width, columns = (3, 80) if wide else (6, COLUMNS)
     shapes = {}
     for code in range(0x20, 0x7F):
-        rows = glyph(code)
-        shape = tuple(bool(rows[y] & 0x80 >> x) for y in range(8) for x in range(6))
+        rows = wide_glyph(code) if wide else glyph(code)
+        shape = tuple(bool(rows[y] & 0x80 >> x) for y in range(8) for x in range(width))
         shapes.setdefault(shape, chr(code))
     lit = ppu.lit()
     lines = []
     for row in range(ROWS):
         line = ""
-        for column in range(COLUMNS):
-            shape = tuple(lit[8 * row + y][6 * column + x] for y in range(8) for x in range(6))
+        for column in range(columns):
+            shape = tuple(lit[8 * row + y][width * column + x]
+                          for y in range(8) for x in range(width))
             line += shapes.get(shape, "?")
         lines.append(line)
     return lines
 
 
-def work_of(runs):
+def work_of(runs, which=p.NESP_TERM_FONT_UPPER):
     """What a batch's runs take of the console's vblank, in tiles, as
-    WRITES counts it (docs/PROTOCOL.md, TERM)."""
+    WRITES counts it (docs/PROTOCOL.md, TERM); `which` the font the
+    console draws from as the batch starts."""
     work = at = 0
     while at < len(runs):
         kind = runs[at]
@@ -358,6 +413,7 @@ def work_of(runs):
         elif kind == p.NESP_TERM_RUN_CURSOR:
             at += 3
         elif kind == p.NESP_TERM_RUN_FONT:
+            which = runs[at + 1]
             at += 2
         elif kind == p.NESP_TERM_RUN_STEP:
             work += p.NESP_TERM_WORK_STEP
@@ -370,10 +426,11 @@ def work_of(runs):
             at += 1
         elif kind == p.NESP_TERM_RUN_GROUP:
             at += 4
+            size = group_bytes(which)
             for _ in range(runs[at - 1]):
-                hows = runs[at + CODES + 1:at + GROUP_BYTES:2]
+                hows = runs[at + size - 5:at + size:2]
                 work += 1 + sum(1 for how in hows if how & p.NESP_TERM_HOW_DRAW)
-                at += GROUP_BYTES
+                at += size
         elif kind & KIND == p.NESP_TERM_RUN_FILL:
             work += -(-runs[at + 2] // p.NESP_TERM_WORK_FILL)
             at += 4
@@ -386,12 +443,13 @@ def work_of(runs):
 def differences(ppu, terminal, most=5):
     """Where the screen is not the terminal's, as text for a failure."""
     shown, wanted = ppu.lit(), expected(terminal)
+    width = 3 if getattr(terminal, "font", ASCII) == WIDE else 6
     out = []
     for y in range(len(wanted)):
         for x in range(len(wanted[y])):
             if shown[y][x] != wanted[y][x]:
                 out.append("row %d column %d (line %d of it): %s" % (
-                    y // 8, x // 6, y % 8, "lit, and should not be" if shown[y][x]
+                    y // 8, x // width, y % 8, "lit, and should not be" if shown[y][x]
                     else "not lit"))
                 break
         if len(out) >= most:

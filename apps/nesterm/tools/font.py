@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """NESterm's fonts, from their text (apps/nesterm/fonts) to the ROM's binary.
 
-    tools/font.py OUT             write the ROM's fonts, 3 of 2 KB, to OUT
+    tools/font.py OUT             write the ROM's fonts, 4 of 2 KB, to OUT
     tools/font.py --png OUT.png   draw them, to look at
     tools/font.py --c OUT.h       the same 128 characters of each, for the
                                   nesp32 (term_font.h), which draws them too
@@ -9,7 +9,8 @@
 
 The fonts, by their number (TERM_FONT_*, the $C3 run's): 0 PETSCII's upper
 case and graphics set, 1 its lower and upper case set, both by C64 screen
-code; 2 ASCII, for the settings screen and the ASCII terminal.
+code; 2 ASCII, for the settings screen and the ASCII terminal at 40
+columns; 3 (TERM_FONT_WIDE) CP437 in 3 by 8, for 80 columns.
 
 A font's text is blocks of 16 characters, each begun by `@ XX`, its first
 code in hex, and 8 rows: each character's 6 pixels, '#' lit and '.' not,
@@ -20,6 +21,10 @@ to 2, the leftmost in bit 7, and bits 1 and 0 clear: the console draws
 four characters into three tiles by shifting and joining them. There are
 256: codes $00 to $7F, then the same reversed (TERM_REVERSED, bit 7). The
 ASCII font has $20 to $7F; below $20 is blank.
+
+The wide font (fonts/cp437-3x8.txt) is the same with 3 pixels a row, in
+bits 7 to 5, and all 256 codes CP437's: none reversed, which the console
+does itself (eight characters into three tiles).
 
 load() is for the tests too, which draw the screen from the font
 themselves, as the PPU would show it, to check the console's.
@@ -37,10 +42,12 @@ FONTS = os.path.join(ROOT, "fonts")
 WIDTH = 6
 HEIGHT = 8
 NAMES = ("petscii-upper", "petscii-lower", "ascii")     # by TERM_FONT_*
+WIDE = "cp437-3x8"                                      # TERM_FONT_WIDE's
+WIDE_WIDTH = 3
 
 
-def load(path=os.path.join(FONTS, "ascii.txt")):
-    """{code: [8 rows, each 6 bits in bits 7 to 2]} of a font's text."""
+def load(path=os.path.join(FONTS, "ascii.txt"), width=WIDTH):
+    """{code: [8 rows, each `width` bits from bit 7]} of a font's text."""
     glyphs = {}
     with open(path) as handle:
         lines = [line.rstrip("\n") for line in handle]
@@ -60,7 +67,7 @@ def load(path=os.path.join(FONTS, "ascii.txt")):
             glyph = []
             for row in cells:
                 pixels = row[index]
-                if len(pixels) != WIDTH or set(pixels) - set(".#"):
+                if len(pixels) != width or set(pixels) - set(".#"):
                     raise ValueError("%s: @ %02X, character %d: %r" % (path, first, index, pixels))
                 byte = 0
                 for bit, pixel in enumerate(pixels):
@@ -74,6 +81,16 @@ def load(path=os.path.join(FONTS, "ascii.txt")):
 def load_all():
     """Each font's glyphs, by its number."""
     return [load(os.path.join(FONTS, name + ".txt")) for name in NAMES]
+
+
+def load_wide():
+    """The wide font's glyphs: 256, each row's 3 pixels in bits 7 to 5."""
+    return load(os.path.join(FONTS, WIDE + ".txt"), WIDE_WIDTH)
+
+
+def rom_wide(glyphs):
+    """The ROM's 2 KB of the wide font: 256 characters as they are."""
+    return bytes(row for code in range(256) for row in glyphs[code])
 
 
 def rom_font(glyphs):
@@ -122,9 +139,12 @@ def png(fonts, scale=3):
             + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
 
 
-def c_header(fonts):
+def c_header(fonts, wide=None):
     """The fonts for the nesp32's firmware: codes $00 to $7F of each, 8 rows
-    a character (reversed, the firmware turns them over itself)."""
+    a character (reversed, the firmware turns them over itself); and the
+    wide font's 256."""
+    if wide is None:
+        wide = load_wide()
     lines = [
         "/* NESterm's fonts, as the console draws them: made by",
         " * apps/nesterm/tools/font.py --c from apps/nesterm/fonts. Do not edit;",
@@ -157,6 +177,15 @@ def c_header(fonts):
             lines.append("        {%s}," % ", ".join("%d" % count for count in counts))
         lines.append("    },")
     lines.append("};")
+    lines += [
+        "",
+        "/* TERM_FONT_WIDE's 256 characters, CP437 in 3 by 8: 3 pixels in bits 7",
+        " * to 5. Reversed, the firmware turns them over itself. */",
+        "static const uint8_t term_font_wide[256][8] = {",
+    ]
+    for code in range(256):
+        lines.append("    {%s}," % ", ".join("0x%02X" % row for row in wide[code]))
+    lines.append("};")
     return ("\n".join(lines) + "\n").encode()
 
 
@@ -177,7 +206,7 @@ def main():
     elif args.c:
         data = c_header(fonts)
     else:
-        data = b"".join(rom_font(glyphs) for glyphs in fonts)
+        data = b"".join(rom_font(glyphs) for glyphs in fonts) + rom_wide(load_wide())
     with open(args.out, "wb") as handle:
         handle.write(data)
 

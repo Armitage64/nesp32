@@ -1,7 +1,8 @@
 /* TERM: NESterm's screen (apps/nesterm/PLAN.md, docs/PROTOCOL.md).
  *
  * The terminal is 40 by 25 characters of 6 by 8 pixels: 240 by 200, 30 by
- * 25 tiles. The console draws the characters, from its own font; this
+ * 25 tiles; or, at ASCII/80 and ANSI/80, 80 by 25 of 3 by 8 (the wide font,
+ * below). The console draws the characters, from its own font; this
  * says which, and where. It asks once a frame for a batch, draws it
  * before its split, makes its writes in the next vblank, and says in its
  * next request which batch it has taken. The nesp32 keeps a copy of what
@@ -33,6 +34,11 @@
  *   The tiles are the nesp32's to hand out, each page's for its rows;
  *   places with the same picture share a tile (tiles, below).
  *
+ * At 80 columns (TERM_FONT_WIDE) a group is 8 characters of 3 pixels in
+ * its 3 tiles, monochrome: every place has palette 0, the text's white
+ * alone, and there are no colour sprites. A cell of ANSI's is drawn so
+ * that the brighter of its two colours is lit (wide_cell).
+ *
  * So a line scrolled moves no row's names: a step clears the names of the
  * row leaving the top and moves the scroll, and the row coming in at the
  * bottom is drawn as any other.
@@ -56,6 +62,10 @@ _Static_assert(NESP_TERM_SPRITE_PAGE == (NESP_TERM_RING - 1) / NESP_TERM_PAGE_RO
                "the sprites' page is the last, which has the fewest rows");
 _Static_assert(NESP_TERM_GROUPS * NESP_TERM_CODES == NESP_TERM_COLUMNS, "a line is its groups");
 _Static_assert(NESP_TERM_CODES == 4, "4 characters of 6 are 3 tiles of 8");
+_Static_assert(NESP_TERM_GROUPS * NESP_TERM_CODES_WIDE == NESP_TERM_COLUMNS_WIDE,
+               "a wide line is its groups");
+_Static_assert(NESP_TERM_GROUP_WIDE_BYTES == NESP_TERM_CODES_WIDE + 1 + 6,
+               "a wide group: its codes, which are reversed, three names and hows");
 
 #define TILES 30                    /* across the text: 240 pixels */
 #define SPRITE_TABLE 0x1000         /* the sprites' tiles, TERM_SPRITE_PAGE */
@@ -324,16 +334,91 @@ static uint32_t key_of(uint32_t key, const void *data, size_t len)
 
 #define KEY_START 2166136261u
 
-typedef uint8_t group_t[NESP_TERM_CODES];
+/* A group's codes: 4, or at the wide font 8 and a byte with bit n set if
+ * code n is reversed (WIDE_REVERSED). */
+typedef uint8_t group_t[NESP_TERM_CODES_WIDE + 1];
+#define WIDE_REVERSED NESP_TERM_CODES_WIDE
+
+/* The terminal's columns: 80 at ASCII/80 and ANSI/80. */
+static bool wide_emulation(uint8_t emulation)
+{
+    return emulation == NESP_TERM_ASCII80 || emulation == NESP_TERM_ANSI80;
+}
+
+static unsigned columns_of(uint8_t emulation)
+{
+    return wide_emulation(emulation) ? NESP_TERM_COLUMNS_WIDE : NESP_TERM_COLUMNS;
+}
+
+static unsigned width(const nesp_term_screen_t *screen)
+{
+    return columns_of(screen->emulation);
+}
 
 /* The font the screen is drawn from: the settings screen's ASCII, or the
  * emulation's; PETSCII's set is the whole screen's, as on a C64. */
 static uint8_t screen_font(const nesp_term_screen_t *screen)
 {
-    if (screen->menu_on || screen->emulation != NESP_TERM_PETSCII) {
+    if (screen->menu_on) {
+        return NESP_TERM_FONT_ASCII;
+    }
+    if (wide_emulation(screen->emulation)) {
+        return NESP_TERM_FONT_WIDE;
+    }
+    if (screen->emulation != NESP_TERM_PETSCII) {
         return NESP_TERM_FONT_ASCII;
     }
     return screen->lower ? NESP_TERM_FONT_LOWER : NESP_TERM_FONT_UPPER;
+}
+
+/* The screen is drawn at 80 columns, in one colour. */
+static bool wide(const nesp_term_screen_t *screen)
+{
+    return screen_font(screen) == NESP_TERM_FONT_WIDE;
+}
+
+/* ANSI's colours, in a cell's colour byte: the foreground (0 to 7, + 8
+ * bright, as SGR 30 to 37 and bold have them) and the background << 4. */
+#define ANSI_FG(attr) ((attr) & 15u)
+#define ANSI_BG(attr) (((attr) >> 4) & 7u)
+#define ANSI_DEFAULT 0x07           /* light grey on black */
+#define ANSI_BOLD 0x08
+#define ANSI_REVERSE 0x80           /* the attribute's alone: a cell has its colours swapped */
+
+/* Each of ANSI's 16 colours' brightness, as a PC's CGA shows them (0.30 R
+ * + 0.59 G + 0.11 B, to 255): black, red, green, brown, blue, magenta,
+ * cyan, light grey, then the bright eight. */
+static const uint8_t ansi_brightness[16] = {
+    0, 51, 100, 101, 19, 70, 119, 170, 85, 136, 185, 236, 104, 155, 204, 255,
+};
+#define ANSI_BRIGHT_LEAST 64        /* a cell of one colour this bright or more is lit all over */
+
+/* A wide cell as it is drawn, in one colour: its code, and whether it is
+ * reversed. ANSI's is lit in the brighter of its two colours: reversed if
+ * its background is the brighter; a cell whose two are one colour is lit
+ * all over if that is bright, else blank. */
+static uint8_t wide_cell(const nesp_term_screen_t *screen, uint8_t code, uint8_t attr,
+                         bool *reversed)
+{
+    *reversed = false;
+    if (screen->emulation != NESP_TERM_ANSI80) {
+        return code;
+    }
+    unsigned fg = ansi_brightness[ANSI_FG(attr)], bg = ansi_brightness[ANSI_BG(attr)];
+    if (fg == bg) {
+        *reversed = bg >= ANSI_BRIGHT_LEAST;
+        return BLANK;
+    }
+    *reversed = bg > fg;
+    return code;
+}
+
+/* A line's cells as groups of 4. */
+static void narrow_groups(const uint8_t *cells, group_t want[NESP_TERM_GROUPS])
+{
+    for (unsigned group = 0; group < NESP_TERM_GROUPS; group++) {
+        memcpy(want[group], cells + NESP_TERM_CODES * group, NESP_TERM_CODES);
+    }
 }
 
 static void line_groups(const nesp_term_screen_t *screen, uint32_t line,
@@ -341,13 +426,25 @@ static void line_groups(const nesp_term_screen_t *screen, uint32_t line,
 {
     if (screen->menu_on) {
         /* The settings screen's row there: its codes are the font's. */
-        const uint8_t *cells = screen->menu_cells[(line - screen->console.at.shown)
-                                                  % NESP_TERM_ROWS];
-        memcpy(want, cells, NESP_TERM_COLUMNS);
+        narrow_groups(screen->menu_cells[(line - screen->console.at.shown) % NESP_TERM_ROWS], want);
         return;
     }
-    /* A cell is the font's code: a screen code in PETSCII's, ASCII in ASCII's. */
-    memcpy(want, screen->cells[line % NESP_TERM_LINES], NESP_TERM_COLUMNS);
+    const uint8_t *cells = screen->cells[line % NESP_TERM_LINES];
+    if (!wide(screen)) {
+        /* A cell is the font's code: a screen code in PETSCII's, ASCII in ASCII's. */
+        narrow_groups(cells, want);
+        return;
+    }
+    const uint8_t *colours = screen->colours[line % NESP_TERM_LINES];
+    for (unsigned group = 0; group < NESP_TERM_GROUPS; group++) {
+        want[group][WIDE_REVERSED] = 0;
+        for (unsigned at = 0; at < NESP_TERM_CODES_WIDE; at++) {
+            unsigned column = NESP_TERM_CODES_WIDE * group + at;
+            bool reversed;
+            want[group][at] = wide_cell(screen, cells[column], colours[column], &reversed);
+            want[group][WIDE_REVERSED] |= (uint8_t)(reversed << at);
+        }
+    }
 }
 
 /* Each cell's colour, a C64's: the settings screen's are all white. */
@@ -427,25 +524,32 @@ static const nesp_term_counted_t *counted(nesp_term_screen_t *screen, uint32_t l
     const uint8_t *now_codes =
         screen->menu_on ? screen->menu_cells[(line - screen->console.at.shown) % NESP_TERM_ROWS]
                         : screen->cells[line % NESP_TERM_LINES];
+    size_t across = screen->menu_on ? NESP_TERM_COLUMNS : width(screen);
     if (kept->valid && kept->line == line && kept->font == font && kept->menu == screen->menu_on
-        && memcmp(kept->codes, now_codes, NESP_TERM_COLUMNS) == 0
+        && memcmp(kept->codes, now_codes, across) == 0
         && (screen->menu_on || memcmp(kept->raw, screen->colours[line % NESP_TERM_LINES],
-                                      NESP_TERM_COLUMNS) == 0)) {
+                                      across) == 0)) {
         return kept;
     }
     if (!screen->menu_on) {
-        memcpy(kept->raw, screen->colours[line % NESP_TERM_LINES], NESP_TERM_COLUMNS);
+        memcpy(kept->raw, screen->colours[line % NESP_TERM_LINES], across);
     }
-    group_t codes[NESP_TERM_GROUPS];
-    uint8_t colours[NESP_TERM_COLUMNS];
-    line_groups(screen, line, codes);
-    line_colours(screen, line, colours);
     kept->valid = true;
     kept->line = line;
     kept->font = font;
     kept->menu = screen->menu_on;
     kept->stamp = ++screen->stamps;
-    memcpy(kept->codes, codes, NESP_TERM_COLUMNS);
+    memcpy(kept->codes, now_codes, across);
+    if (font == NESP_TERM_FONT_WIDE) {
+        /* One colour: nothing to count. */
+        memset(kept->colour, 0, sizeof(kept->colour));
+        memset(kept->count, 0, sizeof(kept->count));
+        return kept;
+    }
+    group_t codes[NESP_TERM_GROUPS];
+    uint8_t colours[NESP_TERM_COLUMNS];
+    line_groups(screen, line, codes);
+    line_colours(screen, line, colours);
     memcpy(kept->colours, colours, NESP_TERM_COLUMNS);
     count_line(font, codes, colours, kept->colour, kept->count);
     return kept;
@@ -560,7 +664,7 @@ static const line_count_t *to_choose_by(nesp_term_screen_t *screen, unsigned sho
     }
     group_t codes[NESP_TERM_GROUPS];
     uint8_t colours[NESP_TERM_COLUMNS];
-    memcpy(codes, screen->ahead_cells[shown], NESP_TERM_COLUMNS);
+    narrow_groups(screen->ahead_cells[shown], codes);
     for (unsigned column = 0; column < NESP_TERM_COLUMNS; column++) {
         colours[column] = screen->ahead_colours[shown][column] & 15;
     }
@@ -869,7 +973,8 @@ static size_t put_ahead(nesp_term_screen_t *screen, size_t most, bool *stopped)
 static void look_ahead(nesp_term_screen_t *screen)
 {
     nesp_term_console_t *console = &screen->console;
-    if (screen->menu_on || screen->waiting_count == 0 || console->at.shown != screen->top) {
+    if (screen->menu_on || wide(screen) || screen->waiting_count == 0
+        || console->at.shown != screen->top) {
         screen->ahead_on = false;
         screen->ahead_made = false;
         return;
@@ -918,6 +1023,16 @@ static void colours_wanted(nesp_term_screen_t *screen, uint8_t palettes[4][3],
                            uint8_t place_palettes[NESP_TERM_RING][TILES])
 {
     const nesp_term_console_t *console = &screen->console;
+    if (wide(screen)) {
+        /* One colour: palette 0 the text's white alone, every place's. */
+        memset(palettes, NO_COLOUR, 4 * 3);
+        palettes[0][0] = FIRST_COLOUR;
+        memset(place_palettes, 0, NESP_TERM_RING * TILES);
+        screen->ahead_on = false;
+        screen->ahead_made = false;
+        screen->colour_key = 0;
+        return;
+    }
     uint32_t from = part_now();
     look_ahead(screen);
     part_done(MADE_AHEAD, from);
@@ -1134,6 +1249,53 @@ static void unuse(nesp_term_console_t *console, unsigned page, uint8_t name)
     }
 }
 
+/* A wide font's character's row, 3 pixels in bits 7 to 5, turned over or not. */
+static uint8_t wide_row(uint8_t code, bool reversed, unsigned y)
+{
+    uint8_t bits = term_font_wide[code][y];
+    return reversed ? (uint8_t)(bits ^ 0xE0) : bits;
+}
+
+/* Tile `part` (0 to 2) of a wide group: its characters joined as the
+ * console joins them (tile 0 a | b >> 3 | c >> 6, tile 1 c << 2 | d >> 1 |
+ * e >> 4 | f >> 7, tile 2 f << 1 | g >> 2 | h >> 5). */
+static void wide_tile(const group_t codes, unsigned part, uint8_t rows[8])
+{
+    for (unsigned y = 0; y < 8; y++) {
+        unsigned bits = 0;
+        for (unsigned at = 0; at < NESP_TERM_CODES_WIDE; at++) {
+            int first = 3 * (int)at - 8 * (int)part;    /* its first pixel in the tile */
+            if (first <= -3 || first >= 8) {
+                continue;
+            }
+            unsigned row = wide_row(codes[at], (codes[WIDE_REVERSED] >> at) & 1, y);
+            bits |= first >= 0 ? row >> first : row << -first;
+        }
+        rows[y] = (uint8_t)bits;
+    }
+}
+
+/* A wide line's tiles: each in one colour, palette 0's white (its plane
+ * as the palette has it). */
+static void wide_wants(const nesp_term_screen_t *screen, unsigned row,
+                       group_t codes[NESP_TERM_GROUPS], want_t want[TILES])
+{
+    const nesp_term_console_t *console = &screen->console;
+    const uint8_t *palette_colours = console->at.palettes[console->at.place_palettes[row][0]];
+    unsigned on = index_in(palette_colours, FIRST_COLOUR);
+    for (unsigned column = 0; column < TILES; column++) {
+        uint8_t rows[8];
+        wide_tile(codes[column / 3], column % 3, rows);
+        want_t *tile = &want[column];
+        for (unsigned y = 0; y < 8; y++) {
+            tile->picture[y] = (on & 1) ? rows[y] : 0;
+            tile->picture[8 + y] = (on & 2) ? rows[y] : 0;
+        }
+        tile->how = (uint8_t)(((on & 1) ? NESP_TERM_HOW_LEFT_0 : 0)
+                              | ((on & 2) ? NESP_TERM_HOW_LEFT_1 : 0));
+    }
+}
+
 /* Each tile of a line, as the console's palettes would have it in its
  * ring row. */
 static void line_wants(const nesp_term_screen_t *screen, uint32_t line,
@@ -1143,6 +1305,10 @@ static void line_wants(const nesp_term_screen_t *screen, uint32_t line,
     unsigned row = ring_row(line);
     uint8_t colours[NESP_TERM_COLUMNS];
     line_groups(screen, line, codes);
+    if (console->at.font == NESP_TERM_FONT_WIDE) {
+        wide_wants(screen, row, codes, want);
+        return;
+    }
     line_colours(screen, line, colours);
     for (unsigned column = 0; column < TILES; column++) {
         unsigned group = column / 3, part = column % 3;
@@ -1264,6 +1430,9 @@ static bool send_tiles(nesp_term_screen_t *screen, batch_t *batch, uint32_t line
     group_t codes[NESP_TERM_GROUPS];
     want_t want[TILES];
     line_wants(screen, line, codes, want);
+    bool wide_font = console->at.font == NESP_TERM_FONT_WIDE;
+    size_t group_bytes = wide_font ? NESP_TERM_GROUP_WIDE_BYTES : NESP_TERM_GROUP_BYTES;
+    size_t codes_bytes = wide_font ? NESP_TERM_CODES_WIDE + 1 : NESP_TERM_CODES;
     bool need[NESP_TERM_GROUPS];
     for (unsigned group = 0; group < NESP_TERM_GROUPS; group++) {
         need[group] = false;
@@ -1304,7 +1473,7 @@ static bool send_tiles(nesp_term_screen_t *screen, batch_t *batch, uint32_t line
             group = end;
             continue;
         }
-        if (!fits(batch, GROUP_HEAD + NESP_TERM_GROUP_BYTES, 1)) {
+        if (!fits(batch, GROUP_HEAD + group_bytes, 1)) {
             return false;
         }
         uint8_t *count = batch->out + batch->len + 3;
@@ -1315,15 +1484,15 @@ static bool send_tiles(nesp_term_screen_t *screen, batch_t *batch, uint32_t line
         while (group < NESP_TERM_GROUPS && need[group] && !clear[group]) {
             int found[3];
             unsigned work = hold_group(console, page, names, want, group, found);
-            if (!fits(batch, NESP_TERM_GROUP_BYTES, work)) {
+            if (!fits(batch, group_bytes, work)) {
                 let_go(console, page, found);
                 if (*count == 0) {
                     batch->len -= GROUP_HEAD;   /* not even one: no run */
                 }
                 return false;
             }
-            memcpy(batch->out + batch->len, codes[group], NESP_TERM_CODES);
-            batch->len += NESP_TERM_CODES;
+            memcpy(batch->out + batch->len, codes[group], codes_bytes);
+            batch->len += codes_bytes;
             for (unsigned part = 0; part < 3; part++) {
                 unsigned column = 3 * group + part;
                 uint8_t how;
@@ -1740,6 +1909,11 @@ static int by_score(const void *a, const void *b)
 static void plan_sprites(nesp_term_screen_t *screen)
 {
     nesp_term_console_t *console = &screen->console;
+    if (wide(screen)) {
+        memset(screen->sprite_want, 0, sizeof(screen->sprite_want));
+        screen->sprite_key = 0;
+        return;
+    }
     /* Planned from the look-ahead as the background's colours are (made
      * by send_colours, before), so that a tile that will want a sprite has
      * it before it is drawn. */
@@ -2145,9 +2319,23 @@ static bool send_font(nesp_term_screen_t *screen, batch_t *batch)
     return true;
 }
 
+/* The cursor's tile at 80 columns: 3 pixels wide, in colour 3. */
+static const uint8_t cursor_tile_wide[16] = {
+    0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0, 0xE0,
+};
+
 static bool send_cursor(nesp_term_screen_t *screen, batch_t *batch)
 {
     nesp_term_console_t *console = &screen->console;
+    bool wide_font = console->at.font == NESP_TERM_FONT_WIDE;
+    if (wide_font != console->at.cursor_wide) {
+        const uint8_t *tile = wide_font ? cursor_tile_wide : cursor_tile;
+        if (copy(batch, NESP_TERM_RUN_COPY, SPRITE_TABLE + 16 * NESP_TERM_CURSOR_TILE, tile, 16)
+            < 16) {
+            return false;
+        }
+        console->at.cursor_wide = wide_font;
+    }
     uint8_t x = 0;
     uint8_t y = NO_CURSOR;
     uint32_t line = screen->top + screen->row;
@@ -2157,7 +2345,8 @@ static bool send_cursor(nesp_term_screen_t *screen, batch_t *batch)
             y = (uint8_t)(8 * (NESP_TERM_TOP + screen->menu_row) - 1);
         }
     } else if (line >= console->at.shown && line < console->at.shown + NESP_TERM_ROWS) {
-        x = (uint8_t)(8 + 6 * screen->column);
+        unsigned column = screen->column < width(screen) ? screen->column : width(screen) - 1;
+        x = (uint8_t)(8 + (wide_font ? 3 : 6) * column);
         y = (uint8_t)(8 * (NESP_TERM_TOP + line - console->at.shown) - 1);
     }
     if (x == console->at.cursor_x && y == console->at.cursor_y) {
@@ -2273,9 +2462,29 @@ static size_t make_batch(nesp_term_screen_t *screen, uint8_t *out, size_t room, 
 
 /* --- the terminal -------------------------------------------------------------- */
 
+/* What ANSI's erasing leaves: blanks in the background drawn in now. */
+static uint8_t erase_attr(const nesp_term_screen_t *screen)
+{
+    uint8_t attr = screen->ansi_attr;
+    unsigned bg = (attr & ANSI_REVERSE) ? ANSI_FG(attr) & 7u : ANSI_BG(attr);
+    return (uint8_t)(ANSI_DEFAULT | bg << 4);
+}
+
+/* Cells of a line blanked, from `from` to before `to`; ANSI's in the
+ * background drawn in. */
+static void blank_cells(nesp_term_screen_t *screen, uint32_t line, unsigned from, unsigned to)
+{
+    if (to > from) {
+        memset(screen->cells[line % NESP_TERM_LINES] + from, BLANK, to - from);
+        if (screen->emulation == NESP_TERM_ANSI80) {
+            memset(screen->colours[line % NESP_TERM_LINES] + from, erase_attr(screen), to - from);
+        }
+    }
+}
+
 static void clear_line(nesp_term_screen_t *screen, uint32_t line)
 {
-    memset(screen->cells[line % NESP_TERM_LINES], BLANK, NESP_TERM_COLUMNS);
+    blank_cells(screen, line, 0, NESP_TERM_WIDTH_MAX);
 }
 
 static uint8_t *cursor_line(nesp_term_screen_t *screen)
@@ -2315,7 +2524,7 @@ static void print(nesp_term_screen_t *screen, uint8_t cell)
 {
     cursor_line(screen)[screen->column] = cell;
     cursor_colours(screen)[screen->column] = screen->colour;
-    if (++screen->column == NESP_TERM_COLUMNS) {
+    if (++screen->column == width(screen)) {
         screen->column = 0;
         new_line(screen);
     }
@@ -2440,10 +2649,408 @@ static void put_petscii(nesp_term_screen_t *screen, uint8_t code)
     print(screen, (uint8_t)(cell | (screen->reversed ? NESP_TERM_REVERSED : 0)));
 }
 
+/* --- ANSI, as BBSes use it ------------------------------------------------------- */
+
+/* ANSI's sequences, part way (nesp_term_screen_t's ansi_state). */
+enum { ANSI_TEXT, ANSI_ESCAPE, ANSI_CSI };
+#define ANSI_PARAM_MAX 999
+
+static void ansi_answer(nesp_term_screen_t *screen, const char *text)
+{
+    size_t len = strlen(text);
+    if (screen->answer_len + len <= NESP_TERM_ANSWER_MAX) {
+        memcpy(screen->answer + screen->answer_len, text, len);
+        screen->answer_len = (uint8_t)(screen->answer_len + len);
+    }
+}
+
+/* A sequence's number `index`, or `otherwise` if it has none (or 0, which
+ * for ANSI's movements is 1). */
+static unsigned ansi_param(const nesp_term_screen_t *screen, unsigned index, unsigned otherwise)
+{
+    if (index >= screen->ansi_count || screen->ansi_params[index] == 0) {
+        return otherwise;
+    }
+    return screen->ansi_params[index];
+}
+
+/* A cell's colour byte from the attribute: reversed, its colours swapped. */
+static uint8_t ansi_cell_attr(uint8_t attr)
+{
+    if (!(attr & ANSI_REVERSE)) {
+        return (uint8_t)(attr & 0x7F);
+    }
+    return (uint8_t)(ANSI_BG(attr) | (ANSI_FG(attr) & 7u) << 4);
+}
+
+static void ansi_print(nesp_term_screen_t *screen, uint8_t code)
+{
+    if (screen->wrap_waits) {
+        screen->wrap_waits = false;
+        screen->column = 0;
+        new_line(screen);
+    }
+    cursor_line(screen)[screen->column] = code;
+    cursor_colours(screen)[screen->column] = ansi_cell_attr(screen->ansi_attr);
+    if (screen->column + 1u < width(screen)) {
+        screen->column++;
+    } else {
+        screen->wrap_waits = true;  /* as VT100's: the next character wraps */
+    }
+}
+
+static void ansi_move(nesp_term_screen_t *screen, int row, int column)
+{
+    int last_column = (int)width(screen) - 1;
+    screen->row = (uint8_t)(row < 0 ? 0 : row >= NESP_TERM_ROWS ? NESP_TERM_ROWS - 1 : row);
+    screen->column = (uint8_t)(column < 0 ? 0 : column > last_column ? last_column : column);
+    screen->wrap_waits = false;
+}
+
+/* Lines from the cursor's on moved down (count > 0, blank lines in at the
+ * cursor's) or up (count < 0, blank lines in at the bottom). */
+static void ansi_shift_lines(nesp_term_screen_t *screen, int count)
+{
+    unsigned from = screen->row, rows = NESP_TERM_ROWS - from;
+    unsigned by = (unsigned)(count < 0 ? -count : count);
+    if (by > rows) {
+        by = rows;
+    }
+    for (unsigned step = 0; step < rows; step++) {
+        /* Down: from the bottom up; up: from the top down. */
+        unsigned to = count > 0 ? NESP_TERM_ROWS - 1 - step : from + step;
+        int source = count > 0 ? (int)to - (int)by : (int)(to + by);
+        uint32_t to_line = screen->top + to;
+        if (source < (int)from || source >= NESP_TERM_ROWS) {
+            clear_line(screen, to_line);
+            continue;
+        }
+        uint32_t from_line = screen->top + (unsigned)source;
+        memcpy(screen->cells[to_line % NESP_TERM_LINES], screen->cells[from_line % NESP_TERM_LINES],
+               NESP_TERM_WIDTH_MAX);
+        memcpy(screen->colours[to_line % NESP_TERM_LINES],
+               screen->colours[from_line % NESP_TERM_LINES], NESP_TERM_WIDTH_MAX);
+    }
+}
+
+/* Characters from the cursor's on moved right (count > 0, blanks in at the
+ * cursor) or left (count < 0, blanks in at the end). */
+static void ansi_shift_cells(nesp_term_screen_t *screen, int count)
+{
+    uint32_t line = screen->top + screen->row;
+    uint8_t *cells = screen->cells[line % NESP_TERM_LINES];
+    uint8_t *colours = screen->colours[line % NESP_TERM_LINES];
+    unsigned at = screen->column, end = width(screen);
+    unsigned by = (unsigned)(count < 0 ? -count : count);
+    if (by > end - at) {
+        by = end - at;
+    }
+    if (count > 0) {
+        memmove(cells + at + by, cells + at, end - at - by);
+        memmove(colours + at + by, colours + at, end - at - by);
+        blank_cells(screen, line, at, at + by);
+    } else {
+        memmove(cells + at, cells + at + by, end - at - by);
+        memmove(colours + at, colours + at + by, end - at - by);
+        blank_cells(screen, line, end - by, end);
+    }
+}
+
+static void ansi_sgr(nesp_term_screen_t *screen)
+{
+    unsigned count = screen->ansi_count ? screen->ansi_count : 1;
+    uint8_t attr = screen->ansi_attr;
+    for (unsigned index = 0; index < count; index++) {
+        unsigned code = index < screen->ansi_count ? screen->ansi_params[index] : 0;
+        if (code == 0) {
+            attr = ANSI_DEFAULT;
+        } else if (code == 1) {
+            attr |= ANSI_BOLD;
+        } else if (code == 2 || code == 22) {
+            attr &= (uint8_t)~ANSI_BOLD;
+        } else if (code == 7) {
+            attr |= ANSI_REVERSE;
+        } else if (code == 27) {
+            attr &= (uint8_t)~ANSI_REVERSE;
+        } else if (code >= 30 && code <= 37) {
+            attr = (uint8_t)((attr & ~7u) | (code - 30));
+        } else if (code == 39) {
+            attr = (uint8_t)((attr & ~7u) | 7u);
+        } else if (code >= 40 && code <= 47) {
+            attr = (uint8_t)((attr & ~0x70u) | (code - 40) << 4);
+        } else if (code == 49) {
+            attr &= (uint8_t)~0x70u;
+        } else if (code >= 90 && code <= 97) {
+            attr = (uint8_t)((attr & ~7u) | (code - 90) | ANSI_BOLD);
+        } else if (code >= 100 && code <= 107) {
+            attr = (uint8_t)((attr & ~0x70u) | (code - 100) << 4);
+        }
+        /* Blink (5), and the rest: nothing at one colour. */
+    }
+    screen->ansi_attr = attr;
+}
+
+static void ansi_save(nesp_term_screen_t *screen)
+{
+    screen->saved_row = screen->row;
+    screen->saved_column = screen->column;
+    screen->saved_attr = screen->ansi_attr;
+}
+
+static void ansi_restore(nesp_term_screen_t *screen)
+{
+    ansi_move(screen, screen->saved_row, screen->saved_column);
+    screen->ansi_attr = screen->saved_attr;
+}
+
+/* A control sequence's end: what it does. */
+static void ansi_csi(nesp_term_screen_t *screen, uint8_t final)
+{
+    int row = screen->row, column = screen->column;
+    uint32_t line = screen->top + screen->row;
+    unsigned n = ansi_param(screen, 0, 1);
+    char text[24];
+    if (screen->ansi_private && final != 'c') {
+        return;                     /* ?25l and the like: nothing of them is drawn */
+    }
+    switch (final) {
+    case 'A':
+        ansi_move(screen, row - (int)n, column);
+        break;
+    case 'B':
+        ansi_move(screen, row + (int)n, column);
+        break;
+    case 'C':
+        ansi_move(screen, row, column + (int)n);
+        break;
+    case 'D':
+        ansi_move(screen, row, column - (int)n);
+        break;
+    case 'H':
+    case 'f':
+        ansi_move(screen, (int)ansi_param(screen, 0, 1) - 1, (int)ansi_param(screen, 1, 1) - 1);
+        break;
+    case 'J':
+        switch (screen->ansi_count ? screen->ansi_params[0] : 0) {
+        case 0:
+            blank_cells(screen, line, screen->column, NESP_TERM_WIDTH_MAX);
+            for (unsigned below = screen->row + 1u; below < NESP_TERM_ROWS; below++) {
+                clear_line(screen, screen->top + below);
+            }
+            break;
+        case 1:
+            for (unsigned above = 0; above < screen->row; above++) {
+                clear_line(screen, screen->top + above);
+            }
+            blank_cells(screen, line, 0, screen->column + 1u);
+            break;
+        default:
+            /* ANSI.SYS's: the screen cleared and the cursor home. */
+            clear_screen(screen);
+            screen->wrap_waits = false;
+            break;
+        }
+        break;
+    case 'K':
+        switch (screen->ansi_count ? screen->ansi_params[0] : 0) {
+        case 0:
+            blank_cells(screen, line, screen->column, NESP_TERM_WIDTH_MAX);
+            break;
+        case 1:
+            blank_cells(screen, line, 0, screen->column + 1u);
+            break;
+        default:
+            clear_line(screen, line);
+            break;
+        }
+        break;
+    case 'L':
+        ansi_shift_lines(screen, (int)n);
+        break;
+    case 'M':
+        ansi_shift_lines(screen, -(int)n);
+        break;
+    case '@':
+        ansi_shift_cells(screen, (int)n);
+        break;
+    case 'P':
+        ansi_shift_cells(screen, -(int)n);
+        break;
+    case 'X': {
+        unsigned end = screen->column + n;
+        blank_cells(screen, line, screen->column, end < width(screen) ? end : width(screen));
+        break;
+    }
+    case 'm':
+        ansi_sgr(screen);
+        break;
+    case 's':
+        ansi_save(screen);
+        break;
+    case 'u':
+        ansi_restore(screen);
+        break;
+    case 'n':
+        if (ansi_param(screen, 0, 0) == 6) {
+            snprintf(text, sizeof(text), "\x1b[%u;%uR", screen->row + 1u,
+                     (screen->column < width(screen) ? screen->column : width(screen) - 1u) + 1u);
+            ansi_answer(screen, text);
+        } else if (ansi_param(screen, 0, 0) == 5) {
+            ansi_answer(screen, "\x1b[0n");
+        }
+        break;
+    case 'c':
+        if (!screen->ansi_private || screen->ansi_private == '?') {
+            ansi_answer(screen, "\x1b[?1;0c");     /* a VT100 with nothing more */
+        }
+        break;
+    default:
+        break;                      /* the rest: not drawn at one colour, or not BBSes' */
+    }
+}
+
+/* Back to how a connection starts. */
+static void ansi_reset(nesp_term_screen_t *screen)
+{
+    screen->ansi_state = ANSI_TEXT;
+    screen->ansi_attr = ANSI_DEFAULT;
+    screen->wrap_waits = false;
+    screen->saved_row = screen->saved_column = 0;
+    screen->saved_attr = ANSI_DEFAULT;
+}
+
+/* A byte of ANSI's: CP437 to draw, controls, or part of a sequence. */
+static void put_ansi(nesp_term_screen_t *screen, uint8_t code)
+{
+    switch (screen->ansi_state) {
+    case ANSI_ESCAPE:
+        screen->ansi_state = ANSI_TEXT;
+        switch (code) {
+        case '[':
+            screen->ansi_state = ANSI_CSI;
+            screen->ansi_count = 0;
+            screen->ansi_private = 0;
+            memset(screen->ansi_params, 0, sizeof(screen->ansi_params));
+            return;
+        case '7':
+            ansi_save(screen);
+            return;
+        case '8':
+            ansi_restore(screen);
+            return;
+        case 'c':
+            ansi_reset(screen);
+            clear_screen(screen);
+            return;
+        case 'D':
+            new_line(screen);
+            screen->wrap_waits = false;
+            return;
+        case 'E':
+            screen->column = 0;
+            new_line(screen);
+            screen->wrap_waits = false;
+            return;
+        case 'M':
+            if (screen->row > 0) {
+                screen->row--;
+            } else {
+                ansi_shift_lines(screen, 1);
+            }
+            screen->wrap_waits = false;
+            return;
+        default:
+            return;                 /* the rest: none a BBS needs */
+        }
+    case ANSI_CSI:
+        if (code >= '0' && code <= '9') {
+            if (screen->ansi_count == 0) {
+                screen->ansi_count = 1;
+            }
+            uint16_t *param = &screen->ansi_params[screen->ansi_count - 1];
+            unsigned value = *param * 10u + (code - '0');
+            *param = (uint16_t)(value > ANSI_PARAM_MAX ? ANSI_PARAM_MAX : value);
+            return;
+        }
+        if (code == ';') {
+            if (screen->ansi_count == 0) {
+                screen->ansi_count = 1;
+            }
+            if (screen->ansi_count < NESP_TERM_ANSI_PARAMS) {
+                screen->ansi_count++;
+            }
+            return;
+        }
+        if (code >= 0x3C && code <= 0x3F) {     /* < = > ?: a private sequence's */
+            screen->ansi_private = code;
+            return;
+        }
+        if (code >= 0x20 && code <= 0x2F) {
+            return;                 /* intermediates: none a BBS's sequence needs */
+        }
+        if (code >= 0x40 && code <= 0x7E) {
+            screen->ansi_state = ANSI_TEXT;
+            ansi_csi(screen, code);
+            return;
+        }
+        if (code == 0x1B) {
+            screen->ansi_state = ANSI_ESCAPE;
+            return;
+        }
+        if (code == 0x18 || code == 0x1A) {
+            screen->ansi_state = ANSI_TEXT;     /* CAN, SUB: the sequence given up */
+        }
+        return;
+    default:
+        break;
+    }
+    switch (code) {
+    case 0x1B:
+        screen->ansi_state = ANSI_ESCAPE;
+        return;
+    case '\r':
+        screen->column = 0;
+        screen->wrap_waits = false;
+        return;
+    case '\n':
+        new_line(screen);
+        screen->wrap_waits = false;
+        return;
+    case '\b':
+        if (screen->column > 0 && !screen->wrap_waits) {
+            screen->column--;
+        }
+        screen->wrap_waits = false;
+        return;
+    case '\t': {
+        unsigned next = (screen->column / 8u + 1u) * 8u;
+        screen->column = (uint8_t)(next < width(screen) ? next : width(screen) - 1u);
+        screen->wrap_waits = false;
+        return;
+    }
+    case '\f':
+        clear_screen(screen);
+        screen->wrap_waits = false;
+        return;
+    case 0x00:
+    case 0x07:                      /* the bell */
+    case 0x0E:
+    case 0x0F:
+        return;
+    default:
+        ansi_print(screen, code);   /* CP437: the PC's graphics below $20 too */
+        return;
+    }
+}
+
 static void put(nesp_term_screen_t *screen, uint8_t code)
 {
     if (screen->emulation == NESP_TERM_PETSCII) {
         put_petscii(screen, code);
+        return;
+    }
+    if (screen->emulation == NESP_TERM_ANSI80) {
+        put_ansi(screen, code);
         return;
     }
     switch (code) {
@@ -2994,6 +3601,8 @@ bool nesp_term_connect(nesp_term_t *term, const char *host, uint16_t port, uint8
     term->screen->locked = false;
     term->screen->reversed = false;
     term->screen->colour = FIRST_COLOUR;
+    ansi_reset(term->screen);
+    term->screen->answer_len = 0;
     term->demo_rate = 0;
     char line[48];                  /* a line of the screen, and room to spare */
     snprintf(line, sizeof(line), "CONNECTING TO %.24s:%u", host, (unsigned)port);
@@ -3034,9 +3643,10 @@ static void connection(nesp_term_t *term)
         term->link = NESP_TERM_ONLINE;
         say(term, "CONNECTED");
         if (term->protocol == NESP_TERM_TELNET) {
-            bool petscii = term->screen->emulation == NESP_TERM_PETSCII;
-            nesp_telnet_begin(&term->telnet, NESP_TERM_COLUMNS, NESP_TERM_ROWS,
-                              petscii ? "PETSCII" : "DUMB");
+            uint8_t emulation = term->screen->emulation;
+            nesp_telnet_begin(&term->telnet, (uint8_t)columns_of(emulation), NESP_TERM_ROWS,
+                              emulation == NESP_TERM_PETSCII ? "PETSCII"
+                              : emulation == NESP_TERM_ANSI80 ? "ANSI" : "DUMB");
         }
     }
     uint8_t chunk[256];
@@ -3129,10 +3739,20 @@ static void menu_text(nesp_term_screen_t *screen, unsigned row, unsigned column,
     }
 }
 
+/* The Terminal line's choices, by emulation (NESP_TERM_*). */
+static const char *const emulation_names[NESP_TERM_EMULATIONS] = {
+    "PETSCII/40", "ASCII/40", "ASCII/80", "ANSI/80",
+};
+
+static const char *emulation_name(uint8_t emulation)
+{
+    return emulation < NESP_TERM_EMULATIONS ? emulation_names[emulation] : "?";
+}
+
 static void entry_text(const nesp_term_entry_t *entry, char *out, size_t max)
 {
-    snprintf(out, max, "%.24s:%u %s", entry->host, (unsigned)entry->port,
-             entry->emulation == NESP_TERM_PETSCII ? "PETSCII" : "ASCII");
+    snprintf(out, max, "%.20s:%u %s", entry->host, (unsigned)entry->port,
+             emulation_name(entry->emulation));
 }
 
 /* As much of a host's name as the line has room for: its end, where it is typed. */
@@ -3180,8 +3800,7 @@ static void menu_draw(nesp_term_t *term)
                      now->protocol == NESP_TERM_TELNET ? "Telnet" : "Raw TCP");
             break;
         case ITEM_EMULATION:
-            snprintf(value, sizeof(value), "%s",
-                     now->emulation == NESP_TERM_PETSCII ? "PETSCII" : "ASCII");
+            snprintf(value, sizeof(value), "%s", emulation_name(now->emulation));
             break;
         case ITEM_SPEED:
             snprintf(value, sizeof(value), "%s", speed_names[settings->speed]);
@@ -3276,9 +3895,16 @@ static void menu_close(nesp_term_t *term)
 {
     nesp_term_screen_t *screen = term->screen;
     if (screen->emulation != term->settings.now.emulation) {
-        /* The cells' codes are another emulation's: the screen starts clean. */
+        /* The cells' codes are another emulation's: the screen starts clean,
+         * and the server is told its new width. */
+        bool resized = columns_of(screen->emulation) != columns_of(term->settings.now.emulation);
         screen->emulation = term->settings.now.emulation;
+        ansi_reset(screen);
         clear_screen(screen);
+        if (resized && term->link == NESP_TERM_ONLINE && term->protocol == NESP_TERM_TELNET) {
+            nesp_telnet_resize(&term->telnet, (uint8_t)width(screen), NESP_TERM_ROWS);
+            flush_out(term);
+        }
     }
     screen->menu_on = false;
     screen->wipes++;
@@ -3306,7 +3932,8 @@ static void menu_change(nesp_term_t *term, int step)
         now->protocol = now->protocol == NESP_TERM_TELNET ? NESP_TERM_RAW : NESP_TERM_TELNET;
         break;
     case ITEM_EMULATION:
-        now->emulation = now->emulation == NESP_TERM_PETSCII ? NESP_TERM_ASCII : NESP_TERM_PETSCII;
+        now->emulation = (uint8_t)((now->emulation % NESP_TERM_EMULATIONS + NESP_TERM_EMULATIONS
+                                    + (unsigned)step) % NESP_TERM_EMULATIONS);
         break;
     case ITEM_SPEED:
         settings->speed = (uint8_t)((settings->speed + SPEEDS + (unsigned)step) % SPEEDS);
@@ -3555,6 +4182,28 @@ static size_t key_bytes(const nesp_term_t *term, uint8_t key, bool ctrl, bool al
     if (alt) {
         return 0;
     }
+    if (term->screen->emulation == NESP_TERM_ANSI80 && !ctrl) {
+        /* The keys with no character, as ANSI BBSes and their terminals have them. */
+        static const struct {
+            uint8_t key;
+            const char *sends;
+        } ansi_keys[] = {
+            {NESP_KEY_UP, "\x1b[A"},     {NESP_KEY_DOWN, "\x1b[B"},
+            {NESP_KEY_RIGHT, "\x1b[C"},  {NESP_KEY_LEFT, "\x1b[D"},
+            {NESP_KEY_HOME, "\x1b[H"},   {NESP_KEY_SHIFT_HOME, "\x1b[K"},
+            {NESP_KEY_INSERT, "\x1b[@"}, {NESP_KEY_DELETE, "\x7f"},
+            {NESP_KEY_PAGE_UP, "\x1b[V"}, {NESP_KEY_PAGE_DOWN, "\x1b[U"},
+            {NESP_KEY_F1, "\x1bOP"},     {NESP_KEY_F2, "\x1bOQ"},
+            {NESP_KEY_F3, "\x1bOR"},     {NESP_KEY_F4, "\x1bOS"},
+        };
+        for (size_t at = 0; at < sizeof(ansi_keys) / sizeof(*ansi_keys); at++) {
+            if (ansi_keys[at].key == key) {
+                size_t len = strlen(ansi_keys[at].sends);
+                memcpy(bytes, ansi_keys[at].sends, len);
+                return len;
+            }
+        }
+    }
     if (ctrl) {
         bool letter = (key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z');
         bytes[0] = (uint8_t)((key | 0x20) - 'a' + 1);
@@ -3570,6 +4219,9 @@ static size_t key_bytes(const nesp_term_t *term, uint8_t key, bool ctrl, bool al
         return 1;
     case NESP_KEY_ESCAPE:
         bytes[0] = 0x1B;
+        return 1;
+    case NESP_KEY_TAB:
+        bytes[0] = '\t';
         return 1;
     default:
         bytes[0] = key;
@@ -3614,7 +4266,7 @@ static void keys(nesp_term_t *term)
         /* Online, what is typed goes to the server, whose echo brings it
          * back. Otherwise it comes to the screen as an echo would. */
         bool online = term->link == NESP_TERM_ONLINE;
-        uint8_t bytes[2];
+        uint8_t bytes[8];
         size_t len = key_bytes(term, key, with_ctrl, with_alt, bytes);
         if (online) {
             send_out(term, bytes, len);
@@ -3714,6 +4366,12 @@ static bool tick(void *ctx, uint32_t now_ms)
     connection(term);
     timed(term, TIME_CONNECTION, at);
     demo(term, now_ms);
+    if (term->screen->answer_len) {
+        /* What the terminal answered the server (where its cursor is). */
+        send_out(term, term->screen->answer, term->screen->answer_len);
+        flush_out(term);
+        term->screen->answer_len = 0;
+    }
     if (term->screen->menu_on) {
         at = clock_us(term);
         menu_draw(term);
@@ -3739,6 +4397,7 @@ static void activate(void *ctx)
         memset(term->screen->colours, FIRST_COLOUR, sizeof(term->screen->colours));
         term->screen->colour = FIRST_COLOUR;
         term->screen->emulation = term->emulation;
+        ansi_reset(term->screen);
     }
     forget_console(term->screen);
     term->sent = 0;

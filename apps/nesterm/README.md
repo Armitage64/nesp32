@@ -1,8 +1,8 @@
 # NESterm
 
 A terminal for bulletin boards on the Nintendo Entertainment System: 40
-columns by 25 rows of 6 by 8 pixels, in the console's CHR RAM, with a
-[nesp32](../..) on controller port 2. The design, and what comes next
+columns by 25 rows of 6 by 8 pixels (or 80 of 3 by 8, in one colour), in
+the console's CHR RAM, with a [nesp32](../..) on controller port 2. The design, and what comes next
 (telnet, PETSCII, colour, ANSI), is in [`PLAN.md`](PLAN.md).
 
 NESterm is this ROM and nesp32's TERM service
@@ -35,6 +35,7 @@ taught: `PLAN.md`, "What has been learned".
 | Colour | colour proper and colour sprites: tested on the computer (`tests/test_term_colour.py`), py65 (the ROM's sprites against the model) and Mesen; good on the MiSTer with SNAC (2026-12-11), as an NROM ROM, where complex art's last rows showed wrong |
 | The MMC5 | a page of tiles for every 4 rows, a palette for every place (`PLAN.md`, "MMC5"): tested on the computer and py65; in Mesen through the bridge, all 16 of a test BBS's C64 pictures drawn right to the bottom of the screen; on the MiSTer with SNAC and a StickS3, works well (2026-12-14). Not yet on a real NES |
 | Telnet and raw TCP | tested on the computer against a stand-in BBS (`tests/test_term_telnet.py`); a real BBS on the MiSTer with SNAC and a StickS3 (2026-12-10); in Mesen through the bridge, on a socket of the computer's |
+| 80 columns: ASCII/80 and ANSI/80 | the Terminal line's last two (`PLAN.md`, "80 columns"): the wide font (CP437 in 3 by 8, `fonts/cp437-3x8.txt`) in one colour, ANSI's sequences, its colours as light and dark, its answers and keys; tested on the computer (`tests/test_term_wide.py`) and py65 (the ROM's drawing of the wide groups byte for byte as the model's; a full screen in 148 frames). Not yet in Mesen nor on a console. The font itself was judged on a real NES and the MiSTer with a test ROM (`make wide-test`): legible, cramped; art good |
 | The settings screen and phone book | tested on the computer (`tests/test_term_menu.py`) and in Mesen; on the MiSTer with SNAC, Select opened it and the session went on after it (2026-12-10), Ctrl-Esc too (2026-12-11). Its changes of 2026-12-11 (no demo, Maximum to 2400 baud, `<` and `>`, hints) on the computer and in Mesen |
 
 ## Building
@@ -132,5 +133,7 @@ not on the settings screen.
 - The bridge with a real BBS in Mesen.
 - Backspace's code, a setting for ANSI and VT100 (DEL or BS; PETSCII's
   is always its own).
-- ANSI and VT100, the cartridge, 80 columns and SSH: the plan's later
-  phases.
+- 80 columns, ASCII/80 and ANSI/80, in Mesen and on a console; and
+  with real ANSI BBSes. ANSI's scroll regions (`r`), its modes (`h`, `l`,
+  the cursor hidden among them), and iCE colours are not drawn.
+- VT100, the cartridge and SSH: the plan's later phases.

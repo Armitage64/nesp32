@@ -15,9 +15,9 @@ changing colour as it is drawn, at a good speed at Speed's Maximum;
 "everything worked perfectly" once the board's time was cut (below).
 Since 2026-12-14 an MMC5 ROM, for complex art whose last rows showed
 wrong: works well on the MiSTer with SNAC and a StickS3.
-Not yet: ANSI and VT100
-(phase 7), the cartridge (phase 8), 80 columns and SSH (the stretch
-goals).
+80 columns (ASCII/80 and ANSI/80, in one colour) built 2026-12-14,
+tested on the computer and py65 only. Not yet: VT100, the cartridge
+(phase 8) and SSH.
 
 ### Where it stands, and next (2026-12-14)
 
@@ -104,6 +104,13 @@ a firmware after it.
 - **On a real NES** (Armitage64, 2026-12-14): the MMC5 ROM on the N8
   clone, with a StickS3, works correctly; and NO ANSWER FROM THE NESP32
   seen on the MiSTer.
+- **80 columns** (2026-12-14, "80 columns: tried, and how they are
+  built", under "Stretch goals"): a test ROM of still screens showed 80
+  columns of 3 pixels legible but cramped on a real NES and the MiSTer,
+  the art good, and a narrower font no better; so the Terminal line is
+  PETSCII/40, ASCII/40, ASCII/80 and ANSI/80, the last two in the wide
+  font (CP437 in 3 by 8) in one colour. Built, and tested on the computer
+  and py65; not yet in Mesen nor on a console.
 - **To do**, in `README.md`, "Not done": what is left of the long
   ticks; colours that change while
   art scrolls, and with a BBS that is itself slow; ANSI, VT100, 80
@@ -147,6 +154,7 @@ a firmware after it.
 | 6 | Colour sprites: the colours a square's palette lacks | the computer, py65, Mesen, the MiSTer (good) |
 | 6 | Colour proper, step 3: the fallback for a screen over a table's tiles | not built: the MMC5 in its place |
 | 6 | The MMC5: a page of tiles for each 4 ring rows, a palette for each place | the computer, py65, Mesen, the MiSTer, a real NES (N8 clone) |
+| 7 | 80 columns: ASCII/80 and ANSI/80, the wide font in one colour | the computer, py65 (the font alone: a test ROM on a real NES and the MiSTer) |
 
 ## What has been learned
 
@@ -1623,7 +1631,8 @@ together: **PETSCII/40**, **ASCII/40**, **ASCII/80** and **ANSI/80**
 (Armitage64, 2026-12-14: there is no 80-column PETSCII, and no ANSI at 40).
 The settings screen itself stays at 40 columns, in ASCII's font.
 
-**The design** (to be built):
+**The design** (built 2026-12-14; tested on the computer and py65, not
+yet in Mesen nor on a console):
 
 - **A third way of drawing, `TERM_FONT_WIDE`**: the CP437 font of 3 by 8,
   256 characters, 2 KB, in the ROM after the three of 6 by 8. A line is
@@ -1651,18 +1660,20 @@ The settings screen itself stays at 40 columns, in ASCII's font.
 - **The cursor** is 3 pixels wide at 80 columns: the cursor's tile is
   sent again when the width changes.
 - **The terminal's lines are 80 cells**: a 40-column terminal uses the
-  first 40. Changing the width while connected keeps the text (at 80, the
-  lines of 40 with blank columns after them; at 40, the first 40 of each),
-  and the server is told the new size (NAWS).
+  first 40. Changing the Terminal line starts the screen clean, as
+  changing the emulation always has (a cell's code is another
+  emulation's), and at another width the server is told the new size
+  (NAWS), so that one that draws again on it does.
 - **ASCII/80** is ASCII/40's interpreter at 80 columns, in the CP437
   font.
 - **ANSI/80** is ANSI as BBSes use it (ANSI.SYS's, and the parts of
   VT100's that BBS software sends): the cursor's movements and addressing
   (`A` to `D`, `H` and `f`, `s` and `u`, ESC 7 and 8), erasing (`J` and `K`),
-  `m` (colours, bold, reverse, and their ends), a report of where the
+  `m` (colours, bold, reverse, and their ends), lines and characters
+  put in and taken out (`L`, `M`, `@`, `P`, `X`), a report of where the
   cursor is (`6n`, which many BBSes use to find out whether a terminal has
   ANSI) and the device attributes (`c`), CR, LF, BS, tab, bell (ignored)
-  and FF. Characters are CP437. A character in the last column leaves the
+  and FF. Not drawn: scroll regions (`r`) and modes (`h`, `l`). Characters are CP437. A character in the last column leaves the
   cursor there until the next one, as VT100's do, so that art 80
   characters wide with CR LF after each line does not leave blank lines.
   Telnet's terminal type is `ANSI`, and its size 80 by 25. The arrows,
@@ -1672,11 +1683,12 @@ The settings screen itself stays at 40 columns, in ASCII's font.
   emulation's number, 0 to 3, where 0 and 1 are PETSCII and ASCII as they
   were, so the entries kept keep their meaning).
 
-**How fast, estimated** (not measured): a group of 8 is 15 bytes where a
-group of 4 is 10, so a batch of 36 bytes has 2 groups, 16 characters a
-frame; a full screen of 80 columns is 250 groups as a screen of 40 is,
-some 125 frames. Drawing a group of 8 on the console is some 1,000 to
-1,300 cycles, near a group of 4's (my estimates run high: to be measured).
+**How fast** (py65, simulated): a group of 8 is 15 bytes where a group of
+4 is 10, so a batch of 36 bytes has 2 groups, 16 characters a frame. A full
+screen of 80 columns took 148 frames (about 2.5 s; 40 columns, 132).
+Drawing a batch of 2 wide groups took at most 5,390 cycles of the 13,000
+there are, some 2,700 a group, twice my estimate of 1,000 to 1,300 (this
+time it ran low); the NMI's writes at most 2,135 of the vblank's 2,273.
 
 ### SSH as well as telnet
 

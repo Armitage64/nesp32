@@ -585,6 +585,7 @@ PEER_SAVE_MAX = 8192    # the longest save PEER copies
 # tiles and its palette in ExRAM. A ring row's page is fixed: its row over
 # TERM_PAGE_ROWS.
 TERM_COLUMNS = 40
+TERM_COLUMNS_WIDE = 80  # at TERM_FONT_WIDE: 80 characters of 3 by 8
 TERM_ROWS = 25
 TERM_RING = 30          # nametable rows in the ring: the text's and the border's
 TERM_TOP = 2            # border rows above the text
@@ -628,6 +629,10 @@ TERM_SPRITES_A_ROW = 7  # the most on a row of text (a line has 8: the cursor be
 TERM_SECOND = 0x80      # a group run's row: its tiles are the sprites', in TERM_SPRITE_PAGE at $1000
 TERM_TILES_ONLY = 0x40  # and: only its tiles drawn, its names not written (a sprite's tile)
 TERM_GROUP_BYTES = 10
+TERM_CODES_WIDE = 8     # a group's characters at TERM_FONT_WIDE: 8 of 3 pixels in its 3 tiles
+TERM_GROUP_WIDE_BYTES = 15  # a group at TERM_FONT_WIDE: its 8 codes, a byte with bit n set if
+                        # code n is reversed, then its 3 tiles' numbers and hows. A wide
+                        # tile is in one colour: its how's LEFT_0 and LEFT_1 are its planes
 # How a group's tile is drawn: its left character's pixels and its right one's,
 # each in plane 0, plane 1, both (palette colour 3) or neither; and whether to
 # draw it at all (a tile the table has already is only named).
@@ -638,6 +643,7 @@ TERM_HOW_RIGHT_1 = 0x08
 TERM_HOW_DRAW = 0x80
 TERM_FONT_UPPER = 0     # PETSCII's upper case and graphics, by C64 screen code
 TERM_FONT_LOWER = 1     # PETSCII's lower and upper case
-TERM_FONT_ASCII = 2     # ASCII: the settings screen's, and the ASCII terminal's
+TERM_FONT_ASCII = 2     # ASCII: the settings screen's, and the ASCII terminal's at 40 columns
+TERM_FONT_WIDE = 3      # CP437 in 3 by 8, 256 characters: 80 columns, groups of TERM_CODES_WIDE
 TERM_REVERSED = 0x80    # a code's bit: the character reversed
 TERM_CURSOR_TILE = 0xFF # of TERM_SPRITE_PAGE

@@ -103,6 +103,9 @@ def library():
         lib.host_term_slowest.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
         lib.host_term_colours.restype = ctypes.c_bool
         lib.host_term_colours.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        lib.host_term_wide.restype = ctypes.c_bool
+        lib.host_term_wide.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
+                                       ctypes.c_char_p]
         lib.host_term_petscii_key.restype = ctypes.c_uint8
         lib.host_term_petscii_key.argtypes = [ctypes.c_uint8, ctypes.c_bool, ctypes.c_bool]
         for name in ("host_kbd_state", "host_kbd_pair_index"):
@@ -793,6 +796,19 @@ class Stick:
         if not self._lib.host_term_colours(self._host, colours):
             return None
         return [list(colours.raw[at:at + 40]) for at in range(0, 40 * 25, 40)]
+
+    def term_wide(self):
+        """TERM's terminal at its full width: (25 rows of 80 cells, 25 rows of
+        80 colour bytes, row, column, wrap waits), or None before its first
+        hello."""
+        cells = ctypes.create_string_buffer(80 * 25)
+        colours = ctypes.create_string_buffer(80 * 25)
+        state = ctypes.create_string_buffer(3)
+        if not self._lib.host_term_wide(self._host, cells, colours, state):
+            return None
+        rows = [list(cells.raw[at:at + 80]) for at in range(0, 80 * 25, 80)]
+        colour_rows = [list(colours.raw[at:at + 80]) for at in range(0, 80 * 25, 80)]
+        return rows, colour_rows, state.raw[0], state.raw[1], bool(state.raw[2])
 
     def term_slowest(self):
         """TERM's slowest of each part of its work since the last call, in
