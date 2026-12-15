@@ -210,6 +210,37 @@ def test_ansi_sequences_across_feeds_and_the_unknown(ansi):
     assert shown.text(2)[3:5] == "ab"
 
 
+@pytest.mark.parametrize("sequence", [
+    ESC + b"]0;user@host: ~\x07",                   # a title, as bash's prompt sets it
+    ESC + b"]2;a title\x1b\\",                      # ended by ST
+    ESC + b"]8;;https://example.com\x1b\\",         # a link's start
+    ESC + b"P+q544e\x1b\\",                         # DCS: a question vim asks
+    ESC + b"_an application's\x1b\\",
+    ESC + b"(B",                                    # a character set chosen
+    ESC + b")0",
+    ESC + b"#8",
+    ESC + b"%G",
+])
+def test_ansi_strings_and_escapes_with_intermediates_draw_nothing(ansi, sequence):
+    ansi.term_feed(b"a" + sequence + b"b")
+    shown = Shown(ansi)
+    assert shown.text(0).startswith("ab ")
+    assert (shown.row, shown.column) == (0, 2)
+
+
+def test_ansi_a_title_in_pieces_and_one_ended_by_another_sequence(ansi):
+    for byte in b"$ " + ESC + b"]0;user@host: ~" + ESC + b"[1mx":
+        ansi.term_feed(bytes([byte]))
+    shown = Shown(ansi)
+    assert shown.text(0).startswith("$ x")
+    assert shown.colours[0][2] != shown.colours[0][0]  # the bold after the title was taken
+
+
+def test_ansi_a_string_given_up_by_can(ansi):
+    ansi.term_feed(ESC + b"]0;never ended\x18after")
+    assert Shown(ansi).text(0).startswith("after")
+
+
 def online(stick):
     bbs = Bbs(stick)
     assert stick.term_connect("bbs.example", 23)

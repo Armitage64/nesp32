@@ -12,9 +12,15 @@ radio station played for long runs, and network games between two
 consoles. Each program's README has what was seen with it. What is still
 to do is in [`../docs/TODO.md`](../docs/TODO.md).
 
-With ESP-IDF 5.5.5 the image is about 1.59 MB of the 2 MB slot for a
-StickS3, Bluetooth included, and 1.22 MB for a StickC Plus2, with no
-warnings from this project's code.
+With ESP-IDF 5.5.5 the image is about 1.78 MB of the 2 MB slot for a
+StickS3 (1,865,936 bytes, 2026-12-15), Bluetooth and NESterm's SSH
+included, and 1.26 MB for a StickC Plus2, with no warnings from this
+project's code. SSH is some 180 KB of the S3's: wolfCrypt about 114 KB,
+wolfSSH about 56 KB. With ESP-IDF 6.0.3 the S3's is about 47 KB more
+(1,913,456 bytes).
+
+The S3's builds need the wolfSSL and wolfSSH submodules
+(`git submodule update --init third_party/wolfssl third_party/wolfssh`).
 
 Building it needs [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/get-started/)
 5.1 or later, installed for both chips (`install.sh esp32,esp32s3`; the
@@ -93,6 +99,9 @@ since the component manager keeps the sources' dates: delete
 | `main/fetch.c` | one HTTPS GET at a time, in a task of its own, handed to a service as it arrives |
 | `main/spike.c` | not part of the firmware: a measurement of decoding a radio station, built with `-D NESP_SPIKE=1` ("The radio", below) |
 | `main/conn.c` | one connection to another nesp32, as datagrams, in a task of its own: PEER's, for two consoles |
+| `main/client.c` | one TCP connection to a server by name, in a task of its own: NESterm's to a BBS; on the S3's, an SSH session on it (nesp_ssh), the task's stack in PSRAM |
+| `components/nesp_ssh` | NESterm's SSH client: a session on a socket, on wolfSSH, the server's key checked against the one trusted. Plain C, also built for the tests (`tests/test_ssh.py`). S3 builds only |
+| `components/wolfssl`, `components/wolfssh` | wolfCrypt and wolfSSH's client, from the submodules in `../third_party`, with nesp32's settings (`wolfssl/include/user_settings.h`; wolfSSH's terminal type from `TERM`, `wolfssh/nesp_wolfssh_port.h`). S3 builds only |
 | `main/main.cpp` | M5Unified: the screen, the buttons, the battery, power off |
 | `main/board.h` | the link's pins on each board |
 | `partitions.csv` | two slots for the firmware, and the rest for files |

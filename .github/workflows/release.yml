@@ -39,8 +39,12 @@ jobs:
           fetch-depth: 0
           submodules: false
 
-      - name: Fetch the nes-radar submodule
-        run: git submodule update --init --depth 1 third_party/nes-radar
+      # nes-radar for the cartridge; wolfSSL and wolfSSH for the S3's
+      # firmware (NESterm's SSH, firmware/components/nesp_ssh).
+      - name: Fetch the submodules the release builds from
+        run: >-
+          git submodule update --init --depth 1
+          third_party/nes-radar third_party/wolfssl third_party/wolfssh
 
       - name: Read VERSION
         id: version

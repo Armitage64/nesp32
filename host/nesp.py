@@ -94,6 +94,21 @@ def library():
         lib.host_term_connect.restype = ctypes.c_bool
         lib.host_term_connect.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint16,
                                           ctypes.c_uint8]
+        lib.host_term_connect_ssh.restype = ctypes.c_bool
+        lib.host_term_connect_ssh.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint16,
+                                              ctypes.c_char_p, ctypes.c_char_p]
+        lib.host_ssh_ask.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_bool]
+        lib.host_ssh_answers.restype = ctypes.c_size_t
+        lib.host_ssh_answers.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_ssh_able.argtypes = [ctypes.c_void_p, ctypes.c_bool]
+        lib.host_ssh_opens.restype = ctypes.c_uint32
+        lib.host_ssh_opens.argtypes = [ctypes.c_void_p]
+        lib.host_ssh_login.restype = ctypes.c_size_t
+        lib.host_ssh_login.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_ssh_set_key.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        lib.host_ssh_resizes.restype = ctypes.c_uint32
+        lib.host_ssh_resizes.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8),
+                                         ctypes.POINTER(ctypes.c_uint8)]
         lib.host_term_hang_up.argtypes = [ctypes.c_void_p]
         lib.host_term_link.restype = ctypes.c_uint8
         lib.host_term_link.argtypes = [ctypes.c_void_p]
@@ -770,6 +785,48 @@ class Stick:
     def term_connect(self, host, port, protocol=0):
         """TERM's terminal calls a BBS: protocol 0 telnet, 1 raw TCP."""
         return self._lib.host_term_connect(self._host, host.encode(), port, protocol)
+
+    def term_connect_ssh(self, host, port, user, key=None):
+        """TERM's terminal calls a server by SSH; key the trusted one's SHA-256."""
+        return self._lib.host_term_connect_ssh(self._host, host.encode(), port, user.encode(),
+                                               key)
+
+    def ssh_ask(self, prompt, echo=False):
+        """A prompt of the server's, for the terminal to ask while it logs in."""
+        self._lib.host_ssh_ask(self._host, prompt.encode(), echo)
+
+    def ssh_answers(self):
+        """The answers the terminal has given since the open, in order."""
+        buffer = ctypes.create_string_buffer(512)
+        self._lib.host_ssh_answers(self._host, buffer, len(buffer))
+        return buffer.value.decode().splitlines()
+
+    def ssh_able(self, able):
+        """SSH on this board (the hal's ssh_*), as the S3's have it, or not."""
+        self._lib.host_ssh_able(self._host, able)
+
+    @property
+    def ssh_opens(self):
+        return self._lib.host_ssh_opens(self._host)
+
+    def ssh_login(self):
+        """The last SSH login the hal was asked for, as a dict."""
+        buffer = ctypes.create_string_buffer(256)
+        size = self._lib.host_ssh_login(self._host, buffer, len(buffer))
+        user, term, columns, rows, known, key = struct.unpack("32s16sBB?32s", buffer.raw[:size])
+        text = lambda raw: raw.split(b"\0")[0].decode()
+        return {"user": text(user), "term": text(term), "columns": columns, "rows": rows,
+                "key": key if known else None}
+
+    def ssh_set_key(self, key):
+        """The server's key's SHA-256, as the session has it (None: not yet)."""
+        self._lib.host_ssh_set_key(self._host, key)
+
+    def ssh_resizes(self):
+        """(resizes asked for, (columns, rows) of the last)."""
+        columns, rows = ctypes.c_uint8(), ctypes.c_uint8()
+        count = self._lib.host_ssh_resizes(self._host, ctypes.byref(columns), ctypes.byref(rows))
+        return count, (columns.value, rows.value)
 
     def term_hang_up(self):
         self._lib.host_term_hang_up(self._host)

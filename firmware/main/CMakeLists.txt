@@ -7,6 +7,8 @@ set(requires nesp_core nesp_services driver esp_wifi esp_netif esp_event nvs_fla
 # goes by the target.
 if(IDF_TARGET STREQUAL "esp32s3")
     list(APPEND requires bt esp_hid)
+    # And SSH for NESterm (client.c), on the boards that have NESterm.
+    list(APPEND requires nesp_ssh)
 endif()
 # A measurement of decoding a radio station (spike.c), for idf.py -D NESP_SPIKE=1.
 if(NESP_SPIKE)
@@ -17,6 +19,9 @@ idf_component_register(SRCS ${sources}
                        REQUIRES ${requires})
 if(NESP_SPIKE)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE NESP_SPIKE=1)
+endif()
+if(IDF_TARGET STREQUAL "esp32s3")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE NESP_SSH=1)
 endif()
 # The logo shown at start (nesp_logo.h), from the one the NES programs show.
 set(NESP_ROOT "${CMAKE_CURRENT_LIST_DIR}/../..")

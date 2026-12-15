@@ -139,6 +139,22 @@ typedef struct {
     size_t tcp_out_len;
     uint8_t tcp_in[HOST_TCP_MAX];
     size_t tcp_in_len;
+    /* SSH, as the hal has it: the caller is the session too. It sees the
+     * login asked for, gives the server's key, and says how the login went
+     * with the TCP state (NESP_TCP_OPEN, _KEY_CHANGED, _LOGIN_FAILED). The
+     * bytes are the terminal's, in tcp_out and tcp_in. */
+    uint32_t ssh_opens;
+    nesp_term_login_t ssh_login;
+    bool have_ssh_key;
+    uint8_t ssh_key[NESP_TERM_KEY_SIZE];
+    uint32_t ssh_resizes;
+    uint8_t ssh_columns, ssh_rows;
+    /* A prompt of the server's, set by the caller, for the terminal to ask
+     * (taken once); and the answers given, a line each. */
+    bool ssh_prompt_new;
+    bool ssh_prompt_echo;
+    char ssh_prompt[NESP_TERM_PROMPT_MAX];
+    char ssh_answers[512];
     uint8_t note_out[NESP_ARQ_NOTE];    /* the service's latest for the other nesp32 */
     uint32_t notes;                 /* how many it has left */
     uint8_t note_in[NESP_ARQ_NOTE]; /* set by the caller: the other's */
@@ -614,6 +630,57 @@ static size_t hal_tcp_recv(void *ctx, uint8_t *out, size_t max)
     return max;
 }
 
+static bool hal_ssh_open(void *ctx, const char *name, uint16_t port,
+                         const nesp_term_login_t *login)
+{
+    host_t *host = ctx;
+    if (!hal_tcp_open(ctx, name, port)) {
+        return false;
+    }
+    host->ssh_opens++;
+    host->ssh_login = *login;
+    host->have_ssh_key = false;
+    host->ssh_prompt_new = false;
+    host->ssh_answers[0] = '\0';
+    return true;
+}
+
+static bool hal_ssh_key(void *ctx, uint8_t *key)
+{
+    host_t *host = ctx;
+    if (host->have_ssh_key) {
+        memcpy(key, host->ssh_key, sizeof(host->ssh_key));
+    }
+    return host->have_ssh_key;
+}
+
+static bool hal_ssh_prompt(void *ctx, char *out, size_t max, bool *echo)
+{
+    host_t *host = ctx;
+    if (!host->ssh_prompt_new) {
+        return false;
+    }
+    host->ssh_prompt_new = false;
+    snprintf(out, max, "%s", host->ssh_prompt);
+    *echo = host->ssh_prompt_echo;
+    return true;
+}
+
+static void hal_ssh_answer(void *ctx, const char *answer)
+{
+    host_t *host = ctx;
+    size_t len = strlen(host->ssh_answers);
+    snprintf(host->ssh_answers + len, sizeof(host->ssh_answers) - len, "%s\n", answer);
+}
+
+static void hal_ssh_resize(void *ctx, uint8_t columns, uint8_t rows)
+{
+    host_t *host = ctx;
+    host->ssh_resizes++;
+    host->ssh_columns = columns;
+    host->ssh_rows = rows;
+}
+
 static bool conn_begin(host_t *host, uint8_t state, uint16_t port)
 {
     if (host->conn_refused) {
@@ -1064,6 +1131,11 @@ host_t *host_new(void)
     host->hal.tcp_close = hal_tcp_close;
     host->hal.tcp_send = hal_tcp_send;
     host->hal.tcp_recv = hal_tcp_recv;
+    host->hal.ssh_open = hal_ssh_open;
+    host->hal.ssh_key = hal_ssh_key;
+    host->hal.ssh_resize = hal_ssh_resize;
+    host->hal.ssh_prompt = hal_ssh_prompt;
+    host->hal.ssh_answer = hal_ssh_answer;
     host->hal.kbd_enable = hal_kbd_enable;
     host->hal.kbd_state = hal_kbd_state;
     host->hal.kbd_scan = hal_kbd_scan;
@@ -1325,6 +1397,68 @@ bool host_term_screen(host_t *host, uint8_t *cells, uint8_t *state)
 bool host_term_connect(host_t *host, const char *name, uint16_t port, uint8_t protocol)
 {
     return nesp_term_connect(&host->stick.term, name, port, protocol);
+}
+
+bool host_term_connect_ssh(host_t *host, const char *name, uint16_t port, const char *user,
+                           const uint8_t *key)
+{
+    return nesp_term_connect_ssh(&host->stick.term, name, port, user, key);
+}
+
+/* SSH on this board or not (a board without: the hal's ssh_* NULL). */
+void host_ssh_able(host_t *host, bool able)
+{
+    host->hal.ssh_open = able ? hal_ssh_open : NULL;
+    host->hal.ssh_key = able ? hal_ssh_key : NULL;
+    host->hal.ssh_resize = able ? hal_ssh_resize : NULL;
+    host->hal.ssh_prompt = able ? hal_ssh_prompt : NULL;
+    host->hal.ssh_answer = able ? hal_ssh_answer : NULL;
+}
+
+/* A prompt of the server's, as the session would have it asked. */
+void host_ssh_ask(host_t *host, const char *prompt, bool echo)
+{
+    snprintf(host->ssh_prompt, sizeof(host->ssh_prompt), "%s", prompt);
+    host->ssh_prompt_echo = echo;
+    host->ssh_prompt_new = true;
+}
+
+/* The answers given since the open, a line each. */
+size_t host_ssh_answers(const host_t *host, char *out, size_t max)
+{
+    snprintf(out, max, "%s", host->ssh_answers);
+    return strlen(out);
+}
+
+uint32_t host_ssh_opens(const host_t *host) { return host->ssh_opens; }
+
+/* The last login asked for, as its bytes (nesp_term_login_t: all bytes,
+ * no padding). */
+size_t host_ssh_login(const host_t *host, uint8_t *out, size_t max)
+{
+    size_t size = sizeof(host->ssh_login);
+    if (max < size) {
+        return 0;
+    }
+    memcpy(out, &host->ssh_login, size);
+    return size;
+}
+
+/* The server's key, as the session has it (NULL: none yet). */
+void host_ssh_set_key(host_t *host, const uint8_t *key)
+{
+    host->have_ssh_key = key != NULL;
+    if (key != NULL) {
+        memcpy(host->ssh_key, key, sizeof(host->ssh_key));
+    }
+}
+
+/* Resizes asked for, and the last one's size. */
+uint32_t host_ssh_resizes(const host_t *host, uint8_t *columns, uint8_t *rows)
+{
+    *columns = host->ssh_columns;
+    *rows = host->ssh_rows;
+    return host->ssh_resizes;
 }
 
 void host_term_hang_up(host_t *host)

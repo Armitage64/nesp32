@@ -1,8 +1,8 @@
 # NESterm user manual
 
 NESterm turns a NES into a terminal for bulletin board systems (BBSes)
-and other computers on the internet. It connects over telnet or raw TCP
-through a nesp32. It shows C64 BBSes in PETSCII, in colour, at 40
+and other computers on the internet. It connects over telnet, SSH or raw
+TCP through a nesp32. It shows C64 BBSes in PETSCII, in colour, at 40
 columns, and ASCII and ANSI systems at 40 or 80 columns.
 
 ## What you need
@@ -45,21 +45,70 @@ settings screen from the terminal with **Ctrl and Escape**, or
 | Setting | What it does |
 |---|---|
 | **Host** | The name or address of the BBS or computer to call. |
-| **Port** | Its TCP port: 23 for most telnet systems, but many BBSes use another. |
-| **Protocol** | **Telnet** for most BBSes and Unix logins. **Raw TCP** for systems that don't speak telnet, such as a C64 BBS behind a Wi-Fi modem: use it if the first screen shows stray characters. |
+| **Port** | Its TCP port: 23 for most telnet systems and 22 for SSH, but many BBSes use another. Choosing SSH changes 23 to 22, and back. |
+| **Protocol** | **Telnet** for most BBSes. **SSH** for Unix systems and the BBSes that offer it: the connection is encrypted (below, "Logging in by SSH"). **Raw TCP** for systems that don't speak telnet, such as a C64 BBS behind a Wi-Fi modem: use it if the first screen shows stray characters. |
+| **Key** | SSH only: the server's key, once NESterm trusts it (its start; choose the line to see all of it), or `(not set)`. **Delete** removes it. |
 | **Terminal** | **PETSCII/40** for C64 BBSes, in colour. **ASCII/40** and **ASCII/80** for plain text. **ANSI/80** for PC-style BBSes and Unix systems, in one colour. Changing it clears the screen. |
 | **Speed** | **Maximum** shows text as fast as it comes. **300**, **1200** or **2400** baud slow it to a modem's pace, for animations and art made to be watched as they draw. |
 | **Echo** | **On** shows what you type, for a system that doesn't send it back itself. Leave it **Off** for BBSes, which do. |
 | **Enter** | **CR** suits BBSes and telnet logins. **CR and LF** is for raw TCP to line-based services, such as SMTP or IRC. PETSCII always sends RETURN. |
 
-Host, Port and Protocol take effect on the next connection. The other
-settings take effect at once.
+Host, Port and Protocol take effect on the next connection. The
+other settings take effect at once.
 
 | Action | What it does |
 |---|---|
 | **Connect** | Calls the host, starting on a clear screen. While connected, **Hang up** and **Back to the terminal** take its place. |
-| **Save to the phone book** | Keeps the host, port, protocol and terminal as an entry, kept when the power is off. |
+| **Save to the phone book** | Keeps the host, port, protocol, terminal, and for SSH the server's key, as an entry, kept when the power is off. Never a password. |
 | A phone book entry | Enter calls it. Delete takes it out of the book. The book holds 6 entries. |
+
+## Logging in by SSH
+
+Set **Protocol** to **SSH** and choose **Connect**. You log in at the
+terminal, as with any SSH program:
+
+- NESterm asks `login as:`. Type the name and press Enter.
+- Then the server asks for what it wants, usually a password, with its
+  own prompt (`nes's password:`, or `Password:`). A password shows as a
+  `*` for each character; a prompt the server says may be shown (a code,
+  say) shows what you type. Enter sends it. A wrong password is asked
+  again, three times at most.
+- **Escape** at a prompt gives the login up.
+
+The answers go to the server and are then forgotten: NESterm never keeps
+a password.
+
+**The server's key.** The first time you log in to a server, NESterm
+trusts its key and keeps it, as OpenSSH does. The terminal shows its
+fingerprint, which you can compare with the server's
+(`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on it). The
+**Key** line shows it afterwards; in PETSCII the terminal can't show
+lower case, so look there. From then on NESterm logs in only if the
+server shows that same key. If it changes, NESterm says
+`THE SERVER'S KEY HAS CHANGED` and doesn't log in. That can be an
+attacker between you and the server, or the server reinstalled. If you
+know it was reinstalled, choose the **Key** line, press **Delete**, and
+connect again: the new key is trusted. Delete removes the key from the
+phone book's entry for that host and port too.
+
+The key belongs to the host and port, however you get to them: typing a
+host and port that the phone book has a key for shows that key on the
+**Key** line, and only it is accepted.
+
+The server is told the terminal is `ansi` (ANSI/80) or `dumb` (ASCII),
+and its size; changing between 40 and 80 columns tells it the new size.
+
+| Message | What it means |
+|---|---|
+| `LOGIN REFUSED` | The user or the password was wrong. NESterm tries the password once. |
+| `THE SSH SESSION FAILED` | NESterm and the server have no way of encrypting in common, or the connection broke during the login. |
+| `THE SERVER'S KEY HAS CHANGED` | See above. |
+
+**What SSH doesn't protect.** The connection from the nesp32 to the
+server is encrypted. The keys you type travel from the keyboard to the
+nesp32 over Bluetooth first. A keyboard that pairs with LE Secure
+Connections can't be read by someone who only listens; one that pairs
+the older way can be, by someone nearby who heard it pair.
 
 ## Keys in the terminal
 

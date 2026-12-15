@@ -2651,8 +2651,11 @@ static void put_petscii(nesp_term_screen_t *screen, uint8_t code)
 
 /* --- ANSI, as BBSes use it ------------------------------------------------------- */
 
-/* ANSI's sequences, part way (nesp_term_screen_t's ansi_state). */
-enum { ANSI_TEXT, ANSI_ESCAPE, ANSI_CSI };
+/* ANSI's sequences, part way (nesp_term_screen_t's ansi_state). A string
+ * (ESC ] for a window's title, ESC P, ESC X, ESC ^, ESC _) runs to BEL or
+ * ESC \, and an escape with intermediates (ESC ( B, ESC # 8) to its final
+ * byte: neither draws anything, and none of their bytes is drawn as text. */
+enum { ANSI_TEXT, ANSI_ESCAPE, ANSI_CSI, ANSI_STRING, ANSI_STRING_ESCAPE, ANSI_INTERMEDIATE };
 #define ANSI_PARAM_MAX 999
 
 static void ansi_answer(nesp_term_screen_t *screen, const char *text)
@@ -2959,9 +2962,43 @@ static void put_ansi(nesp_term_screen_t *screen, uint8_t code)
             }
             screen->wrap_waits = false;
             return;
+        case ']':                   /* OSC: a window's title, as shells set it */
+        case 'P':                   /* DCS */
+        case 'X':                   /* SOS */
+        case '^':                   /* PM */
+        case '_':                   /* APC */
+            screen->ansi_state = ANSI_STRING;
+            return;
         default:
+            if (code >= 0x20 && code <= 0x2F) {
+                screen->ansi_state = ANSI_INTERMEDIATE;     /* ESC ( B and the like */
+            }
             return;                 /* the rest: none a BBS needs */
         }
+    case ANSI_STRING:
+        if (code == 0x07 || code == 0x18 || code == 0x1A) {
+            screen->ansi_state = ANSI_TEXT;     /* BEL ends it; CAN, SUB give it up */
+        } else if (code == 0x1B) {
+            screen->ansi_state = ANSI_STRING_ESCAPE;
+        }
+        return;
+    case ANSI_STRING_ESCAPE:
+        if (code == '\\') {
+            screen->ansi_state = ANSI_TEXT;     /* ST */
+            return;
+        }
+        screen->ansi_state = ANSI_ESCAPE;       /* another sequence begun: the string ends */
+        put_ansi(screen, code);
+        return;
+    case ANSI_INTERMEDIATE:
+        if (code >= 0x30 && code <= 0x7E) {
+            screen->ansi_state = ANSI_TEXT;     /* its final byte */
+        } else if (code == 0x1B) {
+            screen->ansi_state = ANSI_ESCAPE;
+        } else if (code == 0x18 || code == 0x1A) {
+            screen->ansi_state = ANSI_TEXT;
+        }
+        return;
     case ANSI_CSI:
         if (code >= '0' && code <= '9') {
             if (screen->ansi_count == 0) {
@@ -3580,20 +3617,84 @@ static void flush_out(nesp_term_t *term)
     memmove(term->out, term->out + sent, term->out_len);
 }
 
+/* Memory that held a password, cleared where the compiler cannot leave it out. */
+static void wipe(void *data, size_t len)
+{
+    volatile uint8_t *at = data;
+    while (len-- > 0) {
+        *at++ = 0;
+    }
+}
+
+/* The terminal's type, as the server is told it (telnet's TTYPE, SSH's
+ * pty-req). SSH's are the names of terminfo, which Unix servers look up:
+ * "ansi" and not "xterm", whose window titles and scrolling regions
+ * NESterm would not have. */
+static const char *type_of(uint8_t emulation, uint8_t protocol)
+{
+    bool ssh = protocol == NESP_TERM_SSH;
+    if (emulation == NESP_TERM_PETSCII) {
+        return "PETSCII";
+    }
+    if (emulation == NESP_TERM_ANSI80) {
+        return ssh ? "ansi" : "ANSI";
+    }
+    return ssh ? "dumb" : "DUMB";
+}
+
+static void connecting(nesp_term_t *term, const char *host, uint16_t port, uint8_t protocol);
+static void answered(nesp_term_t *term);
+
 bool nesp_term_connect(nesp_term_t *term, const char *host, uint16_t port, uint8_t protocol)
 {
     const nesp_hal_t *hal = term->hal;
-    if (term->screen == NULL || hal->tcp_open == NULL
+    if (term->screen == NULL || hal->tcp_open == NULL || protocol == NESP_TERM_SSH
         || strlen(host) >= sizeof(term->host) || port == 0) {
         return false;
     }
     if (!hal->tcp_open(hal->ctx, host, port)) {
         return false;
     }
+    connecting(term, host, port, protocol);
+    return true;
+}
+
+bool nesp_term_connect_ssh(nesp_term_t *term, const char *host, uint16_t port,
+                           const char *user, const uint8_t *key)
+{
+    const nesp_hal_t *hal = term->hal;
+    if (term->screen == NULL || hal->ssh_open == NULL
+        || strlen(host) >= sizeof(term->host) || port == 0) {
+        return false;
+    }
+    nesp_term_login_t login;
+    memset(&login, 0, sizeof(login));
+    snprintf(login.user, sizeof(login.user), "%s", user);
+    snprintf(login.term, sizeof(login.term), "%s",
+             type_of(term->screen->emulation, NESP_TERM_SSH));
+    login.columns = (uint8_t)width(term->screen);
+    login.rows = NESP_TERM_ROWS;
+    if (key != NULL) {
+        login.known = true;
+        memcpy(login.key, key, sizeof(login.key));
+    }
+    bool opened = hal->ssh_open(hal->ctx, host, port, &login);
+    wipe(&login, sizeof(login));
+    if (!opened) {
+        return false;
+    }
+    connecting(term, host, port, NESP_TERM_SSH);
+    return true;
+}
+
+/* A connection begun: the terminal as a new call starts it. */
+static void connecting(nesp_term_t *term, const char *host, uint16_t port, uint8_t protocol)
+{
     strcpy(term->host, host);
     term->port = port;
     term->protocol = protocol;
     term->link = NESP_TERM_CONNECTING;
+    answered(term);
     term->out_len = 0;
     /* PETSCII as a C64 starts: upper case and graphics, which the BBS
      * changes with $0E if it wants. */
@@ -3607,7 +3708,145 @@ bool nesp_term_connect(nesp_term_t *term, const char *host, uint16_t port, uint8
     char line[48];                  /* a line of the screen, and room to spare */
     snprintf(line, sizeof(line), "CONNECTING TO %.24s:%u", host, (unsigned)port);
     say(term, line);
-    return true;
+}
+
+/* "SHA256:" and the key in base64 without its padding, as OpenSSH shows a
+ * server's key, so that it can be told from the one ssh-keygen -l shows:
+ * into out, FINGERPRINT_MAX bytes. */
+#define FINGERPRINT_MAX 51
+static void fingerprint(const uint8_t *key, char *out)
+{
+    static const char digits[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t len = (size_t)snprintf(out, FINGERPRINT_MAX, "SHA256:");
+    uint32_t bits = 0;
+    unsigned have = 0;
+    for (size_t at = 0; at < NESP_TERM_KEY_SIZE; at++) {
+        bits = bits << 8 | key[at];
+        have += 8;
+        while (have >= 6) {
+            have -= 6;
+            out[len++] = digits[(bits >> have) & 63];
+        }
+    }
+    if (have > 0) {
+        out[len++] = digits[(bits << (6 - have)) & 63];
+    }
+    out[len] = '\0';
+}
+
+static void settings_keep(nesp_term_t *term);
+
+/* The entry is SSH's to this host and port. */
+static bool entry_for(const nesp_term_entry_t *entry, const char *host, uint16_t port)
+{
+    return entry->protocol == NESP_TERM_SSH && entry->port == port
+           && strcmp(entry->host, host) == 0;
+}
+
+/* The key trusted for this host and port: the settings', or else the phone
+ * book's, however the host came to be on the settings screen (chosen from
+ * the book, or typed). NULL: none, and the next login's is trusted. */
+static const uint8_t *trusted_key(const nesp_term_t *term, const char *host, uint16_t port)
+{
+    const nesp_term_settings_t *settings = &term->settings;
+    if (entry_for(&settings->now, host, port) && settings->now.known) {
+        return settings->now.key;
+    }
+    for (unsigned at = 0; at < settings->count && at < NESP_TERM_BOOK; at++) {
+        if (entry_for(&settings->book[at], host, port) && settings->book[at].known) {
+            return settings->book[at].key;
+        }
+    }
+    return NULL;
+}
+
+static void forget_key(nesp_term_entry_t *entry)
+{
+    entry->known = false;
+    memset(entry->key, 0, sizeof(entry->key));
+}
+
+/* The settings' host, port or protocol changed: the key shown is the one the
+ * phone book has for them, or none. */
+static void sync_key(nesp_term_t *term)
+{
+    nesp_term_entry_t *now = &term->settings.now;
+    forget_key(now);
+    const uint8_t *key = trusted_key(term, now->host, now->port);
+    if (key != NULL) {
+        now->known = true;
+        memcpy(now->key, key, sizeof(now->key));
+    }
+}
+
+/* The key trusted for the settings' host and port removed, there and in the
+ * phone book: the next login's is trusted, as after OpenSSH's ssh-keygen -R. */
+static void remove_key(nesp_term_t *term)
+{
+    nesp_term_settings_t *settings = &term->settings;
+    const nesp_term_entry_t now = settings->now;
+    forget_key(&settings->now);
+    for (unsigned at = 0; at < settings->count && at < NESP_TERM_BOOK; at++) {
+        if (entry_for(&settings->book[at], now.host, now.port)) {
+            forget_key(&settings->book[at]);
+        }
+    }
+    term->settings_changed = true;
+}
+
+/* The server's key, the first time (none trusted for this host and port):
+ * trusted from now on, in the settings and in the phone book's entries for
+ * this host and port. */
+static void trust_key(nesp_term_t *term, const uint8_t *key)
+{
+    nesp_term_settings_t *settings = &term->settings;
+    for (unsigned at = 0; at <= settings->count && at <= NESP_TERM_BOOK; at++) {
+        nesp_term_entry_t *entry = at < settings->count ? &settings->book[at] : &settings->now;
+        if (entry_for(entry, term->host, term->port)) {
+            entry->known = true;
+            memcpy(entry->key, key, NESP_TERM_KEY_SIZE);
+            term->settings_changed = true;
+        }
+    }
+    settings_keep(term);
+}
+
+/* The server's key's fingerprint, said on the terminal where it can be
+ * shown as it is: PETSCII's upper case set has no lower case. */
+static void say_key(nesp_term_t *term, const char *what, const uint8_t *key)
+{
+    char text[FINGERPRINT_MAX];
+    say(term, what);
+    if (term->screen->emulation == NESP_TERM_PETSCII) {
+        say(term, "ITS FINGERPRINT IS IN THE SETTINGS");
+        return;
+    }
+    fingerprint(key, text);
+    say(term, text);
+}
+
+/* An SSH session logged in, or refused: what the server's key was. */
+static void ssh_news(nesp_term_t *term, uint8_t state)
+{
+    const nesp_hal_t *hal = term->hal;
+    uint8_t key[NESP_TERM_KEY_SIZE];
+    bool have = hal->ssh_key != NULL && hal->ssh_key(hal->ctx, key);
+    if (state == NESP_TCP_KEY_CHANGED) {
+        say(term, "THE SERVER'S KEY HAS CHANGED");
+        if (have) {
+            say_key(term, "ITS KEY NOW:", key);
+        }
+        say(term, "IF EXPECTED, FORGET IT IN THE SETTINGS");
+        return;
+    }
+    if (state != NESP_TCP_OPEN || !have) {
+        return;
+    }
+    if (trusted_key(term, term->host, term->port) == NULL) {
+        trust_key(term, key);
+        say_key(term, "THE SERVER'S KEY, TRUSTED FROM NOW ON:", key);
+    }
 }
 
 void nesp_term_hang_up(nesp_term_t *term)
@@ -3618,7 +3857,119 @@ void nesp_term_hang_up(nesp_term_t *term)
     }
     hal->tcp_close(hal->ctx);
     term->link = NESP_TERM_IDLE;
+    answered(term);
     say(term, "HUNG UP");
+}
+
+/* --- a login's questions, at the terminal ------------------------------------------ */
+
+/* What is asked: nothing, the user's name, or the server's prompt. */
+enum { TERM_ANSWER_NONE, TERM_ANSWER_USER, TERM_ANSWER_SERVER };
+
+/* Text of NESterm's own at the cursor, as say() writes it but with no new
+ * line before or after: a prompt, and what is typed to it. */
+static void local_text(nesp_term_t *term, const char *text)
+{
+    uint8_t line[2 * NESP_TERM_PROMPT_MAX];
+    size_t len = 0;
+    bool petscii = term->screen->emulation == NESP_TERM_PETSCII;
+    for (const char *at = text; *at != '\0' && len < sizeof(line); at++) {
+        uint8_t code = (uint8_t)*at;
+        if (petscii && code == '\n') {
+            continue;                   /* PETSCII's RETURN is CR alone */
+        }
+        if (petscii && code >= 'A' && code <= 'Z' && !term->screen->lower) {
+            code = (uint8_t)(code | 0x20);
+        }
+        line[len++] = petscii && code != '\r' ? nesp_term_petscii_key(code, false, false) : code;
+    }
+    nesp_term_feed(term, line, len);
+}
+
+/* A question asked at the terminal, answered with what is typed until Enter. */
+static void ask(nesp_term_t *term, uint8_t what, const char *prompt, bool echo)
+{
+    wipe(term->answer, sizeof(term->answer));
+    term->answering = what;
+    term->answer_echo = echo;
+    local_text(term, prompt);
+}
+
+/* Nothing asked any more: what was typed wiped. */
+static void answered(nesp_term_t *term)
+{
+    term->answering = TERM_ANSWER_NONE;
+    wipe(term->answer, sizeof(term->answer));
+}
+
+/* The user's name, asked at each login as PuTTY asks it with none set. */
+static void ask_user(nesp_term_t *term)
+{
+    char line[48];
+    snprintf(line, sizeof(line), "SSH TO %.24s:%u", term->settings.now.host,
+             (unsigned)term->settings.now.port);
+    say(term, line);
+    ask(term, TERM_ANSWER_USER, "login as: ", true);
+}
+
+/* A key typed while something is asked: true if it was the question's. */
+static bool answer_key(nesp_term_t *term, uint8_t key)
+{
+    if (term->answering == TERM_ANSWER_NONE) {
+        return false;
+    }
+    const nesp_hal_t *hal = term->hal;
+    bool petscii = term->screen->emulation == NESP_TERM_PETSCII;
+    size_t len = strlen(term->answer);
+    if (key == NESP_KEY_ENTER) {
+        local_text(term, "\r\n");
+        uint8_t what = term->answering;
+        if (what == TERM_ANSWER_USER) {
+            const nesp_term_entry_t *now = &term->settings.now;
+            char user[NESP_TERM_USER_MAX];
+            snprintf(user, sizeof(user), "%s", term->answer);
+            answered(term);
+            if (!nesp_term_connect_ssh(term, now->host, now->port, user,
+                                       trusted_key(term, now->host, now->port))) {
+                say(term, "THIS NESP32 CANNOT CONNECT");
+            }
+        } else {
+            if (hal->ssh_answer != NULL) {
+                hal->ssh_answer(hal->ctx, term->answer);
+            }
+            answered(term);
+        }
+        return true;
+    }
+    if (key == NESP_KEY_ESCAPE) {
+        /* Given up: the login, and so the connection, as an SSH client's ^C. */
+        if (term->answering == TERM_ANSWER_USER) {
+            answered(term);
+            say(term, "NOT CONNECTED");
+        } else {
+            nesp_term_hang_up(term);
+        }
+        return true;
+    }
+    if (key == NESP_KEY_BACKSPACE || key == NESP_KEY_DELETE) {
+        if (len > 0) {
+            term->answer[len - 1] = '\0';
+            static const uint8_t back[] = {'\b', ' ', '\b'};
+            static const uint8_t petscii_delete[] = {0x14};
+            nesp_term_feed(term, petscii ? petscii_delete : back,
+                           petscii ? sizeof(petscii_delete) : sizeof(back));
+        }
+        return true;
+    }
+    size_t room = term->answering == TERM_ANSWER_USER ? NESP_TERM_USER_MAX
+                                                      : sizeof(term->answer);
+    if (key >= 0x20 && key <= 0x7E && len + 1 < room) {
+        term->answer[len] = (char)key;
+        term->answer[len + 1] = '\0';
+        char shown[2] = {term->answer_echo ? (char)key : '*', '\0'};
+        local_text(term, shown);
+    }
+    return true;                    /* nothing else typed goes anywhere while asked */
 }
 
 /* The connection's news, and what has come from the server, as far as the
@@ -3632,21 +3983,40 @@ static void connection(nesp_term_t *term)
     uint8_t state = hal->tcp_state(hal->ctx);
     if (term->link == NESP_TERM_CONNECTING) {
         if (state == NESP_TCP_CONNECTING) {
+            char prompt[NESP_TERM_PROMPT_MAX];
+            bool echo = false;
+            if (term->protocol == NESP_TERM_SSH && hal->ssh_prompt != NULL
+                && hal->ssh_prompt(hal->ctx, prompt, sizeof(prompt), &echo)) {
+                prompt[sizeof(prompt) - 1] = '\0';
+                ask(term, TERM_ANSWER_SERVER, prompt, echo);
+            }
             return;
         }
+        answered(term);
         if (state != NESP_TCP_OPEN && state != NESP_TCP_CLOSED) {
             term->link = NESP_TERM_IDLE;
+            if (term->protocol == NESP_TERM_SSH) {
+                ssh_news(term, state);
+            }
             hal->tcp_close(hal->ctx);
-            say(term, state == NESP_TCP_NO_HOST ? "NO SUCH HOST" : "NO ANSWER");
+            say(term, state == NESP_TCP_NO_HOST ? "NO SUCH HOST"
+                      : state == NESP_TCP_LOGIN_FAILED ? "LOGIN REFUSED"
+                      : state == NESP_TCP_SSH_FAILED ? "THE SSH SESSION FAILED"
+                      : state == NESP_TCP_KEY_CHANGED ? "NOT LOGGED IN"
+                      : "NO ANSWER");
             return;
         }
         term->link = NESP_TERM_ONLINE;
-        say(term, "CONNECTED");
+        if (term->protocol == NESP_TERM_SSH) {
+            ssh_news(term, state);
+            say(term, "LOGGED IN");
+        } else {
+            say(term, "CONNECTED");
+        }
         if (term->protocol == NESP_TERM_TELNET) {
             uint8_t emulation = term->screen->emulation;
             nesp_telnet_begin(&term->telnet, (uint8_t)columns_of(emulation), NESP_TERM_ROWS,
-                              emulation == NESP_TERM_PETSCII ? "PETSCII"
-                              : emulation == NESP_TERM_ANSI80 ? "ANSI" : "DUMB");
+                              type_of(emulation, NESP_TERM_TELNET));
         }
     }
     uint8_t chunk[256];
@@ -3684,9 +4054,10 @@ static const char *const speed_names[] = {
 };
 #define SPEEDS (sizeof(speeds) / sizeof(*speeds))
 
-/* Its lines, top to bottom, and where each is. */
+/* Its lines, top to bottom, and where each is. Key is SSH's, shown only
+ * when the protocol is. */
 enum {
-    ITEM_HOST, ITEM_PORT, ITEM_PROTOCOL, ITEM_EMULATION, ITEM_SPEED,
+    ITEM_HOST, ITEM_PORT, ITEM_PROTOCOL, ITEM_KEY, ITEM_EMULATION, ITEM_SPEED,
     ITEM_ECHO, ITEM_ENTER,
     ITEM_CONNECT, ITEM_BACK, ITEM_SAVE,
     ITEM_ENTRY,                     /* and one for each of the book's entries */
@@ -3698,8 +4069,14 @@ enum {
 #define ARROW_RIGHT '>'
 
 static const char *const item_names[ITEM_ENTRY] = {
-    "Host", "Port", "Protocol", "Terminal", "Speed", "Echo", "Enter",
+    "Host", "Port", "Protocol", "Key", "Terminal", "Speed", "Echo", "Enter",
     "Connect", "Back to the terminal", "Save to the phone book",
+};
+
+/* The Protocol line's choices, in the order Right takes them. */
+static const char *const protocol_names[NESP_TERM_PROTOCOLS] = {"Telnet", "Raw TCP", "SSH"};
+static const uint8_t protocol_order[NESP_TERM_PROTOCOLS] = {
+    NESP_TERM_TELNET, NESP_TERM_SSH, NESP_TERM_RAW,
 };
 
 /* A controller's buttons, as WRITES brings them. */
@@ -3712,10 +4089,17 @@ static const char *const item_names[ITEM_ENTRY] = {
 #define PAD_LEFT 0x02
 #define PAD_RIGHT 0x01
 
-static unsigned item_row(unsigned item)
+static bool ssh_shown(const nesp_term_t *term)
+{
+    return term->settings.now.protocol == NESP_TERM_SSH;
+}
+
+/* The settings' lines go one under another, SSH's only when shown. */
+static unsigned item_row(const nesp_term_t *term, unsigned item)
 {
     if (item < ITEM_CONNECT) {
-        return 2 + item;
+        bool past_ssh = item > ITEM_KEY && !ssh_shown(term);
+        return 2 + item - (past_ssh ? 1u : 0u);
     }
     if (item < ITEM_ENTRY) {
         return 11 + item - ITEM_CONNECT;
@@ -3728,7 +4112,23 @@ static bool item_there(const nesp_term_t *term, unsigned item)
     if (item >= ITEM_ENTRY) {
         return item - ITEM_ENTRY < term->settings.count;
     }
+    if (item == ITEM_KEY) {
+        return ssh_shown(term);
+    }
     return item < ITEMS;
+}
+
+/* Left and Right change it. */
+static bool item_changes(unsigned item)
+{
+    return item == ITEM_PROTOCOL || (item >= ITEM_EMULATION && item <= ITEM_ENTER);
+}
+
+/* As much of a typed value as the line has room for: its end, where it is typed. */
+static const char *end_shown(const char *text)
+{
+    size_t len = strlen(text);
+    return len > 26 ? text + len - 26 : text;
 }
 
 static void menu_text(nesp_term_screen_t *screen, unsigned row, unsigned column,
@@ -3755,11 +4155,9 @@ static void entry_text(const nesp_term_entry_t *entry, char *out, size_t max)
              emulation_name(entry->emulation));
 }
 
-/* As much of a host's name as the line has room for: its end, where it is typed. */
-static const char *host_shown(const char *host)
+static const char *protocol_name(uint8_t protocol)
 {
-    size_t len = strlen(host);
-    return len > 26 ? host + len - 26 : host;
+    return protocol < NESP_TERM_PROTOCOLS ? protocol_names[protocol] : "?";
 }
 
 /* The settings screen as it stands, into its cells. */
@@ -3769,12 +4167,16 @@ static void menu_draw(nesp_term_t *term)
     const nesp_term_settings_t *settings = &term->settings;
     const nesp_term_entry_t *now = &settings->now;
     char value[NESP_TERM_COLUMNS + 1];
+    char key_text[FINGERPRINT_MAX];
     static uint8_t before[NESP_TERM_ROWS][NESP_TERM_COLUMNS];
     uint8_t cursor_before[3] = {screen->menu_cursor, screen->menu_row, screen->menu_column};
     memcpy(before, screen->menu_cells, sizeof(before));
     memset(screen->menu_cells, BLANK, sizeof(screen->menu_cells));
     for (unsigned column = 0; column < NESP_TERM_COLUMNS; column++) {
         screen->menu_cells[0][column] = BLANK | NESP_TERM_REVERSED;
+    }
+    if (now->known) {
+        fingerprint(now->key, key_text);
     }
     menu_text(screen, 0, 1, "NESterm settings", true);
     menu_text(screen, 0, 28, term->link == NESP_TERM_ONLINE ? "  online" : "", true);
@@ -3786,18 +4188,23 @@ static void menu_draw(nesp_term_t *term)
         if (item == ITEM_CONNECT && term->link != NESP_TERM_IDLE) {
             name = "Hang up";
         }
-        menu_text(screen, item_row(item), 2, name, false);
+        unsigned row = item_row(term, item);
+        menu_text(screen, row, 2, name, false);
         value[0] = '\0';
         switch (item) {
         case ITEM_HOST:
-            snprintf(value, sizeof(value), "%.26s", host_shown(now->host));
+            snprintf(value, sizeof(value), "%.26s", end_shown(now->host));
             break;
         case ITEM_PORT:
             snprintf(value, sizeof(value), "%u", (unsigned)now->port);
             break;
         case ITEM_PROTOCOL:
-            snprintf(value, sizeof(value), "%s",
-                     now->protocol == NESP_TERM_TELNET ? "Telnet" : "Raw TCP");
+            snprintf(value, sizeof(value), "%s", protocol_name(now->protocol));
+            break;
+        case ITEM_KEY:
+            /* Its start: the whole of it at the foot, when the line is chosen. */
+            snprintf(value, sizeof(value), "%.24s%s", now->known ? key_text : "(not set)",
+                     now->known ? ".." : "");
             break;
         case ITEM_EMULATION:
             snprintf(value, sizeof(value), "%s", emulation_name(now->emulation));
@@ -3814,41 +4221,54 @@ static void menu_draw(nesp_term_t *term)
         default:
             break;
         }
-        menu_text(screen, item_row(item), VALUE_COLUMN, value, false);
-        if (item == term->menu_item && item >= ITEM_PROTOCOL && item <= ITEM_ENTER) {
+        menu_text(screen, row, VALUE_COLUMN, value, false);
+        if (item == term->menu_item && item_changes(item)) {
             /* Left and Right change it: arrows round it say so. */
             size_t end = VALUE_COLUMN + strlen(value) + 1;
-            screen->menu_cells[item_row(item)][VALUE_COLUMN - 2] = ARROW_LEFT;
+            screen->menu_cells[row][VALUE_COLUMN - 2] = ARROW_LEFT;
             if (end < NESP_TERM_COLUMNS) {
-                screen->menu_cells[item_row(item)][end] = ARROW_RIGHT;
+                screen->menu_cells[row][end] = ARROW_RIGHT;
             }
         }
     }
     menu_text(screen, 16, 0, "Phone book", false);
     for (unsigned at = 0; at < settings->count; at++) {
         entry_text(&settings->book[at], value, sizeof(value));
-        menu_text(screen, item_row(ITEM_ENTRY + at), 2, value, false);
+        menu_text(screen, item_row(term, ITEM_ENTRY + at), 2, value, false);
     }
     if (settings->count == 0) {
         menu_text(screen, 17, 2, "(empty)", false);
     }
     unsigned item = term->menu_item;
-    /* What was said, or a hint for the line chosen: on Connect, how to come
-     * back here; on a phone book entry, what can be done with it. */
-    const char *said = term->menu_said;
-    if (!said[0] && item >= ITEM_ENTRY) {
-        said = "Enter: Connect  Delete: Remove entry";
-    } else if (!said[0] && item == ITEM_CONNECT && term->link == NESP_TERM_IDLE) {
-        said = "Ctrl-Esc: Return to Menu";
-    }
-    menu_text(screen, ROW_SAID, 0, said, false);
-    screen->menu_cells[item_row(item)][0] = '>';
+    unsigned row = item_row(term, item);
+    screen->menu_cells[row][0] = '>';
     screen->menu_cursor = item == ITEM_HOST || item == ITEM_PORT;
-    screen->menu_row = (uint8_t)item_row(item);
-    screen->menu_column = (uint8_t)(VALUE_COLUMN + strlen(host_shown(now->host)));
+    screen->menu_row = (uint8_t)row;
     if (item == ITEM_PORT) {
         snprintf(value, sizeof(value), "%u", (unsigned)now->port);
         screen->menu_column = (uint8_t)(VALUE_COLUMN + strlen(value));
+    } else {
+        screen->menu_column = (uint8_t)(VALUE_COLUMN + strlen(end_shown(now->host)));
+    }
+    /* What was said, or a hint for the line chosen: on Connect, how to come
+     * back here; on a phone book entry, what can be done with it; on Key,
+     * the whole of the key, and what Delete does. */
+    const char *said = term->menu_said;
+    {
+        if (!said[0] && item >= ITEM_ENTRY) {
+            said = "Enter: Connect  Delete: Remove entry";
+        } else if (!said[0] && item == ITEM_CONNECT && term->link == NESP_TERM_IDLE) {
+            said = "Ctrl-Esc: Return to Menu";
+        } else if (!said[0] && item == ITEM_KEY && now->known) {
+            /* Its 50 characters on two lines, and what Delete does. */
+            said = key_text;
+            snprintf(value, sizeof(value), "%s   Delete: Remove key",
+                     key_text + NESP_TERM_COLUMNS);
+            menu_text(screen, ROW_SAID + 1, 0, value, false);
+        } else if (!said[0] && item == ITEM_KEY) {
+            said = "Trusted at the first login";
+        }
+        menu_text(screen, ROW_SAID, 0, said, false);
     }
     if (screen->menu_column >= NESP_TERM_COLUMNS) {
         screen->menu_column = NESP_TERM_COLUMNS - 1;
@@ -3905,6 +4325,10 @@ static void menu_close(nesp_term_t *term)
             nesp_telnet_resize(&term->telnet, (uint8_t)width(screen), NESP_TERM_ROWS);
             flush_out(term);
         }
+        if (resized && term->link == NESP_TERM_ONLINE && term->protocol == NESP_TERM_SSH
+            && term->hal->ssh_resize != NULL) {
+            term->hal->ssh_resize(term->hal->ctx, (uint8_t)width(screen), NESP_TERM_ROWS);
+        }
     }
     screen->menu_on = false;
     screen->wipes++;
@@ -3928,9 +4352,25 @@ static void menu_change(nesp_term_t *term, int step)
     nesp_term_settings_t *settings = &term->settings;
     nesp_term_entry_t *now = &settings->now;
     switch (term->menu_item) {
-    case ITEM_PROTOCOL:
-        now->protocol = now->protocol == NESP_TERM_TELNET ? NESP_TERM_RAW : NESP_TERM_TELNET;
+    case ITEM_PROTOCOL: {
+        unsigned at = 0;
+        while (at < NESP_TERM_PROTOCOLS && protocol_order[at] != now->protocol) {
+            at++;
+        }
+        uint8_t was = now->protocol;
+        do {
+            at = (at + NESP_TERM_PROTOCOLS + (unsigned)step) % NESP_TERM_PROTOCOLS;
+        } while (protocol_order[at] == NESP_TERM_SSH && term->hal->ssh_open == NULL);
+        now->protocol = protocol_order[at];
+        /* The port each is usually on, if it was the other's. */
+        if (now->protocol == NESP_TERM_SSH && now->port == 23) {
+            now->port = 22;
+        } else if (was == NESP_TERM_SSH && now->port == 22) {
+            now->port = 23;
+        }
+        sync_key(term);
         break;
+    }
     case ITEM_EMULATION:
         now->emulation = (uint8_t)((now->emulation % NESP_TERM_EMULATIONS + NESP_TERM_EMULATIONS
                                     + (unsigned)step) % NESP_TERM_EMULATIONS);
@@ -3974,6 +4414,31 @@ static void menu_save(nesp_term_t *term)
     menu_say(term, "Saved.");
 }
 
+/* Connect, from the settings screen: the terminal's, on a clean screen. */
+static void call(nesp_term_t *term)
+{
+    const nesp_term_entry_t *now = &term->settings.now;
+    /* A new call starts on a clean screen: what was on it, any lines
+     * kept for the console behind it, and the last call's text still
+     * waiting (held while the settings showed) are not drawn first. */
+    term->screen->waiting_count = 0;
+    for (uint32_t line = term->screen->console.at.shown; line < term->screen->top; line++) {
+        clear_line(term->screen, line);
+    }
+    clear_screen(term->screen);
+    menu_close(term);
+    answered(term);
+    bool begun;
+    if (now->protocol == NESP_TERM_SSH) {
+        ask_user(term);                 /* and connects once it is typed */
+        return;
+    }
+    begun = nesp_term_connect(term, now->host, now->port, now->protocol);
+    if (!begun) {
+        say(term, "THIS NESP32 CANNOT CONNECT");
+    }
+}
+
 static void menu_do(nesp_term_t *term)
 {
     nesp_term_settings_t *settings = &term->settings;
@@ -3989,19 +4454,11 @@ static void menu_do(nesp_term_t *term)
             menu_say(term, "Type a host first.");
             return;
         }
-        /* A new call starts on a clean screen: what was on it, any lines
-         * kept for the console behind it, and the last call's text still
-         * waiting (held while the settings showed) are not drawn first. */
-        term->screen->waiting_count = 0;
-        for (uint32_t line = term->screen->console.at.shown; line < term->screen->top; line++) {
-            clear_line(term->screen, line);
+        if (settings->now.protocol == NESP_TERM_SSH && term->hal->ssh_open == NULL) {
+            menu_say(term, "This nesp32 has no SSH.");
+            return;
         }
-        clear_screen(term->screen);
-        menu_close(term);
-        if (!nesp_term_connect(term, settings->now.host, settings->now.port,
-                               settings->now.protocol)) {
-            say(term, "THIS NESP32 CANNOT CONNECT");
-        }
+        call(term);
         return;
     case ITEM_BACK:
         menu_close(term);
@@ -4020,6 +4477,25 @@ static void menu_do(nesp_term_t *term)
         return;
     }
     menu_move(term, 1);             /* on a setting: the next line */
+}
+
+/* A key typed into a line of text: true if it changed it. */
+static bool typed_into(char *text, size_t size, uint8_t key)
+{
+    size_t len = strlen(text);
+    if (key == NESP_KEY_BACKSPACE || key == NESP_KEY_DELETE) {
+        if (len == 0) {
+            return false;
+        }
+        text[len - 1] = '\0';
+        return true;
+    }
+    if (key > 0x20 && key <= 0x7E && len + 1 < size) {
+        text[len] = (char)key;
+        text[len + 1] = '\0';
+        return true;
+    }
+    return false;
 }
 
 /* A key typed at the settings screen. */
@@ -4063,22 +4539,20 @@ static void menu_key(nesp_term_t *term, uint8_t key)
             menu_say(term, "Taken out of the phone book.");
             return;
         }
+        if (item == ITEM_KEY && now->known) {
+            remove_key(term);
+            menu_say(term, "Removed: the next login's is trusted.");
+            return;
+        }
         break;
     default:
         break;
     }
-    size_t len = strlen(now->host);
     if (item == ITEM_HOST) {
-        if (key == NESP_KEY_BACKSPACE || key == NESP_KEY_DELETE) {
-            if (len > 0) {
-                now->host[len - 1] = '\0';
-            }
-        } else if (key > 0x20 && key <= 0x7E && len + 1 < sizeof(now->host)) {
-            now->host[len] = (char)key;
-            now->host[len + 1] = '\0';
-        } else {
+        if (!typed_into(now->host, sizeof(now->host), key)) {
             return;
         }
+        sync_key(term);
         term->settings_changed = true;
     } else if (item == ITEM_PORT) {
         if (key == NESP_KEY_BACKSPACE || key == NESP_KEY_DELETE) {
@@ -4088,6 +4562,7 @@ static void menu_key(nesp_term_t *term, uint8_t key)
         } else {
             return;
         }
+        sync_key(term);
         term->settings_changed = true;
     }
 }
@@ -4141,9 +4616,12 @@ static void settings_read(nesp_term_t *term)
         if (kept.speed >= SPEEDS) {
             kept.speed = 0;             /* one no longer offered (9600): Maximum */
         }
-        kept.now.host[NESP_TERM_HOST_MAX - 1] = '\0';
-        for (unsigned at = 0; at < kept.count; at++) {
-            kept.book[at].host[NESP_TERM_HOST_MAX - 1] = '\0';
+        for (unsigned at = 0; at <= kept.count; at++) {
+            nesp_term_entry_t *entry = at < kept.count ? &kept.book[at] : &kept.now;
+            entry->host[NESP_TERM_HOST_MAX - 1] = '\0';
+            if (entry->protocol >= NESP_TERM_PROTOCOLS) {
+                entry->protocol = NESP_TERM_TELNET;
+            }
         }
         term->settings = kept;
     }
@@ -4266,6 +4744,9 @@ static void keys(nesp_term_t *term)
         if (key == NESP_KEY_SELECT) {
             menu_open(term);
             continue;
+        }
+        if (!with_ctrl && !with_alt && answer_key(term, key)) {
+            continue;                   /* a login's question's, never the server's */
         }
         /* Online, what is typed goes to the server, whose echo brings it
          * back. Otherwise it comes to the screen as an echo would. */
