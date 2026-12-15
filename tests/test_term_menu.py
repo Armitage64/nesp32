@@ -228,8 +228,37 @@ def test_an_entry_can_be_taken_out(session):
     assert any(line.startswith("Enter: Connect  Delete: Remove entry")
                for line in session.screen())
     session.type(p.NESP_KEY_DELETE)
-    assert any(line.startswith("  (empty)") for line in session.screen())
+    assert not any("bbs.example:23" in line for line in session.screen())
     assert any(line.startswith("Taken out of the phone book.") for line in session.screen())
+
+
+def test_a_new_nesp32s_book_has_the_default_bbses(session):
+    screen = session.screen()
+    assert any("theoldnet.com:6400 PETSCII" in line for line in screen)
+    assert any("8bitatari.com:23 PETSCII" in line for line in screen)
+    session.choose("theoldnet.com:6400")
+    session.type(p.NESP_KEY_ENTER)
+    assert session.line("Host").rstrip().endswith("theoldnet.com")
+    assert session.line("Port").rstrip().endswith("6400")
+    assert session.line("Protocol").rstrip(" >").endswith("Telnet")
+
+
+def test_a_book_kept_is_not_given_the_defaults_again(session, stick_factory):
+    """The defaults are only a new nesp32's: taken out and kept, they stay
+    out after switching off and on."""
+    for host in ("theoldnet.com:6400", "8bitatari.com:23"):
+        session.choose(host)
+        session.type(p.NESP_KEY_DELETE)
+    assert any(line.startswith("  (empty)") for line in session.screen())
+    session.type(p.NESP_KEY_ESCAPE)             # leaving keeps them
+    other = stick_factory()
+    assert session.stick.term_settings_copy_to(other)
+    other.term_demo(0)
+    assert other.hello(services=[TERM]).ok
+    fresh = Session(other)
+    screen = fresh.screen()
+    assert any(line.startswith("  (empty)") for line in screen)
+    assert not any("theoldnet.com" in line or "8bitatari.com" in line for line in screen)
 
 
 def test_echo_shows_what_is_typed_at_once(session):

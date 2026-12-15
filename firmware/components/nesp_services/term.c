@@ -4127,6 +4127,32 @@ static void buttons(nesp_term_t *term)
     }
 }
 
+/* The phone book a nesp32 starts with, one that has kept no settings yet.
+ * One that has kept them (any setting changed, or an entry saved or taken
+ * out) keeps its own book: these are never added to it. */
+static const struct {
+    const char *host;
+    uint16_t port;
+} book_default[] = {
+    {"theoldnet.com", 6400},
+    {"8bitatari.com", 23},
+};
+
+static void settings_default(nesp_term_t *term)
+{
+    nesp_term_settings_t *settings = &term->settings;
+    unsigned count = sizeof(book_default) / sizeof(book_default[0]);
+    for (unsigned at = 0; at < count && at < NESP_TERM_BOOK; at++) {
+        nesp_term_entry_t *entry = &settings->book[at];
+        memset(entry, 0, sizeof(*entry));
+        snprintf(entry->host, sizeof(entry->host), "%s", book_default[at].host);
+        entry->port = book_default[at].port;
+        entry->protocol = NESP_TERM_TELNET;
+        entry->emulation = NESP_TERM_PETSCII;
+        settings->count = (uint8_t)(at + 1);
+    }
+}
+
 /* The settings, as kept, at the first tick (the hal's reads are a tick's). */
 static void settings_read(nesp_term_t *term)
 {
@@ -4146,6 +4172,8 @@ static void settings_read(nesp_term_t *term)
             kept.book[at].host[NESP_TERM_HOST_MAX - 1] = '\0';
         }
         term->settings = kept;
+    } else {
+        settings_default(term);
     }
 }
 
