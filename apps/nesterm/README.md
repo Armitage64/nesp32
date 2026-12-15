@@ -74,6 +74,9 @@ what the screen made of it.
 
 ## Using it
 
+The user manual is [`MANUAL.md`](MANUAL.md); what follows is the short
+form.
+
 A Bluetooth keyboard paired with the nesp32 (in nesp32's Setup, on a
 StickS3). NESterm starts at its settings screen. Before the nesp32
 answers, the screen says why, if it takes long: `NO ANSWER FROM THE
