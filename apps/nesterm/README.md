@@ -159,4 +159,15 @@ not on the settings screen.
   them), and the bridge running a session on its socket in a thread, as
   `firmware/main/client.c` does, so that Mesen tries the firmware's own
   client against a real server or BBS.
+- UTF-8 (a stretch goal): ANSI/80 draws each byte as CP437, as BBSes
+  send it, so a Unix system in a UTF-8 locale draws its boxes wrong
+  (dpkg-reconfigure's, say). With `TERM=ansi`, ncurses sends `┌` as
+  `C3 9A` there, CP437's `DA` taken as Latin-1 and sent as UTF-8, and as
+  `DA` in the C locale (ncurses on a Mac); Linux's ncurses and
+  whiptail's slang not yet captured. UTF-8 can't always be decoded:
+  BBS art has pairs that are UTF-8 too (`─┐` is `C4 BF`). The idea: a
+  Terminal value of its own, UTF-8/80, ANSI/80 with UTF-8 decoded to
+  the CP437 glyphs nearest (kept in the entry's Terminal, so the phone
+  book's layout stays). For now, `LANG=C` on the server draws the boxes
+  right (2026-12-15, a1fd110 has the column, row and repeat they need).
 - VT100 and the cartridge: the plan's later phases.
