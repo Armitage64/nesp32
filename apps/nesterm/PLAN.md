@@ -15,9 +15,10 @@ changing colour as it is drawn, at a good speed at Speed's Maximum;
 "everything worked perfectly" once the board's time was cut (below).
 Since 2026-12-14 an MMC5 ROM, for complex art whose last rows showed
 wrong: works well on the MiSTer with SNAC and a StickS3.
-80 columns (ASCII/80 and ANSI/80, in one colour) built 2026-12-14,
-tested on the computer and py65 only. Not yet: VT100, the cartridge
-(phase 8) and SSH.
+80 columns (ASCII/80 and ANSI/80, in one colour) built 2026-12-14: on
+the MiSTer with SNAC and a StickS3 every terminal mode worked, all four,
+in everything tried (Armitage64, 2026-12-14). Not yet: VT100, the
+cartridge (phase 8) and SSH.
 
 ### Where it stands, and next (2026-12-14)
 
@@ -109,8 +110,10 @@ a firmware after it.
   columns of 3 pixels legible but cramped on a real NES and the MiSTer,
   the art good, and a narrower font no better; so the Terminal line is
   PETSCII/40, ASCII/40, ASCII/80 and ANSI/80, the last two in the wide
-  font (CP437 in 3 by 8) in one colour. Built, and tested on the computer
-  and py65; not yet in Mesen nor on a console.
+  font (CP437 in 3 by 8) in one colour. Built, tested on the computer
+  and py65, and on the MiSTer with SNAC and a StickS3 (Armitage64,
+  2026-12-14): all four terminal modes worked in everything tried. Not
+  yet on a real NES, nor in Mesen.
 - **To do**, in `README.md`, "Not done": what is left of the long
   ticks; colours that change while
   art scrolls, and with a BBS that is itself slow; ANSI, VT100, 80
@@ -154,12 +157,43 @@ a firmware after it.
 | 6 | Colour sprites: the colours a square's palette lacks | the computer, py65, Mesen, the MiSTer (good) |
 | 6 | Colour proper, step 3: the fallback for a screen over a table's tiles | not built: the MMC5 in its place |
 | 6 | The MMC5: a page of tiles for each 4 ring rows, a palette for each place | the computer, py65, Mesen, the MiSTer, a real NES (N8 clone) |
-| 7 | 80 columns: ASCII/80 and ANSI/80, the wide font in one colour | the computer, py65 (the font alone: a test ROM on a real NES and the MiSTer) |
+| 7 | 80 columns: ASCII/80 and ANSI/80, the wide font in one colour | the computer, py65, the MiSTer with a StickS3 (the font alone, a test ROM, on a real NES too) |
 
 ## What has been learned
 
 What the building and the trying showed, that the plan did not foresee or
 had wrong. Each is in its place below too.
+
+- **Try the font on a television before building the terminal**
+  (2026-12-14): a test ROM of still screens (`make wide-test`, drawn on
+  the computer from the fonts) answered in one sitting, on a real NES by
+  composite and the MiSTer by RGB, what the plan said only a television
+  could: 80 columns of 3 pixels can be read, cramped; 60 of 4 are
+  comfortable; the art is good at 80. It cost an afternoon, and no
+  firmware.
+- **At 3 pixels a character, letters touch, and a narrower font does not
+  help.** Only about a third of the letters (C, E, F, i, l, r, s, t and
+  the like) can be drawn in 2 pixels with a gap; the rest need all 3 for
+  a hole or two stems, so a narrow font gave gaps here and there, and
+  read no better on the television. Line drawing and blocks are another
+  matter: they are meant to touch, and look right at 3 pixels.
+- **80 or nothing**: a width the BBSes do not have (60 or 64, panned over
+  80) was comfortable to read and not wanted. So 80 columns is the
+  Terminal line's choice, with the emulation (ASCII/80, ANSI/80), and the
+  settings screen stays at 40, where it is easy to read.
+- **One colour at 80 columns costs the board little**: no palettes to
+  choose and no colour sprites, which were most of its time with
+  PETSCII's colour. The screen's layout did not change at all (the same
+  ring, pages and 3 tiles a group); only the group grew, to 8 characters.
+- **ANSI's colours on one colour: light the brighter of the two.** A
+  cell's text is lit if its foreground is the brighter, reversed if its
+  background is, so text is never lost on its own background (a status
+  bar of black on cyan comes out reversed), and a cell of one colour is
+  solid or blank by how bright it is. The colours are kept in the cells,
+  for colour later.
+- **A character in the last column waits for the next to wrap** (as
+  VT100's does): art exactly 80 wide with CR LF after each line would
+  otherwise have a blank line after each.
 
 - **What is copied whole grows with what it copies** (2026-12-14): the
   board copies the console's state in every tick and every reply, to
@@ -252,9 +286,10 @@ had wrong. Each is in its place below too.
   past the split is drawn again in the top pattern table, so text full to the 40th column tops out
   at some 450 characters a second. Short lines cost less. That is plenty:
   480 a second looked good on the MiSTer.
-- **My cycle estimates ran high by half or more**: a group drawn took 990
-  cycles where I said 450. Measured on py65 and in Mesen before trusting
-  any.
+- **My cycle estimates are wrong, the optimistic way**: a group drawn
+  took 990 cycles where I said 450; a wide group of 8 (2026-12-14) some
+  2,700 where I said 1,000 to 1,300. Measured on py65 and in Mesen before
+  trusting any.
 - **Rows n and n + 15 share tile numbers, in crossed planes** (version 1
   of colour, NROM): the
   nesp32's copy of the console must follow each tile and plane, not each
@@ -1631,8 +1666,10 @@ together: **PETSCII/40**, **ASCII/40**, **ASCII/80** and **ANSI/80**
 (Armitage64, 2026-12-14: there is no 80-column PETSCII, and no ANSI at 40).
 The settings screen itself stays at 40 columns, in ASCII's font.
 
-**The design** (built 2026-12-14; tested on the computer and py65, not
-yet in Mesen nor on a console):
+**The design** (built 2026-12-14; tested on the computer and py65; on
+the MiSTer with SNAC and a StickS3, PETSCII/40, ASCII/40, ASCII/80 and
+ANSI/80 all worked in everything tried, Armitage64, 2026-12-14; not yet
+on a real NES, nor in Mesen):
 
 - **A third way of drawing, `TERM_FONT_WIDE`**: the CP437 font of 3 by 8,
   256 characters, 2 KB, in the ROM after the three of 6 by 8. A line is
