@@ -35,7 +35,7 @@ taught: `PLAN.md`, "What has been learned".
 | Colour | colour proper and colour sprites: tested on the computer (`tests/test_term_colour.py`), py65 (the ROM's sprites against the model) and Mesen; good on the MiSTer with SNAC (2026-12-11), as an NROM ROM, where complex art's last rows showed wrong |
 | The MMC5 | a page of tiles for every 4 rows, a palette for every place (`PLAN.md`, "MMC5"): tested on the computer and py65; in Mesen through the bridge, all 16 of a test BBS's C64 pictures drawn right to the bottom of the screen; on the MiSTer with SNAC and a StickS3, works well (2026-12-14); on a real NES with an EverDrive N8 replica whose firmware has a third-party update for MMC5 (2026-12-14) |
 | Telnet and raw TCP | tested on the computer against a stand-in BBS (`tests/test_term_telnet.py`); a real BBS on the MiSTer with SNAC and a StickS3 (2026-12-10); in Mesen through the bridge, on a socket of the computer's |
-| 80 columns: ASCII/80 and ANSI/80 | the Terminal line's last two (`PLAN.md`, "80 columns"): the wide font (CP437 in 3 by 8, `fonts/cp437-3x8.txt`) in one colour, ANSI's sequences, its colours as light and dark, its answers and keys; tested on the computer (`tests/test_term_wide.py`) and py65 (the ROM's drawing of the wide groups byte for byte as the model's; a full screen in 148 frames); on the MiSTer with SNAC and a StickS3, all four terminal modes worked in everything tried (2026-12-14). Not yet on a real NES, nor in Mesen. The font itself was judged on a real NES and the MiSTer with a test ROM (`make wide-test`): legible, cramped; art good |
+| 80 columns: ASCII/80 and ANSI/80 | the Terminal line's last two (`PLAN.md`, "80 columns"): the wide font (CP437 in 3 by 8, `fonts/cp437-3x8.txt`) in one colour, ANSI's sequences, its colours as light and dark, its answers and keys; tested on the computer (`tests/test_term_wide.py`) and py65 (the ROM's drawing of the wide groups byte for byte as the model's; a full screen in 148 frames); on the MiSTer with SNAC and a StickS3, all four terminal modes worked in everything tried (2026-12-14); on a real NES and in Mesen (2026-12-15). The font itself was judged on a real NES and the MiSTer with a test ROM (`make wide-test`): legible, cramped; art good |
 | SSH | on the S3 boards (`PLAN.md`, "SSH as well as telnet"): wolfSSH and wolfCrypt, the server's key trusted at the first login and refused if it changes, the login at the terminal (`login as:`, then the server's own prompts, a password shown as `*` and never kept), the terminal's type `ansi` or `dumb` (not wolfSSH's `xterm`). The client against an SSH server on the computer (`tests/test_ssh.py`: each key exchange, host key and cipher, both logins and their prompts, a wrong answer asked again, a changed key, the size told, 100 KB at once); the settings and the terminal's side against a stand-in (`tests/test_term_ssh.py`); built for the three boards on ESP-IDF 5.5.5, and for the StickS3 on 6.0.3. Logging in to a server worked on a StickS3 (2026-12-15), the password first asked at the settings screen and then at the terminal; the server's key kept with its host and port, chosen from the phone book or typed, and Remove key, tried there too. Measured there, three logins to a server on the LAN: the key exchange 1.34 to 1.40 s, the server's after the password 1.54 to 1.66 s, the client task's stack 5.7 KB of its 16 KB at most (`PLAN.md`) |
 | ANSI's strings | a window's title (`ESC ]`, as a shell's prompt sets it) and the other strings, and `ESC (` and the like, read and not drawn (`tests/test_term_wide.py`) |
 | The settings screen and phone book | tested on the computer (`tests/test_term_menu.py`) and in Mesen; on the MiSTer with SNAC, Select opened it and the session went on after it (2026-12-10), Ctrl-Esc too (2026-12-11). Its changes of 2026-12-11 (no demo, Maximum to 2400 baud, `<` and `>`, hints) on the computer and in Mesen |
@@ -124,9 +124,10 @@ not on the settings screen.
 
 ## Not done
 
-- The other two messages before the nesp32 answers (an update, a
-  keyboard) on a console: tested on py65; NO ANSWER FROM THE NESP32
-  seen on the MiSTer (2026-12-14).
+- The update message before the nesp32 answers (THE NESP32 NEEDS AN
+  UPDATE) on a console: tested on py65. NO ANSWER FROM THE NESP32 seen
+  on the MiSTer (2026-12-14), NESTERM NEEDS A BLUETOOTH KEYBOARD on a
+  console (2026-12-15).
 - Colours that change as they come, in two cases (`PLAN.md`, "A page
   held back by the Speed setting"). Art longer than the screen: each
   scroll has the colours chosen again, and drawn text changes colour, at
@@ -145,10 +146,8 @@ not on the settings screen.
   batch from a record of its changes, in place of the copies of the
   console's state, would save about 1 ms.
 - The bridge with a real BBS in Mesen.
-- 80 columns, ASCII/80 and ANSI/80, on a real NES (the MiSTer with a
-  StickS3 is good) and in Mesen. ANSI's scroll regions (`r`), its modes
-  (`h`, `l`, the cursor hidden among them), and iCE colours are not
-  drawn.
+- ANSI's scroll regions (`r`), its modes (`h`, `l`, the cursor hidden
+  among them), and iCE colours are not drawn.
 - SSH on a board: a BBS's SSH (Synchronet's or Mystic's), and a server
   with an RSA host key or Diffie-Hellman, the slow cases (the log names
   what each login agreed). Keepalives of SSH's own (TCP's are on), and a
@@ -159,7 +158,14 @@ not on the settings screen.
   them), and the bridge running a session on its socket in a thread, as
   `firmware/main/client.c` does, so that Mesen tries the firmware's own
   client against a real server or BBS.
-- UTF-8 (a stretch goal): ANSI/80 draws each byte as CP437, as BBSes
+
+### Stretch goals
+
+Past what NESterm set out to be; kept here so they are not lost.
+
+- Scrolling back through what has left the screen.
+- File transfers (XMODEM, Punter), to the nesp32's drive.
+- UTF-8: ANSI/80 draws each byte as CP437, as BBSes
   send it, so a Unix system in a UTF-8 locale draws its boxes wrong
   (dpkg-reconfigure's, say). With `TERM=ansi`, ncurses sends `┌` as
   `C3 9A` there, CP437's `DA` taken as Latin-1 and sent as UTF-8, and as
@@ -171,4 +177,7 @@ not on the settings screen.
   book's layout stays). For now, `LANG=C` on the server draws the boxes
   right: dpkg-reconfigure tzdata's, tried on hardware (2026-12-15), with
   the column, row and repeat they need (a1fd110).
-- VT100 and the cartridge: the plan's later phases.
+- VT100, a Terminal value of its own (`PLAN.md`'s phase 7).
+- NESterm on nesp32's cartridge: it needs the MMC5, and whether the
+  cartridge moves to it is not decided (`PLAN.md`, "The cartridge,
+  later").

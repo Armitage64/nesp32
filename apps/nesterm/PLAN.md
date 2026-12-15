@@ -1892,11 +1892,9 @@ MMC1's does. Whether the cartridge follows is not decided.
 
 ## Not done, and not planned yet
 
-- File transfers (XMODEM, Punter), to the nesp32's drive.
-- Scrolling back through what has left the screen.
-- A list of BBSes to start the phone book with: which ones, and whether
-  to ask their sysops, is for Armitage64 to decide.
+On the to-do list, `README.md`'s "Not done", under "Stretch goals":
+scrolling back, file transfers, UTF-8, VT100 and the cartridge.
 
-## For Armitage64 to decide
-
-- Which BBSes the phone book starts with, if any.
+The phone book starts with two C64 BBSes, theoldnet.com:6400 and
+8bitatari.com:23, chosen by Armitage64 (2026-12-15), on a nesp32 that has
+kept no settings yet.
