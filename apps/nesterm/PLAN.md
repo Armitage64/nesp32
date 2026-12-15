@@ -89,8 +89,10 @@ a firmware after it.
   NES's as the eye sees them, and palettes from every colour: on the
   test BBS's 15 pictures the mean distance from the C64's colours from
   10.71 to 6.81 (Mesen's NES palette), pixels in their own colour 97.50%
-  to 98.11%. Tested on the computer; not yet on a board (its time) nor
-  seen on the MiSTer.
+  to 98.11%. Tested on the computer, and timed on the board (StickS3 on
+  the MiSTer with SNAC, 2026-12-14): the search at most 11.6 ms (was
+  37), the slowest tick 16.3 ms, no exchange lost in some 6,900. The
+  pictures not yet looked at on the MiSTer for their colours.
 - **Messages before the nesp32 answers** (2026-12-14): the ROM's own,
   drawn as TERM's batches are (groups from its font, two a frame), in
   the middle of a blank screen: `NO ANSWER FROM THE NESP32` after two
@@ -115,9 +117,9 @@ a firmware after it.
   2026-12-14): all four terminal modes worked in everything tried. Not
   yet on a real NES, nor in Mesen.
 - **To do**, in `README.md`, "Not done": what is left of the long
-  ticks; colours that change while
-  art scrolls, and with a BBS that is itself slow; ANSI, VT100, 80
-  columns, SSH, the cartridge.
+  ticks; colours that change while art scrolls, and with a BBS that is
+  itself slow; 80 columns on a real NES and in Mesen; what ANSI does not
+  draw yet; VT100, SSH, the cartridge.
 - **Speed-ups weighed and not done**: rendering off in the top border's
   lines, for a longer vblank (the most, and the most risk); the row
   crossing the split given the same tile numbers in both tables (up to
@@ -1470,7 +1472,7 @@ square of 16 by 16 has one. So:
   the MMC1's is to the NROM programs now ("The cartridge, later").
   Not decided.
 
-### Colour reproduction and the palettes' search (built, not yet on a board)
+### Colour reproduction and the palettes' search (built, timed on a board)
 
 Planned 2026-12-14, with Armitage64, for the session after. Two things
 at once, since both are the same code: the palettes' search made fast
@@ -1814,4 +1816,3 @@ MMC1's does. Whether the cartridge follows is not decided.
 ## For Armitage64 to decide
 
 - Which BBSes the phone book starts with, if any.
-- Whether colour or ANSI comes first after the proof of concept.
