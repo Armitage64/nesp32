@@ -4191,7 +4191,7 @@ static size_t key_bytes(const nesp_term_t *term, uint8_t key, bool ctrl, bool al
             {NESP_KEY_UP, "\x1b[A"},     {NESP_KEY_DOWN, "\x1b[B"},
             {NESP_KEY_RIGHT, "\x1b[C"},  {NESP_KEY_LEFT, "\x1b[D"},
             {NESP_KEY_HOME, "\x1b[H"},   {NESP_KEY_SHIFT_HOME, "\x1b[K"},
-            {NESP_KEY_INSERT, "\x1b[@"},
+            {NESP_KEY_INSERT, "\x1b[@"}, {NESP_KEY_DELETE, "\x1b[3~"},
             {NESP_KEY_PAGE_UP, "\x1b[V"}, {NESP_KEY_PAGE_DOWN, "\x1b[U"},
             {NESP_KEY_F1, "\x1bOP"},     {NESP_KEY_F2, "\x1bOQ"},
             {NESP_KEY_F3, "\x1bOR"},     {NESP_KEY_F4, "\x1bOS"},
@@ -4214,11 +4214,10 @@ static size_t key_bytes(const nesp_term_t *term, uint8_t key, bool ctrl, bool al
         bytes[0] = '\r';
         bytes[1] = '\n';
         return term->link == NESP_TERM_ONLINE && !term->settings.crlf ? 1 : 2;
-    /* Backspace BS and Delete DEL, with no setting: BBSes take either as a
-       backspace, and one that wants the other has its own key. */
+    /* Backspace DEL, as xterm and Linux's console send it: Linux's erase
+       character, and BBSes take it as they take BS (Ctrl and H). Delete is
+       DEL too in ASCII; ANSI's is VT220's, above. */
     case NESP_KEY_BACKSPACE:
-        bytes[0] = '\b';
-        return 1;
     case NESP_KEY_DELETE:
         bytes[0] = 0x7F;
         return 1;
@@ -4275,10 +4274,11 @@ static void keys(nesp_term_t *term)
         size_t len = key_bytes(term, key, with_ctrl, with_alt, bytes);
         if (online) {
             send_out(term, bytes, len);
-            if (term->settings.echo) {
-                nesp_term_feed(term, bytes, len);
-            }
-        } else if (term->link == NESP_TERM_IDLE) {
+        }
+        if (term->screen->emulation != NESP_TERM_PETSCII && len == 1 && bytes[0] == 0x7F) {
+            bytes[0] = '\b';                   /* DEL draws nothing; echoed, a step back */
+        }
+        if (online ? term->settings.echo : term->link == NESP_TERM_IDLE) {
             nesp_term_feed(term, bytes, len);
         }
     }

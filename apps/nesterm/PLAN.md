@@ -735,10 +735,12 @@ sends, which is what a C64 BBS expects. The table is the nesp32's own,
 made from KBD's codes inside the firmware (KEYS_ALL's: F1 to F7 are
 `$01`-`$07` there and F8 `$0E`), not from characters sent to the console.
 
-In ASCII and ANSI, Backspace sends BS (`$08`) and Delete DEL (`$7F`);
-Ctrl and H is BS too. A setting for Backspace's code was planned and
-dropped (2026-12-15): BBSes take either as a backspace, and one that
-wants the other has its own key.
+In ASCII and ANSI, Backspace sends DEL (`$7F`), as xterm and Linux's
+console do: it is Linux's erase character, and BBSes take it as they
+take BS, which Ctrl and H sends. Delete sends DEL in ASCII and VT220's
+`ESC [3~` in ANSI. Echoed on the screen, DEL is a step back. A setting
+for Backspace's code was planned and dropped (2026-12-15). Backspace
+sent BS at first, and over telnet to Linux it showed as `^H`.
 
 ## The settings screen (phase 2, and growing)
 
@@ -1719,8 +1721,8 @@ on a real NES, nor in Mesen):
   cursor there until the next one, as VT100's do, so that art 80
   characters wide with CR LF after each line does not leave blank lines.
   Telnet's terminal type is `ANSI`, and its size 80 by 25. The arrows,
-  Home, End, Insert, Delete, Page Up and Down and F1 to F4 send VT100's
-  sequences.
+  Home, End, Insert, Page Up and Down and F1 to F4 send VT100's
+  sequences, Delete VT220's (`ESC [3~`).
 - **The phone book** keeps the Terminal line's choice for each entry (the
   emulation's number, 0 to 3, where 0 and 1 are PETSCII and ASCII as they
   were, so the entries kept keep their meaning).
