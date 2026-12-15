@@ -4411,6 +4411,11 @@ static void menu_save(nesp_term_t *term)
         settings->count++;
     }
     term->settings_changed = true;
+    /* Kept now, not only on leaving the settings: "Saved." is so even if
+     * the nesp32 is reset before then. The other settings wait for the
+     * leaving, as typing a host would otherwise write the flash at each
+     * key. */
+    settings_keep(term);
     menu_say(term, "Saved.");
 }
 
@@ -4533,6 +4538,7 @@ static void menu_key(nesp_term_t *term, uint8_t key)
                     (settings->count - at - 1) * sizeof(*settings->book));
             settings->count--;
             term->settings_changed = true;
+            settings_keep(term);        /* the book at once, as Save keeps it */
             if (!item_there(term, term->menu_item)) {
                 menu_move(term, -1);
             }

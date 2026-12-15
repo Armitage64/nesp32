@@ -243,6 +243,25 @@ def test_a_new_nesp32s_book_has_the_default_bbses(session):
     assert session.line("Protocol").rstrip(" >").endswith("Telnet")
 
 
+def test_save_and_delete_keep_the_book_at_once(session, stick_factory):
+    """Saved, or taken out, the book is kept then, not only on leaving the
+    settings: a nesp32 reset with the settings still showing has it."""
+    def after_reset():
+        other = stick_factory()
+        assert session.stick.term_settings_copy_to(other)
+        other.term_demo(0)
+        assert other.hello(services=[TERM]).ok
+        return Session(other).screen()
+
+    session.type(*"bbs.example")
+    session.choose("Save to the phone book")
+    session.type(p.NESP_KEY_ENTER)
+    assert any("bbs.example:23 PETSCII" in line for line in after_reset())
+    session.choose("theoldnet.com:6400")
+    session.type(p.NESP_KEY_DELETE)
+    assert not any("theoldnet.com" in line for line in after_reset())
+
+
 def test_a_book_kept_is_not_given_the_defaults_again(session, stick_factory):
     """The defaults are only a new nesp32's: taken out and kept, they stay
     out after switching off and on."""
