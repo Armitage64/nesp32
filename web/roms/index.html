@@ -31,14 +31,13 @@
 <main class="wide">
   <nav><a href="../">&larr; NESP32</a></nav>
   <h1><picture><img class="logo" src="../img/logo.png" alt="NESP32" width="360" height="128"></picture></h1>
-  <p class="lead">The NESP32's own programs, ready to run. Copy them to your
-flash cartridge's SD card or your MiSTer as you would any NES game.</p>
+  <p class="lead">Here you'll find the NESP32's native software, ready to run. Copy them to your
+flash cart or your MiSTer FPGA as you would any other NES game.</p>
 
   <div class="card">
-    <p><strong>Keep the firmware and the ROMs in step.</strong> These are
-      release {version}'s: install the same release's
-      <a href="../flash/">firmware</a>, and update the ROMs whenever you
-      update it.</p>
+    <p><strong>Keep your firmware and ROMs in sync.</strong> The below files pair with
+      release {version}. You can install the firmware
+      <a href="../flash/">here</a>.</p>
     <p class="dim"><small>Release {version} &middot; <a href="{notes}">What's new</a></small></p>
   </div>
 
@@ -46,7 +45,7 @@ flash cartridge's SD card or your MiSTer as you would any NES game.</p>
 
   <div class="card rom">
     <div class="head">
-      <div><h3>The NESP32 cartridge</h3><small>The NESP32's programs behind one menu</small></div>
+      <div><h3>NESP32 Cartridge #1</h3><small>The NESP32's original set of programs behind a menu</small></div>
       <a class="button" href="../nesp32.nes" download>nesp32.nes &middot; {size:nesp32.nes}</a>
     </div>
     <dl>
@@ -61,18 +60,17 @@ flash cartridge's SD card or your MiSTer as you would any NES game.</p>
 
   <div class="card rom">
     <div class="head">
-      <div><h3>NESterm</h3><small>A terminal for BBSes and Unix systems, typed on a Bluetooth keyboard</small></div>
+      <div><h3>NESterm</h3><small>A terminal for BBSes and other remote systems, requires Bluetooth keyboard</small></div>
       <!-- nesterm.nes --><a class="button" href="../nesterm.nes" download>nesterm.nes &middot; {size:nesterm.nes}</a><!-- nesterm.nes: else <span class="later">Comes with the next release</span> --><!-- /nesterm.nes -->
     </div>
     <dl>
-      <dt>What it does</dt><dd>Calls BBSes and other computers by telnet, SSH or raw TCP.
-        C64 BBSes in PETSCII, in colour, at 40 columns; ASCII and ANSI at 40 or 80 columns.
-        A phone book of the systems you call, with two C64 BBSes in it to start.</dd>
-      <dt>Mapper</dt><dd>MMC5 with 32 KB of CHR RAM: it isn't on the cartridge</dd>
-      <dt>Plays on</dt><dd>the MiSTer with a SNAC adapter, or an EverDrive N8 whose firmware
-        has the third-party update for MMC5 (without it, the screen is blank or scrambled)</dd>
-      <dt>Board</dt><dd>a StickS3 with a Bluetooth LE keyboard paired (the StickC Plus2
-        can't run NESterm)</dd>
+      <dt>What it does</dt><dd>Call BBSes and remote computers using telnet, SSH or raw TCP.
+        C64 PETSCII colour graphics in 40 columns and ASCII or ANSI in 40 or 80 columns</dd>
+      <dt>Mapper</dt><dd>MMC5 with 32 KB of CHR RAM</dd>
+      <dt>Plays on</dt><dd>the MiSTer with a SNAC adapter, or an EverDrive N8. Clones require third-party firmware
+        with MMC5 support</dd>
+      <dt>Board</dt><dd>a StickS3 or generic ESP32-S3 with a Bluetooth LE keyboard paired. The StickC Plus2
+        is not supported</dd>
       <dt>How to use it</dt><dd>the <a href="https://github.com/Armitage64/nesp32/blob/main/apps/nesterm/MANUAL.md">NESterm
         user manual</a></dd>
     </dl>
@@ -80,8 +78,8 @@ flash cartridge's SD card or your MiSTer as you would any NES game.</p>
 
   <h2>The games</h2>
   <div class="card">
-    <p>The online games and Family BASIC contain the original games, so they
-      aren't here: you patch your own copies with the
+    <p>The online games and Family BASIC contain copyrighted material so they
+      aren't here. You can patch your own ROMs with the
       <a href="../patches/">ROM patches</a>.</p>
     <p>The <a href="https://github.com/Armitage64/nesp32/blob/main/docs/USER_GUIDE.md">user guide</a>
       covers every program, and putting the cartridge on your NES.</p>

@@ -55,15 +55,15 @@
 
   <li>A custom hat plugs into the GPIO header at the bottom of the device and connects to controller port 2 of the NES.</li>
 
-  <li>Extensible firmware provides an API that any cartridge-based software can interface with. A setup program allows the Wi-Fi and USB storage to be configured from the NES itself.</li>
-
   <li>Bluetooth (BLE) keyboard support for programs with text entry.</li>
+
+  <li>Extensible firmware provides an API that any cartridge-based software can interface with. A setup program allows the Wi-Fi, Bluetooth, and USB storage to be configured from the NES itself.</li>
 
   <li>The NESP32 grew out of <a href="https://github.com/k6lcm/nes-radar">NES Radar</a> and <a href="https://github.com/hxlnt/connectedNES">connectedNES</a>, projects that first explored the use of the NES controller port as a data link.</li>
 
   <li><b>NTSC and PAL are supported<sup>2</sup>. A flashcart like the Everdrive N8 is required.</b></li>
   </ul>
-  <sup>1</sup> The M5 StickC-Plus2 is also fully supported or you can use a generic ESP32 without a screen.
+  <sup>1</sup> The M5 StickC-Plus2 is partially supported or you can use a generic ESP32-S3 without a screen.
   <br>
   <sup>2</sup> Online play requires two consoles from the same region. Some European consoles <a href=https://github.com/Armitage64/nesp32/blob/main/docs/USER_GUIDE.md#which-consoles-work>are not compatible</a>.
 
@@ -76,18 +76,18 @@
     <div class="card"><h3>NESpedia</h3>
       <p>A Wikipedia reader: search and read articles directly on the console.</p></div>
     <div class="card"><h3>Jukebox</h3>
-      <p>Play NES music in VGM/VGZ format and PCM audio at up to 20kHz through the
+      <p>Search and play NES game music from the Internet or your own VGM/VGZ files. Supports digital PCM audio at up to 23kHz through the
         console's own sound chip.</p></div>
     <div class="card"><h3>NES Radar</h3>
       <p>Live air traffic around any airport, on a radar scope drawn by the console.</p></div>
     <div class="card"><h3>NESradio</h3>
-      <p>Live radio from NPR, KEXP, BBC World Service and more on a radio dial, with the song that's playing.</p></div>
+      <p>Live radio from NPR, KEXP, BBC World Service and more with song metadata.</p></div>
     <div class="card"><h3>Weather</h3>
-      <p>Current conditions and a 5-day forecast for your US zip code, with pictures.</p></div>
+      <p>Current conditions and a 5-day forecast for any location worldwide with pictoral icons.</p></div>
     <div class="card"><h3>Bluesky</h3>
       <p>Read the latest posts from your favorite Bluesky accounts, after ConnectedNES.</p></div>
     <div class="card"><h3>NESterm</h3>
-      <p>Call BBSes and Unix systems by telnet or SSH: C64 BBSes in PETSCII colour, ANSI at 80 columns, typed on a Bluetooth keyboard.</p></div>
+      <p>Call BBSes and remote systems with Telnet or SSH. Supports PETSCII color graphics in 40 columns and ANSI in 80.</p></div>
     <div class="card"><h3>Family BASIC</h3>
       <p>Family BASIC V3 using a Bluetooth keyboard. Save and load programs to the NESP32 instead of cassette!</p></div>
     <div class="card"><h3>Setup</h3>
