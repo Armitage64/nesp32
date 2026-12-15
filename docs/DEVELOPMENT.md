@@ -314,6 +314,7 @@ What is still to do on the hardware and the firmware is in
 | [Chip 'n Dale Rescue Rangers](../apps/rescuerangers), PEER | working on hardware (November 2026), the line at 14 cycles a bit, with the faster ways through three of the game's routines; in the simulation, the first level for two and the menu. A game over, the later zones and the end not tried yet |
 | [R.C. Pro-Am II](../apps/rcproam2), PEER (and its WIDE) | working on hardware (November and December 2026), a real NES against a second real NES and against Mesen, the line at 14 cycles a bit, an MMC5: whole games in step, races, the shop, the continue screen and a game over |
 | [Family BASIC](../apps/family-basic)'s SAVE and LOAD, TAPE | working on hardware, the MiSTer and a real NES: a program saved, the console reset, and loaded again; BG GRAPHIC's not tried |
+| [NESterm](../apps/nesterm), TERM and KBD | working on the MiSTer with SNAC and a StickS3 (December 2026): C64 BBSes over telnet in PETSCII and colour, ASCII and ANSI at 80 columns, the settings and phone book; SSH logins to a server on a StickS3, at the terminal, the server's key kept and checked. Runs on a real NES too, with an EverDrive N8 replica whose firmware has a third-party update for MMC5. A BBS's SSH not tried. Its [user manual](../apps/nesterm/MANUAL.md) |
 
 ## What is where
 

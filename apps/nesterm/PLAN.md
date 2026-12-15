@@ -106,7 +106,8 @@ a firmware after it.
   py65 (`apps/nesterm/tests/test_rom.py`), seen in Mesen with no
   nesp32; not on a console.
 - **On a real NES** (Armitage64, 2026-12-14): the MMC5 ROM on the N8
-  clone, with a StickS3, works correctly; and NO ANSWER FROM THE NESP32
+  clone (its firmware with a third-party update for MMC5), with a
+  StickS3, works correctly; and NO ANSWER FROM THE NESP32
   seen on the MiSTer.
 - **80 columns** (2026-12-14, "80 columns: tried, and how they are
   built", under "Stretch goals"): a test ROM of still screens showed 80

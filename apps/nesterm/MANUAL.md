@@ -17,10 +17,10 @@ columns, and ASCII and ANSI systems at 40 or 80 columns.
 - **A way to run an MMC5 cartridge.** `nesterm.nes` is a mapper 5
   (MMC5) ROM with 32 KB of CHR RAM, and it uses the MMC5's extended
   attributes. It runs on:
-  - an Everdrive N8 flash cartridge (tried on a reproduction N8 in a
-    real NES). Some reproduction N8 cartridges may need their firmware
-    updated before they run MMC5 games with CHR RAM. If NESterm shows a
-    blank or scrambled screen, update the cartridge's firmware first;
+  - an EverDrive N8 flash cartridge whose firmware has a third-party
+    update that adds MMC5 (tried on a reproduction N8 in a real NES).
+    Without it, the N8 doesn't run MMC5 games: if NESterm shows a blank
+    or scrambled screen, update the cartridge's firmware first;
   - the MiSTer with SNAC (tried);
   - the Mesen emulator, with the nesp32 bridge for development.
 
