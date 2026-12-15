@@ -108,7 +108,14 @@ enum {
 /* How the terminal reaches a BBS (nesp_term_connect). */
 #define NESP_TERM_TELNET 0
 #define NESP_TERM_RAW 1             /* TCP with nothing on it, for BBSes telnet confuses */
+#define NESP_TERM_SSH 2             /* on a board whose hal has ssh_open */
+#define NESP_TERM_PROTOCOLS 3
 #define NESP_TERM_HOST_MAX 64       /* a host's name, with its 0 */
+#define NESP_TERM_USER_MAX 32       /* an SSH user's name, with its 0 */
+#define NESP_TERM_PASSWORD_MAX 64   /* an answer to a login's prompt, with its 0: never kept */
+#define NESP_TERM_PROMPT_MAX 128    /* a login's prompt, the server's, with its 0 */
+#define NESP_TERM_KEY_SIZE 32       /* an SSH server's key's SHA-256 (its fingerprint) */
+#define NESP_TERM_TYPE_MAX 16       /* a terminal's type, with its 0 */
 
 /* The settings screen's: a connection's settings, as the phone book keeps
  * them. */
@@ -117,10 +124,12 @@ enum {
 typedef struct {
     char host[NESP_TERM_HOST_MAX];
     uint16_t port;
-    uint8_t protocol;               /* NESP_TERM_TELNET or _RAW */
+    uint8_t protocol;               /* NESP_TERM_TELNET, _RAW or _SSH */
     uint8_t emulation;              /* NESP_TERM_PETSCII, _ASCII, _ASCII80 or _ANSI80 */
-    bool lower;                     /* not used: the BBS chooses PETSCII's set; kept so
-                                     * that the settings kept keep their size */
+    /* SSH's: the server's key once trusted (the first connection's; all
+     * zero, none yet). */
+    bool known;
+    uint8_t key[NESP_TERM_KEY_SIZE];
 } nesp_term_entry_t;
 
 /* All of them, kept over power-off (a file of the nesp32's). */
@@ -132,6 +141,15 @@ typedef struct {
     uint8_t count;                  /* entries in the book */
     nesp_term_entry_t book[NESP_TERM_BOOK];
 } nesp_term_settings_t;
+
+/* An SSH session's login (nesp_hal_t's ssh_open). */
+typedef struct {
+    char user[NESP_TERM_USER_MAX];
+    char term[NESP_TERM_TYPE_MAX];  /* the terminal's type, for the server: "ansi" */
+    uint8_t columns, rows;
+    bool known;                     /* a key is trusted: only it is taken */
+    uint8_t key[NESP_TERM_KEY_SIZE];
+} nesp_term_login_t;
 
 typedef struct {
     void *ctx;
@@ -365,6 +383,24 @@ typedef struct {
      * has been kept. Keeping never waits: the writing is another task's. */
     bool (*term_settings_last)(void *ctx, nesp_term_settings_t *out);
     void (*term_settings_keep)(void *ctx, const nesp_term_settings_t *settings);
+    /* All NULL: a board without SSH. Like tcp_open, but the connection is an
+     * SSH session, and tcp_state, _send, _recv and _close are its terminal's:
+     * NESP_TCP_OPEN once logged in, the bytes the terminal's. The login is
+     * copied. */
+    bool (*ssh_open)(void *ctx, const char *host, uint16_t port, const nesp_term_login_t *login);
+    /* While it connects, a prompt of the server's waiting for its answer
+     * (the password's, or keyboard-interactive's own): into out (max
+     * bytes, with its 0), and whether what is typed may be shown. True once
+     * for each prompt, when it is new. The login waits until ssh_answer. */
+    bool (*ssh_prompt)(void *ctx, char *out, size_t max, bool *echo);
+    /* The answer to the prompt, as typed; copied, and wiped once sent. */
+    void (*ssh_answer)(void *ctx, const char *answer);
+    /* The server's key's SHA-256, once the session has had it (and its
+     * signature was good): from the login on, or with NESP_TCP_KEY_CHANGED.
+     * False before. */
+    bool (*ssh_key)(void *ctx, uint8_t *key);
+    /* The terminal's new size, for the server. */
+    void (*ssh_resize)(void *ctx, uint8_t columns, uint8_t rows);
 } nesp_hal_t;
 
 /* A stream of bytes over datagrams (arq.c): what a port needs to carry
@@ -445,7 +481,11 @@ enum {
     NESP_TCP_OPEN,
     NESP_TCP_NO_HOST,               /* no such name */
     NESP_TCP_FAILED,                /* not answered or refused; or dropped once open */
-    NESP_TCP_CLOSED                 /* closed by the server */
+    NESP_TCP_CLOSED,                /* closed by the server */
+    /* An SSH session's (ssh_open) */
+    NESP_TCP_KEY_CHANGED,           /* the server's key is not the one trusted: not logged in */
+    NESP_TCP_LOGIN_FAILED,          /* the user's name or the password refused */
+    NESP_TCP_SSH_FAILED             /* no algorithms in common, or the protocol broken */
 };
 
 /* A connection to another nesp32, as the hardware has it. */
@@ -819,9 +859,16 @@ typedef struct {
     /* The connection to a BBS. What is to be sent waits in out until the
      * hal takes it. */
     uint8_t link;                   /* NESP_TERM_IDLE, _CONNECTING, _ONLINE */
-    uint8_t protocol;               /* NESP_TERM_TELNET or _RAW */
+    uint8_t protocol;               /* NESP_TERM_TELNET, _RAW or _SSH */
     char host[NESP_TERM_HOST_MAX];
     uint16_t port;
+    /* What is typed at the terminal for an SSH login, before the session
+     * is the terminal's: the user's name if the settings have none
+     * (TERM_ANSWER_USER, at each login), or the answer to the server's prompt
+     * (TERM_ANSWER_SERVER), shown or as *. Wiped once taken or given up. */
+    uint8_t answering;
+    bool answer_echo;
+    char answer[NESP_TERM_PASSWORD_MAX];
     nesp_telnet_t telnet;
     uint8_t out[256];
     uint16_t out_len;
@@ -857,6 +904,12 @@ size_t nesp_term_room(const nesp_term_t *term);
  * be begun (no screen yet, no network on this board, a name too long). The
  * demo stops. What happens is said on the screen. */
 bool nesp_term_connect(nesp_term_t *term, const char *host, uint16_t port, uint8_t protocol);
+/* The same by SSH, logging in as user, the server's prompts (its
+ * password's) asked at the terminal; key is the server's key's SHA-256 if
+ * one is trusted, else NULL (the first connection's is trusted, and kept
+ * in the settings). */
+bool nesp_term_connect_ssh(nesp_term_t *term, const char *host, uint16_t port,
+                           const char *user, const uint8_t *key);
 void nesp_term_hang_up(nesp_term_t *term);
 
 /* A key from KBD (printable ASCII or NESP_KEY_*), with Ctrl or Alt, as a

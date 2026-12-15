@@ -961,6 +961,13 @@ const nesp_hal_t *radio_hal(void)
     hal.tcp_close = client_close;
     hal.tcp_send = client_send;
     hal.tcp_recv = client_recv;
+#if NESP_SSH
+    hal.ssh_open = client_ssh_open;
+    hal.ssh_key = client_ssh_key;
+    hal.ssh_resize = client_ssh_resize;
+    hal.ssh_prompt = client_ssh_prompt;
+    hal.ssh_answer = client_ssh_answer;
+#endif
     if (keyboard_built()) {
         hal.kbd_enable = keyboard_enable;
         hal.kbd_state = keyboard_state;

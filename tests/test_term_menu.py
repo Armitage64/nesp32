@@ -90,7 +90,7 @@ def test_the_settings_screen_comes_first(session):
 def test_a_host_and_port_typed_and_the_settings_changed(session):
     session.type(*"bbs.example")
     session.type(p.NESP_KEY_DOWN, p.NESP_KEY_BACKSPACE, p.NESP_KEY_BACKSPACE, *"6400")
-    session.type(p.NESP_KEY_DOWN, p.NESP_KEY_RIGHT)         # the protocol
+    session.type(p.NESP_KEY_DOWN, p.NESP_KEY_LEFT)          # the protocol: Telnet, SSH, Raw TCP
     assert session.line("Host").rstrip().endswith("bbs.example")
     assert session.line("Port").rstrip().endswith("6400")
     assert session.line("Protocol").rstrip(" >").endswith("Raw TCP")

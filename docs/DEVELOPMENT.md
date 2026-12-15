@@ -10,7 +10,7 @@ For working on it, beyond the README's first build: a Python environment
 for the tests, and the firmware's code built for this computer.
 
 ```sh
-git submodule update --init    # for the two games and nes-radar only
+git submodule update --init    # the games, nes-radar, and wolfSSL and wolfSSH
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 make            # build/setup.nes, and the firmware's code for this computer
 make cart       # build/nesp32.nes: the cartridge (needs the nes-radar submodule)
@@ -43,6 +43,19 @@ patches it. The tests of the firmware's RADAR service run its 0.4.4
 server's code beside the service, from a copy in `tests/fixtures`. None of
 the games is on the cartridge; NES Radar is, so the cartridge's build needs
 that submodule. Nothing else here needs any of the four.
+
+[wolfSSL](https://github.com/wolfSSL/wolfssl) and
+[wolfSSH](https://github.com/wolfSSL/wolfssh) (GPLv3, as nesp32 is) are
+NESterm's SSH client, in the S3 boards' firmware
+(`firmware/components/nesp_ssh`). They are submodules at their release
+tags (wolfSSL 5.9.4, wolfSSH 1.6.0), unchanged: the firmware builds the
+files it needs of them with its own settings
+(`firmware/components/wolfssl/include/user_settings.h`). Building the S3's
+firmware needs them, and so does `make test`, whose `tests/test_ssh.py`
+builds the client for this computer (`make ssh-try`) and logs in to an SSH
+server of the tests' own (asyncssh, in `requirements-dev.txt`). To move
+either to a newer release: its submodule to the new tag, then the firmware
+built for all three boards and `make test` run.
 
 [Bubble Bobble](../apps/bubblebobble) has no disassembly to start from, so
 its build makes one: `tools/convert.py` writes ca65 source of the game
@@ -321,7 +334,7 @@ What is still to do on the hardware and the firmware is in
 | `tools/lcd.py` | pictures of the nesp32's own screen, for trying a layout before flashing it |
 | `nes/lib/nesp.inc`, `nes/lib/gen_link.py` | the console's library, and its cycle-timed serial routines |
 | `apps/` | the programs, a directory each |
-| `third_party/` | the two games' disassemblies and nes-radar, as submodules; and minimp3, the MP3 decoder (CC0), as a file |
+| `third_party/` | the games' disassemblies, nes-radar, and wolfSSL and wolfSSH (NESterm's SSH), as submodules; and minimp3, the MP3 decoder (CC0), as a file |
 | `nes/cart/` | the cartridge: its menu, and the tool that puts the programs on it |
 | `host/nesp_host.c`, `host/nesp.py` | the firmware's code as a library for this computer, with a stand-in for the hardware |
 | `host/serial_host.py` | that, on a USB serial cable in place of a nesp32 |

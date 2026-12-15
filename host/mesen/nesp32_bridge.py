@@ -837,6 +837,10 @@ class Board:
         self.console = Console()
         self.port = wire.Port(self.console, turnaround=wire.ms(0.1), tx_buffer=UART_BUFFER)
         self.stick = nesp.Stick(self.port)
+        # NESterm's TCP goes to a socket here as it is (Tcp, below); SSH is
+        # the nesp32's own (firmware/components/nesp_ssh), not the bridge's:
+        # the settings offer telnet and raw TCP, as on a board without it.
+        self.stick.ssh_able(False)
         peer = peer if peer is not None else Peer("off")
         address = (192, 168, 0, 32)
         if peer.mode == "net":

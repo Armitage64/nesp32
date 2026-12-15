@@ -17,8 +17,9 @@ Since 2026-12-14 an MMC5 ROM, for complex art whose last rows showed
 wrong: works well on the MiSTer with SNAC and a StickS3.
 80 columns (ASCII/80 and ANSI/80, in one colour) built 2026-12-14: on
 the MiSTer with SNAC and a StickS3 every terminal mode worked, all four,
-in everything tried (Armitage64, 2026-12-14). Not yet: VT100, the
-cartridge (phase 8) and SSH.
+in everything tried (Armitage64, 2026-12-14). SSH built 2026-12-15, on
+the S3 boards: a login to a server worked on a StickS3 the same day
+("SSH as well as telnet"). Not yet: VT100 and the cartridge (phase 8).
 
 ### Where it stands, and next (2026-12-14)
 
@@ -119,7 +120,7 @@ a firmware after it.
 - **To do**, in `README.md`, "Not done": what is left of the long
   ticks; colours that change while art scrolls, and with a BBS that is
   itself slow; 80 columns on a real NES and in Mesen; what ANSI does not
-  draw yet; VT100, SSH, the cartridge.
+  draw yet; SSH on a board; VT100, the cartridge.
 - **Speed-ups weighed and not done**: rendering off in the top border's
   lines, for a longer vblank (the most, and the most risk); the row
   crossing the split given the same tile numbers in both tables (up to
@@ -771,7 +772,6 @@ BBS chooses PETSCII's set ("What has been learned").
 | Host | a name or an address, typed | for the next connection |
 | Port | 1 to 65535; 23 for telnet, 22 for SSH unless changed | for the next connection |
 | Protocol | telnet, SSH, or raw TCP (for BBSes confused by telnet's questions) | for the next connection |
-| User name | for SSH; the password is asked for when connecting (below, "SSH as well as telnet") | for the next connection |
 | Terminal | PETSCII/40, ASCII/40, ASCII/80, ANSI/80: the emulation and the width together | at once |
 | Display speed | as fast as the console draws, or 300, 1200, 2400, 9600 baud | at once |
 | Local echo | on or off (for servers that do not echo) | at once |
@@ -936,7 +936,7 @@ Every screen past those is the nesp32's.
    Emulation.
 8. **On the cartridge** (below).
 9. **Stretch goals**: 80 columns, and SSH (below), each a line of the
-   settings screen: Columns, and Protocol and User name.
+   settings screen: Columns, and Protocol and Key.
 
 ## Colour (phase 6)
 
@@ -1736,50 +1736,106 @@ time it ran low); the NMI's writes at most 2,135 of the vblank's 2,273.
 
 ### SSH as well as telnet
 
-**It can be done, and fits, on the S3 boards NESterm is for.** Many of
+**Built (2026-12-15), on the S3 boards: SSH worked on a StickS3 the same
+day (Armitage64), and so did the login at the terminal that replaced
+the password asked at the settings screen.** Many of
 the BBSes running today (Synchronet, Mystic, ENiGMA½) take SSH, mostly
-the ANSI ones, so it goes with ANSI and is worth most after it. Few C64
-BBSes have it.
+the ANSI ones, and so do Unix systems. Few C64 BBSes have it.
 
-- **A library, not our own SSH.** libssh2 has a back end on mbedTLS, which
-  ESP-IDF has and the firmware already uses for HTTPS, so only the SSH
-  layer is added, not a second set of cryptography. There are ports of
-  it to ESP-IDF to start from. wolfSSH is the other choice; it brings
-  wolfCrypt with it, which is more code.
-- **Flash**: the StickS3's firmware is 1.61 MB in its 2 MB slot
-  (`partitions.csv`), so about 440 KB is free. libssh2 is estimated at
-  150 to 250 KB with mbedTLS already in, so it fits, but it is the
-  largest thing added to the firmware in some time, and the room is the
-  slot's for everything that comes later. To measure first: the image's
-  size with it built in. TERM goes in the S3 builds only (a StickC Plus2
-  has no KBD), so the Plus2's image does not grow.
-- **Memory**: a session needs its key exchange, its ciphers, and buffers
-  for a packet of up to 32 KB each way, some 60 to 100 KB, in the 8 MB of
-  PSRAM, as TLS's memory already is (`sdkconfig.defaults.esp32s3`). The
-  window the nesp32 offers the server is kept small, since the console
-  takes text slowly anyway. The chip's own RAM, about 67 KB free with
-  Bluetooth on, is not where it goes.
-- **Time**: a key exchange on curve25519 or P-256 takes tens of
-  milliseconds on an S3 at 240 MHz; checking an RSA host key, more. Once
-  per connection.
-- **To check before committing to libssh2**:
-  - that its mbedTLS back end builds with the mbedTLS of both ESP-IDF
-    versions the firmware is built with (5.5.5 and 6.0.3);
-  - which host keys and key exchanges that back end has. If it lacks
-    ed25519, most servers also offer an ECDSA or RSA host key, but not
-    every one.
-- **Logging in**: a name and a password, or keyboard-interactive, typed
-  on the Bluetooth keyboard into the nesp32's own screen, never sent to
-  the console. The phone book keeps the name. It keeps the password only
-  if asked to, in the NVS, which is not encrypted.
-- **The server's key**: trusted the first time, as OpenSSH does. Its
-  fingerprint is shown, and is kept in the phone book's entry. A key that
-  changes after that stops the connection and says so.
-- **Later, if wanted**: a key of the nesp32's own (ed25519), made on it,
-  its public half shown to be copied to a server.
-- **What SSH does not secure**: the keys typed reach the nesp32 over a
-  Bluetooth pairing made with no code, which someone close by can listen
-  to. The plan should say so where a password is typed.
+- **wolfSSH on wolfCrypt, not libssh2 on mbedTLS.** The firmware will be
+  built with ESP-IDF 6 alone once mbedTLS 3.6 (ESP-IDF 5's) ends in March
+  2027, and ESP-IDF 6.0.3 has mbedTLS 4.1.1, whose cryptography is PSA's
+  alone: `rsa.h`, `cipher.h`, `bignum.h` and the rest are private, `ecdh.h`
+  is gone. libssh2's last release (1.11.1, 2024) does not build with it;
+  its main branch has moved its hashes and random numbers to PSA but not
+  its ciphers, RSA, ECDH or big numbers, and the rest is a pull request
+  (libssh2 #2284) that its author said needs reworking (2026-10). wolfSSH
+  brings its own cryptography, which ESP-IDF's changes do not touch, and
+  is GPLv3, as nesp32 is. Both are submodules at their release tags
+  (wolfSSL 5.9.4, wolfSSH 1.6.0), built unchanged with nesp32's settings
+  (`firmware/components/wolfssl/include/user_settings.h`).
+- **What it takes**, measured: about 180 KB of the S3's image (wolfCrypt
+  about 114 KB, wolfSSH about 56 KB; the classic Diffie-Hellman groups
+  only 3 KB of it). The StickS3's image is 1,865,936 bytes of its 2 MB
+  slot with ESP-IDF 5.5.5, 1,913,456 with 6.0.3. The Plus2's does not
+  grow (it has no NESterm). The session's memory is PSRAM's, as mbedTLS's
+  is, and so is the connection task's stack (16 KB: a key exchange's).
+- **The algorithms**: key exchange by curve25519, ECDH on P-256, P-384
+  and P-521, or Diffie-Hellman groups 14 and 16 and group exchange; host
+  keys Ed25519, ECDSA and RSA with SHA-2; AES in GCM or CTR, with
+  HMAC-SHA2. All tried against OpenSSH 10.3 on the computer (OpenSSH 10
+  no longer offers Diffie-Hellman by default; it was turned on to try
+  it). Not offered: ChaCha20-Poly1305 and the encrypt-then-MAC MACs,
+  which wolfSSH has not; strict key exchange (the Terrapin fix) is on.
+- **The terminal's type**: `ansi` for ANSI/80, `dumb` for ASCII, and
+  `PETSCII` for PETSCII, as Unix's terminfo names them. wolfSSH has no
+  call for it and asks for `xterm` unless it can read `TERM` from the
+  environment, which it does only with `HAVE_SYS_IOCTL_H`; ESP-IDF's
+  `sys/ioctl.h` lacks a terminal's size, which a header of nesp32's gives
+  (`firmware/components/wolfssh/nesp_wolfssh_port.h`), and nesp_ssh sets
+  `TERM` before the login: no change to wolfSSH. `xterm` would matter:
+  a shell's prompt sets the window's title with it (`ESC ]`), and
+  `less` and `vim` would use scrolling regions NESterm does not draw.
+  Asked for at 80 by 24 (wolfSSH's), the size is told right after the
+  login, and again when the columns change.
+- **`ESC ]` and the other strings** (a window's title, DCS, APC and the
+  rest) are read to their end and not drawn, whatever the terminal's
+  type; so are `ESC (` and the other escapes with intermediates. Before,
+  their text showed.
+- **Logging in, at the terminal** (as PuTTY does; changed 2026-12-15,
+  after the first tries on hardware, from a User line to fill in and a
+  password typed at the settings screen's foot, and the User line taken
+  out): `login as:` is asked at the terminal before connecting, at each
+  login (SSH sends the name before the server can ask anything). Then
+  each prompt of the server's (the password's, `nes's password:`, or
+  keyboard-interactive's own, `Password:`, a code's) is asked at the
+  terminal: shown as `*`, or as typed where the server says it may be
+  echoed; Enter sends it, Escape hangs up. A wrong answer is asked again,
+  three times at most. wolfSSH's client cannot wait for an answer (its
+  callback must answer at once), so the connection's task waits in the
+  callback, up to 3 minutes, while the link's task shows the prompt and
+  takes the keys (the hal's `ssh_prompt` and `ssh_answer`). The answers
+  are never sent to the console or kept: wiped once used.
+- **The server's key**: trusted the first time, as OpenSSH does, and kept
+  (its SHA-256, OpenSSH's fingerprint) in the settings and in the phone
+  book's entries for that host and port. Its fingerprint is said on the
+  terminal (not in PETSCII, which has no lower case at 40 columns in its
+  first set) and shown on the Key line. Another key afterwards stops the
+  login before anything is sent. The key goes with the host and port,
+  not with how they came to be on the settings screen: typed, the phone
+  book's key for them is taken (a bug found on hardware, 2026-12-15:
+  a host typed rather than chosen from the book had no key, and its next
+  login trusted any server's and wrote it over the book's; the fix tried
+  on a StickS3 the same day, and good). The Key line
+  shows `(not set)` when there is none; Delete on it removes the trusted
+  one, from the book's entries for that host and port too ("Delete:
+  Remove key").
+- **The phone book** has the key in each entry. Settings kept by an
+  earlier build (before SSH, or with its User line) are not read, and the
+  book starts empty once: no build of NESterm was ever given out, so
+  nothing reads the older layouts.
+- **Where it runs**: in the connection's task (`firmware/main/client.c`),
+  not the link's, which may not wait; the services see the terminal's
+  bytes as they see telnet's. The session's code (`nesp_ssh`) is plain C
+  on a socket, also built on the computer for the tests.
+- **Tested**: the client on the computer against an SSH server there
+  (`tests/test_ssh.py`, asyncssh); the settings and the terminal's side
+  against a stand-in for the hal (`tests/test_term_ssh.py`); the three
+  boards' firmware built with ESP-IDF 5.5.5, the StickS3's with 6.0.3.
+- **Left**: a BBS's SSH
+  (Synchronet's, Mystic's); the key exchange's time on the S3 and the
+  stack's use (the log says both); SSH's own keepalives (TCP's are
+  on); the Mesen bridge has no SSH (its board offers telnet and raw TCP).
+- **Later, if wanted**: a key of the nesp32's own (Ed25519), made on it,
+  its public half shown to be copied to a server; the password kept if
+  asked to, in the NVS, which is not encrypted (whoever has the Stick and
+  a cable could read it).
+- **What SSH does not secure**: the keys typed reach the nesp32 over
+  Bluetooth first. The firmware allows LE Secure Connections and legacy
+  pairing. A keyboard paired with Secure Connections can't be read by
+  someone who only listens (only an attacker there at the pairing could
+  come between); one paired the legacy way can be, by someone who heard
+  it pair. The manual says so where the password is typed.
 
 ## The cartridge, later
 

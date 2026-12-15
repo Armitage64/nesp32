@@ -42,7 +42,7 @@ HOST_HEADERS := $(CORE)/include/nesp_core.h $(wildcard $(SERVICES)/include/*.h) 
 
 ROM := $(BUILD)/setup.nes
 
-.PHONY: all proto host rom timeout-rom verify cart verify-cart web web-serve roms test test-apps test-all clean FORCE
+.PHONY: all proto host ssh-try rom timeout-rom verify cart verify-cart web web-serve roms test test-apps test-all clean FORCE
 
 all: proto host rom
 
@@ -75,6 +75,41 @@ $(HOST_LIB): $(HOST_SOURCES) $(HOST_HEADERS) $(BUILD)/nesp_proto.h $(VERSION_H)
 		-I $(MINIMP3) -o $@ $(HOST_SOURCES) -lm
 
 host: $(HOST_LIB)
+
+# NESterm's SSH client (firmware/components/nesp_ssh) on this computer, with
+# the wolfSSL and wolfSSH the firmware has and its settings, for
+# tests/test_ssh.py: build/ssh_try. Their code is built without warnings,
+# ours with all of them.
+WOLFSSL := third_party/wolfssl
+WOLFSSH := third_party/wolfssh
+SSH_DIR := firmware/components/nesp_ssh
+WOLF_NAMES := aes asn coding curve25519 dh ecc ed25519 error fe_low_mem fe_operations \
+	ge_low_mem ge_operations hash hmac kdf logging md5 memory random rsa sha sha256 sha512 \
+	signature sp_int wc_encrypt wc_port wolfmath
+WOLF_SOURCES := $(addprefix $(WOLFSSL)/wolfcrypt/src/,$(addsuffix .c,$(WOLF_NAMES))) \
+	$(addprefix $(WOLFSSH)/src/,internal.c io.c log.c ossh.c port.c ssh.c)
+WOLF_DEFINES := -DWOLFSSL_USER_SETTINGS -DNO_FILESYSTEM -DNO_WOLFSSH_SERVER -DWOLFSSH_TERM \
+	-DWOLFSSH_KEYBOARD_INTERACTIVE -DNO_TERMIOS
+WOLF_INCLUDES := -isystem $(CURDIR)/firmware/components/wolfssl/include \
+	-isystem $(CURDIR)/$(WOLFSSL) -isystem $(CURDIR)/$(WOLFSSH)
+SSH_TRY := $(BUILD)/ssh_try
+SSH_OBJECTS := $(abspath $(BUILD))/ssh
+
+$(SSH_TRY): host/ssh_try.c $(SSH_DIR)/nesp_ssh.c $(SSH_DIR)/include/nesp_ssh.h \
+		firmware/components/wolfssl/include/user_settings.h \
+		firmware/components/wolfssh/nesp_wolfssh_port.h | $(BUILD)
+	@test -f $(WOLFSSH)/src/ssh.c || { echo "git submodule update --init" \
+		"third_party/wolfssl third_party/wolfssh first"; exit 1; }
+	rm -rf $(SSH_OBJECTS) && mkdir -p $(SSH_OBJECTS)
+	cd $(SSH_OBJECTS) && $(CC) -std=c11 -O1 -w $(WOLF_DEFINES) -DHAVE_SYS_IOCTL_H \
+		$(WOLF_INCLUDES) -include $(CURDIR)/firmware/components/wolfssh/nesp_wolfssh_port.h \
+		-c $(addprefix $(CURDIR)/,$(WOLF_SOURCES))
+	cd $(SSH_OBJECTS) && $(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(WOLF_DEFINES) $(WOLF_INCLUDES) \
+		-I $(CURDIR)/$(SSH_DIR)/include -c $(CURDIR)/$(SSH_DIR)/nesp_ssh.c \
+		$(CURDIR)/host/ssh_try.c
+	$(CC) -o $@ $(SSH_OBJECTS)/*.o
+
+ssh-try: $(SSH_TRY)
 
 # --- the setup ROM --------------------------------------------------------------
 
