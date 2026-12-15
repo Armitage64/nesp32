@@ -13,11 +13,11 @@ consoles. Each program's README has what was seen with it. What is still
 to do is in [`../docs/TODO.md`](../docs/TODO.md).
 
 With ESP-IDF 5.5.5 the image is about 1.78 MB of the 2 MB slot for a
-StickS3 (1,865,936 bytes, 2026-12-15), Bluetooth and NESterm's SSH
+StickS3 (1,868,048 bytes, 2026-12-15), Bluetooth and NESterm's SSH
 included, and 1.26 MB for a StickC Plus2, with no warnings from this
 project's code. SSH is some 180 KB of the S3's: wolfCrypt about 114 KB,
-wolfSSH about 56 KB. With ESP-IDF 6.0.3 the S3's is about 47 KB more
-(1,913,456 bytes).
+wolfSSH about 56 KB. With ESP-IDF 6.0.3 the S3's was about 47 KB more
+(1,913,456 bytes, before the SSH log's additions).
 
 The S3's builds need the wolfSSL and wolfSSH submodules
 (`git submodule update --init third_party/wolfssl third_party/wolfssh`).
