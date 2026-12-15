@@ -746,6 +746,7 @@ typedef struct {
     uint8_t ansi_private;
     uint16_t ansi_params[NESP_TERM_ANSI_PARAMS];
     uint8_t ansi_attr;
+    uint8_t ansi_last;              /* the last character drawn, for CSI b's repeat */
     uint8_t saved_row;
     uint8_t saved_column;
     uint8_t saved_attr;

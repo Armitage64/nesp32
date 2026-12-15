@@ -191,6 +191,36 @@ def test_ansi_lines_and_characters_inserted_and_deleted(ansi):
     assert Shown(ansi).text(1).startswith("  o")
 
 
+def test_ansi_terminfos_column_row_and_repeat(ansi):
+    """What terminfo's "ansi" has and ncurses uses for a dialog's box: a
+    column (hpa, CSI G), a row (vpa, CSI d), the last character again (rep,
+    CSI b), as dpkg-reconfigure's dialogs draw them."""
+    ansi.term_feed(csi("3;1H") + bytes([0xDA, 0xC4]) + csi("17b") + bytes([0xBF]))
+    ansi.term_feed(csi("4d") + csi("1G") + bytes([0xB3]) + csi("20G") + bytes([0xB3]))
+    ansi.term_feed(csi("5;1H") + bytes([0xC0, 0xC4]) + csi("17b") + bytes([0xD9]))
+    shown = Shown(ansi)
+    assert shown.codes[2][:20] == [0xDA] + [0xC4] * 18 + [0xBF]
+    assert shown.codes[3][0] == 0xB3 and shown.codes[3][19] == 0xB3
+    assert shown.codes[3][1:19] == [0x20] * 18
+    assert shown.codes[4][:20] == [0xC0] + [0xC4] * 18 + [0xD9]
+    ansi.term_feed(csi("1;1H") + b"x" + csi("200b"))    # to the end, and on to the next
+    shown = Shown(ansi)
+    assert shown.codes[0] == [ord("x")] * 80 and shown.codes[1][:121 - 80] == [ord("x")] * 41
+    # Back a tab stop: 19 to 16, then from 17 back two, to 8.
+    ansi.term_feed(csi("6;20H") + csi("Z") + b"a" + csi("2Z") + b"b")
+    assert Shown(ansi).text(5)[:17] == " " * 8 + "b" + " " * 7 + "a"
+
+
+def test_ansi_terminfos_scrolling_up_and_down(ansi):
+    ansi.term_feed(csi("2J") + b"one\r\ntwo\r\nthree" + csi("2;2H") + csi("S"))
+    shown = Shown(ansi)
+    assert [shown.text(row)[:5] for row in range(3)] == ["two  ", "three", "     "]
+    assert (shown.row, shown.column) == (1, 1)              # the cursor stays
+    ansi.term_feed(csi("2T"))
+    shown = Shown(ansi)
+    assert [shown.text(row)[:5] for row in range(4)] == ["     ", "     ", "two  ", "three"]
+
+
 def test_ansi_cp437_and_its_graphics(ansi):
     console = Console(ansi)
     art = bytes([0xC9, 0xCD, 0xCD, 0xBB, 0x0D, 0x0A, 0xBA, 0xB0, 0xDB, 0xBA, 0x03, 0x0D, 0x0A,

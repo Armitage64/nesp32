@@ -2695,6 +2695,7 @@ static void ansi_print(nesp_term_screen_t *screen, uint8_t code)
     }
     cursor_line(screen)[screen->column] = code;
     cursor_colours(screen)[screen->column] = ansi_cell_attr(screen->ansi_attr);
+    screen->ansi_last = code;
     if (screen->column + 1u < width(screen)) {
         screen->column++;
     } else {
@@ -2832,6 +2833,35 @@ static void ansi_csi(nesp_term_screen_t *screen, uint8_t final)
     case 'H':
     case 'f':
         ansi_move(screen, (int)ansi_param(screen, 0, 1) - 1, (int)ansi_param(screen, 1, 1) - 1);
+        break;
+    /* The rest of what terminfo's "ansi" says the terminal does, which
+     * ncurses uses: a column (hpa), a row (vpa), the last character again
+     * (rep: a line of a box drawn as one and a count), back a tab (cbt),
+     * and the screen scrolled up or down (indn, rin). */
+    case 'G':
+    case '`':
+        ansi_move(screen, row, (int)n - 1);
+        break;
+    case 'd':
+        ansi_move(screen, (int)n - 1, column);
+        break;
+    case 'b':
+        for (unsigned again = n < width(screen) * NESP_TERM_ROWS ? n
+                              : width(screen) * NESP_TERM_ROWS; again > 0; again--) {
+            ansi_print(screen, screen->ansi_last);
+        }
+        break;
+    case 'Z':
+        while (n-- > 0 && column > 0) {
+            column = (column - 1) / 8 * 8;
+        }
+        ansi_move(screen, row, column);
+        break;
+    case 'S':
+    case 'T':
+        screen->row = 0;
+        ansi_shift_lines(screen, final == 'S' ? -(int)n : (int)n);
+        screen->row = (uint8_t)row;
         break;
     case 'J':
         switch (screen->ansi_count ? screen->ansi_params[0] : 0) {
