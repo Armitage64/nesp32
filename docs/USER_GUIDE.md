@@ -194,7 +194,8 @@ need to download or build anything.
 1. If you've been copying music, eject the USB drive first.
 2. Install the new firmware as above, answering **No** to erase.
 3. Download the `nesp32.nes` cartridge from the **same release** and
-   replace the old copy on your flash cartridge.
+   replace the old copy on your flash cartridge, and `nesterm.nes` too
+   if you use NESterm. The home page's **ROMs** page has both.
 4. Run **Setup** and check that the NESP32 line says **CONNECTED** and
    the firmware version is the new one.
 
@@ -219,8 +220,8 @@ bottom of its own screen.
 
 All the NESP32's programs come together in one file, the **cartridge
 ROM**, `nesp32.nes`. Download it from the
-[NESP32 home page](https://nesp32.retrobits.tv/) ("Download the
-cartridge") and copy it to your flash cartridge's SD card, or to your
+[ROMs page](https://nesp32.retrobits.tv/roms/) of the NESP32 home page
+("Download ROMs") and copy it to your flash cartridge's SD card, or to your
 MiSTer, as you would any NES game.
 
 The online games (Dr. Mario, Tetris, Contra, TMNT II, Bubble Bobble,
@@ -233,7 +234,7 @@ For these you patch your own copy of each game instead, with the
 [ROM patches](https://nesp32.retrobits.tv/patches/) from the NESP32 home
 page ("ROM patches"). [NESterm](#nesterm-not-on-the-cartridge), the
 terminal, is a ROM of its own too, as it needs another kind of
-cartridge (MMC5).
+cartridge (MMC5): `nesterm.nes`, on the same ROMs page.
 
 > **Keep the firmware and the cartridge in step.** When you update one,
 > update the other too, from the same release. A mismatched pair can show
@@ -777,10 +778,16 @@ The [NESterm user manual](../apps/nesterm/MANUAL.md) explains how to use
 it: the settings screen and phone book, the keys, logging in by SSH and
 what the server's key is for, and the messages it shows.
 
-> **Experimental:** NESterm is new, and not yet part of a release or on
-> the home page. For now it is built from source
-> ([its README](../apps/nesterm/README.md), "Building"), with
-> firmware built from the same source.
+Download `nesterm.nes` from the
+[ROMs page](https://nesp32.retrobits.tv/roms/) of the NESP32 home page,
+from the same release as your firmware, and copy it to your flash
+cartridge or MiSTer beside `nesp32.nes`. Its phone book starts with two
+C64 BBSes to try.
+
+> **Experimental:** NESterm is new. It comes with the first release
+> after 0.5.0: until then the ROMs page says so, and NESterm is built
+> from source ([its README](../apps/nesterm/README.md), "Building"),
+> with firmware built from the same source.
 
 ---
 

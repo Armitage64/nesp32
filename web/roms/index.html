@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NESP32 ROMs</title>
+<meta name="description" content="The NESP32 cartridge and NESterm, the terminal, to download">
+<link rel="stylesheet" href="../style.css">
+<style>
+  /* Each ROM's card: its name and download on one line, what it needs under. */
+  .rom { margin: 0 0 16px; }
+  .rom .head { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline;
+               justify-content: space-between; margin: 0 0 12px; }
+  .rom h3 { margin: 0; }
+  .rom .head small { display: block; }
+  .rom .button { padding: 6px 14px; font-size: 15px; }
+  .rom .later { color: var(--dim); font-style: italic; }
+  /* What it needs: a label beside each value, stacked on a phone. */
+  .rom dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; margin: 0; }
+  .rom dt { color: var(--dim); }
+  .rom dd { margin: 0; min-width: 0; }
+  @media (max-width: 520px) {
+    .rom dl { grid-template-columns: 1fr; }
+    .rom dd { margin: 0 0 6px; }
+  }
+  code { font: 14px ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
+  h2 { margin-top: 40px; }
+</style>
+</head>
+<body>
+<main class="wide">
+  <nav><a href="../">&larr; NESP32</a></nav>
+  <h1><picture><img class="logo" src="../img/logo.png" alt="NESP32" width="360" height="128"></picture></h1>
+  <p class="lead">The NESP32's own programs, ready to run. Copy them to your
+flash cartridge's SD card or your MiSTer as you would any NES game.</p>
+
+  <div class="card">
+    <p><strong>Keep the firmware and the ROMs in step.</strong> These are
+      release {version}'s: install the same release's
+      <a href="../flash/">firmware</a>, and update the ROMs whenever you
+      update it.</p>
+    <p class="dim"><small>Release {version} &middot; <a href="{notes}">What's new</a></small></p>
+  </div>
+
+  <h2>Downloads</h2>
+
+  <div class="card rom">
+    <div class="head">
+      <div><h3>The NESP32 cartridge</h3><small>The NESP32's programs behind one menu</small></div>
+      <a class="button" href="../nesp32.nes" download>nesp32.nes &middot; {size:nesp32.nes}</a>
+    </div>
+    <dl>
+      <dt>Programs</dt><dd>Setup, NESpedia, Jukebox, NES Radar, NESradio, Weather, Bluesky
+        and the Throughput Test</dd>
+      <dt>Mapper</dt><dd>MMC1, 256 KB PRG and 128 KB CHR</dd>
+      <dt>Plays on</dt><dd>a flash cartridge such as the EverDrive N8, or the MiSTer with
+        a SNAC adapter</dd>
+      <dt>Board</dt><dd>any NESP32: StickS3, StickC Plus2 or a generic ESP32-S3</dd>
+    </dl>
+  </div>
+
+  <div class="card rom">
+    <div class="head">
+      <div><h3>NESterm</h3><small>A terminal for BBSes and Unix systems, typed on a Bluetooth keyboard</small></div>
+      <!-- nesterm.nes --><a class="button" href="../nesterm.nes" download>nesterm.nes &middot; {size:nesterm.nes}</a><!-- nesterm.nes: else <span class="later">Comes with the next release</span> --><!-- /nesterm.nes -->
+    </div>
+    <dl>
+      <dt>What it does</dt><dd>Calls BBSes and other computers by telnet, SSH or raw TCP.
+        C64 BBSes in PETSCII, in colour, at 40 columns; ASCII and ANSI at 40 or 80 columns.
+        A phone book of the systems you call, with two C64 BBSes in it to start.</dd>
+      <dt>Mapper</dt><dd>MMC5 with 32 KB of CHR RAM: it isn't on the cartridge</dd>
+      <dt>Plays on</dt><dd>the MiSTer with a SNAC adapter, or an EverDrive N8 whose firmware
+        has the third-party update for MMC5 (without it, the screen is blank or scrambled)</dd>
+      <dt>Board</dt><dd>a StickS3 with a Bluetooth LE keyboard paired (the StickC Plus2
+        can't run NESterm)</dd>
+      <dt>How to use it</dt><dd>the <a href="https://github.com/Armitage64/nesp32/blob/main/apps/nesterm/MANUAL.md">NESterm
+        user manual</a></dd>
+    </dl>
+  </div>
+
+  <h2>The games</h2>
+  <div class="card">
+    <p>The online games and Family BASIC contain the original games, so they
+      aren't here: you patch your own copies with the
+      <a href="../patches/">ROM patches</a>.</p>
+    <p>The <a href="https://github.com/Armitage64/nesp32/blob/main/docs/USER_GUIDE.md">user guide</a>
+      covers every program, and putting the cartridge on your NES.</p>
+  </div>
+</main>
+</body>
+</html>

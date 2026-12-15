@@ -48,3 +48,36 @@ def test_log_page(tmp_path):
     text = target.read_text()
     assert 'href="../style.css?v=abcd1234"' in text
     assert "navigator.serial" in text
+
+
+def roms_page(tmp_path, roms):
+    """The ROMs page, with these ROMs beside it as the site has them."""
+    for name in roms:
+        (tmp_path / name).write_bytes(b"NES\x1a" + bytes(4096))
+    gen_web.write_roms_page(str(tmp_path), roms, {name: "abcd1234" for name in roms},
+                            {"{version}": "9.9.9", "{notes}": "https://example.com/notes"})
+    return (tmp_path / "roms" / "index.html").read_text()
+
+
+def test_roms_page_offers_the_cartridge_and_nesterm(tmp_path):
+    text = roms_page(tmp_path, gen_web.ROMS)
+    for name in gen_web.ROMS:
+        assert 'href="../%s?v=abcd1234" download' % name in text
+        assert "%s &middot; 4 KB" % name in text
+    assert "Comes with the next release" not in text
+    assert "release 9.9.9" in text
+    assert not re.search(r"\{[a-z]+(:[^}\s]+)?\}", text)
+
+
+def test_a_release_without_nesterm_says_it_comes_with_the_next(tmp_path):
+    text = roms_page(tmp_path, ["nesp32.nes"])
+    assert 'href="../nesp32.nes?v=abcd1234" download' in text
+    assert 'href="../nesterm.nes' not in text
+    assert '<span class="later">Comes with the next release</span>' in text
+    assert not re.search(r"\{[a-z]+(:[^}\s]+)?\}", text)
+
+
+def test_roms_page_and_roms_agree(tmp_path, monkeypatch):
+    monkeypatch.setattr(gen_web, "ROMS", ["nesp32.nes"])
+    with pytest.raises(SystemExit, match="ROMS in tools/gen_web.py"):
+        roms_page(tmp_path, ["nesp32.nes"])

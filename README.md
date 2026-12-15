@@ -18,6 +18,9 @@ apps such as Wikipedia, weather and Bluesky.
   <img src="apps/nes-radar/docs/scope.png" width="24%" alt="NES Radar's scope" />
   <img src="apps/bluesky/docs/screen-splash.png" width="24%" alt="Bluesky's splash, after ConnectedNES" />
 </p>
+<p float="left">
+  <img src="apps/nesterm/docs/settings.png" width="24%" alt="NESterm's settings and phone book" />
+</p>
 
 ## About
 
@@ -52,6 +55,8 @@ to be configured from the NES itself.
 
 - [Online Firmware Installer](https://nesp32.retrobits.tv/flash/)
 
+- [ROMs](https://nesp32.retrobits.tv/roms/): the cartridge and NESterm, to download
+
 - [Releases](https://github.com/Armitage64/nesp32/releases) and [what changed in each](CHANGELOG.md)
 
 \* Generic ESP32 boards can be used as well.
@@ -83,7 +88,7 @@ Please join our [Discord](https://discord.gg/kwSC7pwtmb)!
 | [Weather](apps/weather) | Current conditions and a 5-day forecast for a place anywhere in the world, which the NESP32 remembers |
 | [Bluesky](apps/bluesky) | Bluesky posts from a list of favorite accounts the NESP32 remembers, after [ConnectedNES](https://github.com/hxlnt/connectedNES) |
 | [Family BASIC](apps/family-basic)* | Family BASIC V3 using a Bluetooth keyboard. Save and load programs to the NESP32 instead of cassette |
-| [NESterm](apps/nesterm) | A terminal for BBSes and Unix systems by telnet or SSH, PETSCII in colour at 40 columns and ANSI at 80, typed on a Bluetooth keyboard ([user manual](apps/nesterm/MANUAL.md)). Not on the cartridge (an MMC5) |
+| [NESterm](apps/nesterm) | A terminal for BBSes and Unix systems by telnet or SSH, PETSCII in colour at 40 columns and ANSI at 80, typed on a Bluetooth keyboard ([user manual](apps/nesterm/MANUAL.md)). Not on the cartridge (an MMC5): a ROM of its own on the [ROMs](https://nesp32.retrobits.tv/roms/) page |
 
 \* These titles contains copyrighted material and cannot be provided. Instead, download the patches from the [ROM patches](https://nesp32.retrobits.tv/patches/) page, and apply them to your own original ROM files.
 
@@ -102,6 +107,9 @@ Please join our [Discord](https://discord.gg/kwSC7pwtmb)!
 **Just want to install the firmware?** You don't need to build anything: connect the StickS3
 (or StickC-Plus2) over USB and flash the latest release from your browser with the
 [Online Firmware Installer](https://nesp32.retrobits.tv/flash/).
+
+**Just want the cartridge or NESterm?** Download them from the
+[ROMs](https://nesp32.retrobits.tv/roms/) page, from the same release as the firmware.
 
 **Just want to play the online games or Family BASIC?** You don't need to build those either:
 download the patches from the [ROM patches](https://nesp32.retrobits.tv/patches/) page and apply each to
@@ -163,7 +171,7 @@ make -C apps/rescuerangers  # Chip 'n Dale Rescue Rangers 2P
 make -C apps/rcproam2       # R.C. Pro-Am II 2P
 make -C apps/lifeforce      # Life Force 2P
 make -C apps/family-basic   # Family BASIC
-make -C apps/nesterm        # NESterm
+make nesterm                # NESterm, build/nesterm.nes
 ```
 
 Contra, TMNT II, Jackal, River City Ransom, Tecmo Super Bowl, Rescue Rangers, R.C. Pro-Am II, Life Force and Family BASIC need your own copy of the game at `apps/<name>/baserom.nes`
@@ -188,7 +196,7 @@ alone. After changing a game, `make -C apps/<name> bps` writes its patch for pla
 | `apps/rcproam2/build/rcproam2_net.nes` | R.C. Pro-Am II 2P, which is not on the cartridge (an MMC5) |
 | `apps/lifeforce/build/lifeforce_net.nes` | Life Force 2P, which is not on the cartridge. `lifeforce_net_debug.nes` beside it has players who can't die and Select in the pause to end the stage, for trying every stage |
 | `apps/family-basic/build/fbasic.nes` | Family BASIC, which is not on the cartridge |
-| `apps/nesterm/build/nesterm.nes` | NESterm, which is not on the cartridge (an MMC5 with CHR RAM) |
+| `build/nesterm.nes` | NESterm, which is not on the cartridge (an MMC5 with CHR RAM). `make -C apps/nesterm` builds the same into `apps/nesterm/build/` |
 
 ## Further Reading
 

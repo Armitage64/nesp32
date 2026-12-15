@@ -14,6 +14,7 @@ git submodule update --init    # the games, nes-radar, and wolfSSL and wolfSSH
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 make            # build/setup.nes, and the firmware's code for this computer
 make cart       # build/nesp32.nes: the cartridge (needs the nes-radar submodule)
+make nesterm    # build/nesterm.nes: NESterm, the terminal (not on the cartridge)
 make test       # under a minute, on every core (pytest-xdist)
 make test-apps  # each program's own tests, on every core
 ```

@@ -8,7 +8,9 @@
     tools/release.py notes 0.2.0    0.2.0's section of CHANGELOG.md, for
                                     the GitHub release
     tools/release.py pack OUT       what the GitHub release holds, from this
-                                    tree's builds: nesp32-0.2.0.nes, and each
+                                    tree's builds: nesp32-0.2.0.nes (the
+                                    cartridge), nesp32-nesterm-0.2.0.nes
+                                    (NESterm, make nesterm), and each
                                     firmware as nesp32-s3-0.2.0.zip,
                                     nesp32-plus2-0.2.0.zip and
                                     nesp32-s3-generic-0.2.0.zip (its files and
@@ -55,6 +57,8 @@ def pack(out):
     os.makedirs(out, exist_ok=True)
     shutil.copyfile(os.path.join(version.ROOT, "build", "nesp32.nes"),
                     os.path.join(out, "nesp32-%s.nes" % number))
+    shutil.copyfile(os.path.join(version.ROOT, "build", "nesterm.nes"),
+                    os.path.join(out, "nesp32-nesterm-%s.nes" % number))
     for build, prefix in (("esp32s3", "s3"), ("esp32", "plus2"),
                           ("esp32s3-generic", "s3-generic")):
         directory = os.path.join(version.ROOT, "firmware", "build-" + build)

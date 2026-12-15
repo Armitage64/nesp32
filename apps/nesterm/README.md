@@ -51,6 +51,11 @@ make fonts      # build/fonts.png: the fonts drawn, to look at
 make test
 ```
 
+At the top of the repository, `make nesterm` builds the same ROM into
+`build/nesterm.nes`, beside the cartridge: the one a release attaches
+(`nesp32-nesterm-X.Y.Z.nes`) and the web site's ROMs page offers. Players
+don't build it: they download it from there.
+
 `build/nesterm.nes` is mapper 5 (MMC5) with 32 KB of PRG and 32 KB of
 CHR RAM (a NES 2.0 header), in the MMC5's extended attributes' mode: a
 flash cartridge or emulator must run that. The EverDrive N8 clone, with a

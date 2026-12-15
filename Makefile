@@ -9,10 +9,13 @@
 #                   programs on one cartridge, with a menu. It builds them
 #                   from apps/, and NES Radar's from the nes-radar submodule
 #                   in third_party.
+#   make nesterm    build/nesterm.nes: NESterm, the terminal, from
+#                   apps/nesterm. Not on the cartridge: it is an MMC5.
 #   make web        build/web: the product page, and under flash/ the page
 #                   that flashes a nesp32 from a browser, with the firmware
 #                   as firmware/deploy.sh build left it. It builds the
-#                   cartridge and puts it there to be downloaded. The web
+#                   cartridge and NESterm and puts them there, on the ROMs
+#                   page, to be downloaded. The web
 #                   site itself has the latest release's (docs/RELEASING.md).
 #                   make web-serve serves it at http://localhost:8032
 #   make roms       roms/: the ROMs that are not on the cartridge, each game
@@ -42,7 +45,7 @@ HOST_HEADERS := $(CORE)/include/nesp_core.h $(wildcard $(SERVICES)/include/*.h) 
 
 ROM := $(BUILD)/setup.nes
 
-.PHONY: all proto host ssh-try rom timeout-rom verify cart verify-cart web web-serve roms test test-apps test-all clean FORCE
+.PHONY: all proto host ssh-try rom timeout-rom verify cart verify-cart nesterm web web-serve roms test test-apps test-all clean FORCE
 
 all: proto host rom
 
@@ -222,8 +225,25 @@ verify-cart: $(CART)
 	test "$$(wc -c < $(CART) | tr -d ' ')" = "$(strip $(CART_SIZE))"
 	printf 'NES\032\020\020\020\010' | cmp -n 8 - $(CART)
 
-web: $(CART)
-	$(PYTHON) tools/gen_web.py $(BUILD)/web $(CART)
+# --- NESterm ----------------------------------------------------------------
+
+# Built by its own Makefile, as the cartridge's programs are, into
+# build/nesterm/, and copied to build/nesterm.nes beside the cartridge: the
+# ROM a release attaches and the web site's ROMs page offers.
+NESTERM_APP ?= apps/nesterm
+NESTERM := $(BUILD)/nesterm.nes
+NESTERM_BUILD := $(abspath $(BUILD))/nesterm
+NESTERM_PART := $(NESTERM_BUILD)/nesterm.nes
+
+$(NESTERM): FORCE $(PROTO) $(HOST_LIB)
+	$(MAKE) -s -C $(NESTERM_APP) BUILD=$(NESTERM_BUILD) NESP32=$(CURDIR) \
+		NESP_BUILD=$(abspath $(BUILD)) $(NESTERM_PART)
+	cmp -s $(NESTERM_PART) $@ || cp $(NESTERM_PART) $@
+
+nesterm: $(NESTERM)
+
+web: $(CART) $(NESTERM)
+	$(PYTHON) tools/gen_web.py $(BUILD)/web $(CART) $(NESTERM)
 
 web-serve: web
 	$(PYTHON) -m http.server -d $(BUILD)/web -b localhost 8032
