@@ -143,6 +143,11 @@ int main(int argc, char **argv)
     if (nesp_ssh_key(ssh, key)) {
         print_hex("key", key, sizeof(key));
     }
+    char algorithms[112];
+    nesp_ssh_algorithms(ssh, algorithms, sizeof(algorithms));
+    if (algorithms[0] != '\0') {
+        printf("algorithms %s\n", algorithms);
+    }
     printf("connect %d\n", result);
     fflush(stdout);
     if (result != 0) {
