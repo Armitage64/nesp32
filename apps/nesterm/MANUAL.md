@@ -62,6 +62,12 @@ other settings take effect at once.
 | **Save to the phone book** | Keeps the host, port, protocol, terminal, and for SSH the server's key, as an entry, kept when the power is off. Never a password. |
 | A phone book entry | Enter calls it. Delete takes it out of the book. The book holds 6 entries. |
 
+A new nesp32's phone book has two C64 BBSes in it, both telnet and
+PETSCII/40: `theoldnet.com:6400` and `8bitatari.com:23`. They are
+only a start: take them out like any entry, and they don't come back.
+A nesp32 that has already kept NESterm's settings keeps its own book,
+and these are not added to it.
+
 ## Logging in by SSH
 
 Set **Protocol** to **SSH** and choose **Connect**. You log in at the
