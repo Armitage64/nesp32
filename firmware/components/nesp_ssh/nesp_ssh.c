@@ -36,6 +36,7 @@ struct nesp_ssh {
     nesp_ssh_login_t login;
     uint8_t seen[NESP_SSH_KEY_SIZE];    /* the server's key, as the key exchange had it */
     bool have_seen;
+    char key_type[24];                  /* its type, as the key names it: "ssh-ed25519" */
     bool key_changed;
     bool connected;
     bool resize_waits;
@@ -64,6 +65,15 @@ static int check_key(const byte *key, word32 size, void *ctx)
         return -1;
     }
     session->have_seen = true;
+    /* The key begins with its type, a string: a length of 4 bytes, then it. */
+    if (size >= 4) {
+        uint32_t len = (uint32_t)key[0] << 24 | (uint32_t)key[1] << 16
+                       | (uint32_t)key[2] << 8 | key[3];
+        if (len < sizeof(session->key_type) && len <= size - 4) {
+            memcpy(session->key_type, key + 4, len);
+            session->key_type[len] = '\0';
+        }
+    }
     if (session->login.known
         && memcmp(session->seen, session->login.key, sizeof(session->seen)) != 0) {
         session->key_changed = true;
@@ -271,6 +281,28 @@ bool nesp_ssh_key(const nesp_ssh_t *session, uint8_t key[NESP_SSH_KEY_SIZE])
     }
     memcpy(key, session->seen, NESP_SSH_KEY_SIZE);
     return true;
+}
+
+void nesp_ssh_algorithms(const nesp_ssh_t *session, char *out, size_t max)
+{
+    /* wolfSSH's words for them, not the protocol's names: "ECDH" with the
+     * curve and the hash besides. Its Diffie-Hellman says "0-bit" once the
+     * exchange is over, so only that it was Diffie-Hellman is kept. */
+    char kex[64] = "", curve[24] = "", hash[24] = "", cipher[32] = "";
+    out[0] = '\0';
+    if (!session->have_seen) {
+        return;
+    }
+    wolfSSH_GetText(session->ssh, WOLFSSH_TEXT_KEX_ALGO, kex, sizeof(kex));
+    wolfSSH_GetText(session->ssh, WOLFSSH_TEXT_KEX_CURVE, curve, sizeof(curve));
+    wolfSSH_GetText(session->ssh, WOLFSSH_TEXT_KEX_HASH, hash, sizeof(hash));
+    wolfSSH_GetText(session->ssh, WOLFSSH_TEXT_CRYPTO_IN_CIPHER, cipher, sizeof(cipher));
+    if (strstr(kex, "Diffie-Hellman") != NULL) {
+        snprintf(kex, sizeof(kex), "%s", strstr(kex, "server") != NULL
+                                         ? "Diffie-Hellman group exchange" : "Diffie-Hellman");
+    }
+    snprintf(out, max, "%s%s%s %s, %s, %s", kex, curve[0] ? " " : "", curve, hash,
+             session->key_type, cipher);
 }
 
 /* A resize asked for and not yet sent, sent if it can be. */

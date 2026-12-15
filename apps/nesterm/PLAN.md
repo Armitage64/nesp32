@@ -1818,11 +1818,33 @@ the ANSI ones, and so do Unix systems. Few C64 BBSes have it.
   not the link's, which may not wait; the services see the terminal's
   bytes as they see telnet's. The session's code (`nesp_ssh`) is plain C
   on a socket, also built on the computer for the tests.
+- **How long, and how much stack** (a StickS3, three logins to a server
+  on the LAN, 192.168.1.1, its key type not logged then; 2026-12-15):
+
+  | Login | Key exchange | The server's, after the password | Waiting for the person | In all |
+  |---|---|---|---|---|
+  | 1 | 1,336 ms | 1,540 ms | 2,350 ms | 5,226 ms |
+  | 2 | 1,400 ms | 1,549 ms | 2,249 ms | 5,198 ms |
+  | 3 | 1,337 ms | 1,659 ms | 2,850 ms | 5,846 ms |
+
+  The key exchange is from the connection to the first prompt: the
+  curve's agreement, the server's signature checked, and the login's
+  first round trips, all in software (wolfSSL takes its small, constant
+  time curve25519 and ed25519 on Xtensa; the S3's units have no
+  curve25519). Once a connection, so left as it is. After the password
+  the time is mostly the server's (its check of the password, which on
+  Linux is slow on purpose, then the session, the terminal and the
+  shell). The client task's stack had at least 10,704 of its 16,384 bytes
+  free: some 5.7 KB used, the same each time. It is in PSRAM, so the 16
+  KB is kept, for an RSA key or Diffie-Hellman, slower and not measured.
+  The log says, at each login, the key exchange's time, the login's and
+  the stack's, and what was agreed ("agreed: ECDH Curve25519 SHA-256,
+  ssh-ed25519, AES-256 GCM", wolfSSH's words for them).
 - **Tested**: the client on the computer against an SSH server there
   (`tests/test_ssh.py`, asyncssh); the settings and the terminal's side
   against a stand-in for the hal (`tests/test_term_ssh.py`); the three
   boards' firmware built with ESP-IDF 5.5.5, the StickS3's with 6.0.3.
-- **Left**: a BBS's SSH
+- **Left**: an RSA host key's and Diffie-Hellman's times on the S3; a BBS's SSH
   (Synchronet's, Mystic's); the key exchange's time on the S3 and the
   stack's use (the log says both); SSH's own keepalives (TCP's are
   on); the Mesen bridge has no SSH (its board offers telnet and raw TCP).

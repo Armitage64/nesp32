@@ -238,6 +238,7 @@ def test_the_servers_key_is_reported_as_its_sha256(ssh_try, server, key_type):
     result = run(ssh_try, one, send="bye")
     assert result["connect"] == CONNECTED
     assert result["key"] == server_key(one)
+    assert result["algorithms"].split(", ")[1] == key_type     # as the log names it
 
 
 def test_the_key_trusted_is_taken_and_another_is_refused(ssh_try, server):
@@ -251,19 +252,39 @@ def test_the_key_trusted_is_taken_and_another_is_refused(ssh_try, server):
     assert other.terms == [] and other.got == b""   # no login, nothing sent
 
 
+# What the log says of each (nesp_ssh_algorithms: wolfSSH's words for them).
+KEX_WORDS = {
+    "curve25519-sha256": "ECDH Curve25519 SHA-256",
+    "ecdh-sha2-nistp256": "ECDH nistp256 SHA-256",
+    "ecdh-sha2-nistp521": "ECDH nistp521 SHA-512",
+    "diffie-hellman-group14-sha256": "Diffie-Hellman SHA-256",
+    "diffie-hellman-group-exchange-sha256": "Diffie-Hellman group exchange SHA-256",
+}
+CIPHER_WORDS = {
+    "aes128-gcm@openssh.com": "AES-128 GCM",
+    "aes256-gcm@openssh.com": "AES-256 GCM",
+    "aes128-ctr": "AES-128 SDCTR",
+    "aes256-ctr": "AES-256 SDCTR",
+}
+
+
 @pytest.mark.parametrize("kex", ["curve25519-sha256", "ecdh-sha2-nistp256",
                                  "ecdh-sha2-nistp521", "diffie-hellman-group14-sha256",
                                  "diffie-hellman-group-exchange-sha256"])
 def test_each_key_exchange(ssh_try, server, kex):
     one = server(kex_algs=[kex])
-    assert run(ssh_try, one, send="bye")["connect"] == CONNECTED
+    result = run(ssh_try, one, send="bye")
+    assert result["connect"] == CONNECTED
+    assert result["algorithms"].split(", ")[0] == KEX_WORDS[kex]       # as the log says it
 
 
 @pytest.mark.parametrize("cipher", ["aes128-gcm@openssh.com", "aes256-gcm@openssh.com",
                                     "aes128-ctr", "aes256-ctr"])
 def test_each_cipher(ssh_try, server, cipher):
     one = server(encryption_algs=[cipher])
-    assert run(ssh_try, one, send="bye")["connect"] == CONNECTED
+    result = run(ssh_try, one, send="bye")
+    assert result["connect"] == CONNECTED
+    assert result["algorithms"].split(", ")[2] == CIPHER_WORDS[cipher]
 
 
 def test_no_algorithm_in_common_fails(ssh_try, server):

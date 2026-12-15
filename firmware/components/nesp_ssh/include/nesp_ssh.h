@@ -71,6 +71,12 @@ int nesp_ssh_connect(nesp_ssh_t *ssh);
  * it is NESP_SSH_KEY_CHANGED's) its signature was good. False before. */
 bool nesp_ssh_key(const nesp_ssh_t *ssh, uint8_t key[NESP_SSH_KEY_SIZE]);
 
+/* What the key exchange agreed, for the log: "curve25519-sha256,
+ * ssh-ed25519, aes256-gcm@openssh.com" (the key exchange, the server's
+ * key's type, the cipher from the server), into out (max bytes, with its
+ * 0). Empty before the key exchange. */
+void nesp_ssh_algorithms(const nesp_ssh_t *ssh, char *out, size_t max);
+
 /* The terminal's bytes for the server: how many were taken (0: none now),
  * or less than 0. */
 int nesp_ssh_send(nesp_ssh_t *ssh, const uint8_t *data, size_t len);

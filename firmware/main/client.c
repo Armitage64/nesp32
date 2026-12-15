@@ -447,12 +447,22 @@ static void keep_key(uint32_t began, nesp_ssh_t *ssh)
  * it, through the hal's ssh_prompt and ssh_answer): this task waits, in
  * nesp_ssh_connect, until it is answered, the call is hung up, or ASK_MS. */
 static uint32_t asking;             /* the order the session is of */
+static int64_t login_began;         /* when the key exchange began */
 static int64_t asked_ms;            /* the time spent waiting for answers */
+static bool asked;                  /* a prompt has been: the key exchange was over */
 
 static int client_ask(void *ctx, const char *prompt, bool echo, char *answer, size_t max)
 {
     (void)ctx;
     int64_t began_at = esp_timer_get_time();
+    if (!asked) {
+        /* The first prompt comes once the keys are agreed and the server's
+         * signature checked: the key exchange's time, and the login's first
+         * round trips. (ESP-IDF's printf here has no %lld: 32 bits.) */
+        asked = true;
+        ESP_LOGI(TAG, "the key exchange took %lu ms",
+                 (unsigned long)((began_at - login_began) / 1000));
+    }
     portENTER_CRITICAL(&lock);
     bool ours = serial == asking;
     if (ours) {
@@ -487,7 +497,9 @@ static int client_ask(void *ctx, const char *prompt, bool echo, char *answer, si
 static bool log_in(nesp_ssh_t *ssh, int sock, uint32_t began)
 {
     int64_t began_at = esp_timer_get_time();
+    login_began = began_at;
     asked_ms = 0;
+    asked = false;
     int result;
     while ((result = nesp_ssh_connect(ssh)) == NESP_SSH_AGAIN) {
         if (gone_since(began)) {
@@ -502,11 +514,16 @@ static bool log_in(nesp_ssh_t *ssh, int sock, uint32_t began)
         look(sock, true);
     }
     keep_key(began, ssh);
+    char algorithms[112];
+    nesp_ssh_algorithms(ssh, algorithms, sizeof(algorithms));
+    if (algorithms[0] != '\0') {
+        ESP_LOGI(TAG, "agreed: %s", algorithms);
+    }
     switch (result) {
     case 0:
-        ESP_LOGI(TAG, "logged in in %lld ms (%lld of them asking); the stack's least free %u "
-                 "bytes", (long long)(esp_timer_get_time() - began_at) / 1000,
-                 (long long)asked_ms, (unsigned)uxTaskGetStackHighWaterMark(NULL));
+        ESP_LOGI(TAG, "logged in in %lu ms (%lu of them asking); the stack's least free %lu "
+                 "bytes", (unsigned long)((esp_timer_get_time() - began_at) / 1000),
+                 (unsigned long)asked_ms, (unsigned long)uxTaskGetStackHighWaterMark(NULL));
         set_state(began, NESP_TCP_OPEN);
         return true;
     case NESP_SSH_KEY_CHANGED:
