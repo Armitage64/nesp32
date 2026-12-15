@@ -99,9 +99,10 @@ host, port and protocol, which are the next connection's; a change of
 Terminal clears the screen. PETSCII's character set is the BBS's to
 choose, as on a C64: a connection starts in upper case and graphics.
 
-Connected, the keys are a C64's (`PLAN.md`, "The keyboard"). In ASCII
-and ANSI, Backspace sends BS (`$08`) and Delete DEL (`$7F`): no
-setting, since BBSes take either. With no
+Connected in PETSCII, the keys are a C64's (`PLAN.md`, "The
+keyboard"). In ASCII and ANSI, Backspace sends DEL (`$7F`), as xterm and
+Linux's console do (Ctrl and H sends BS); Delete sends DEL in ASCII and
+`ESC [3~` in ANSI. With no
 connection what is typed comes to the screen, as an echo would.
 
 Text faster than the screen shows it waits on the nesp32: the screen

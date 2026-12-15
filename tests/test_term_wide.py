@@ -246,16 +246,17 @@ def test_ansi_keys_send_vt100s_sequences(ansi):
     ansi.kbd_type(bytes((p.NESP_KEY_UP, p.NESP_KEY_LEFT, p.NESP_KEY_HOME, p.NESP_KEY_F1,
                          p.NESP_KEY_DELETE)) + b"a")
     bbs.tick()
-    assert bytes(bbs.typed) == b"\x1b[A\x1b[D\x1b[H\x1bOP\x7fa"
+    assert bytes(bbs.typed) == b"\x1b[A\x1b[D\x1b[H\x1bOP\x1b[3~a"
 
 
-@pytest.mark.parametrize("emulation", [ASCII, ASCII80, ANSI80])
-def test_backspace_sends_bs_and_delete_del(stick, emulation):
+@pytest.mark.parametrize("emulation, delete", [(ASCII, b"\x7f"), (ASCII80, b"\x7f"),
+                                               (ANSI80, b"\x1b[3~")])
+def test_backspace_sends_del_as_linux_wants(stick, emulation, delete):
     bbs = online(start(stick, emulation))
     bbs.typed.clear()
     stick.kbd_type(bytes((p.NESP_KEY_BACKSPACE, p.NESP_KEY_DELETE)) + b"a")
     bbs.tick()
-    assert bytes(bbs.typed) == b"\x08\x7fa"
+    assert bytes(bbs.typed) == b"\x7f" + delete + b"a"
 
 
 def test_the_glyphs_drawn_are_the_fonts():
