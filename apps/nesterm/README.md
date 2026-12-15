@@ -99,7 +99,9 @@ host, port and protocol, which are the next connection's; a change of
 Terminal clears the screen. PETSCII's character set is the BBS's to
 choose, as on a C64: a connection starts in upper case and graphics.
 
-Connected, the keys are a C64's (`PLAN.md`, "The keyboard"). With no
+Connected, the keys are a C64's (`PLAN.md`, "The keyboard"). In ASCII
+and ANSI, Backspace sends BS (`$08`) and Delete DEL (`$7F`): no
+setting, since BBSes take either. With no
 connection what is typed comes to the screen, as an echo would.
 
 Text faster than the screen shows it waits on the nesp32: the screen
@@ -131,8 +133,6 @@ not on the settings screen.
   batch from a record of its changes, in place of the copies of the
   console's state, would save about 1 ms.
 - The bridge with a real BBS in Mesen.
-- Backspace's code, a setting for ANSI and VT100 (DEL or BS; PETSCII's
-  is always its own).
 - 80 columns, ASCII/80 and ANSI/80, on a real NES (the MiSTer with a
   StickS3 is good) and in Mesen. ANSI's scroll regions (`r`), its modes
   (`h`, `l`, the cursor hidden among them), and iCE colours are not

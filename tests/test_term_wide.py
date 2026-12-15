@@ -249,6 +249,15 @@ def test_ansi_keys_send_vt100s_sequences(ansi):
     assert bytes(bbs.typed) == b"\x1b[A\x1b[D\x1b[H\x1bOP\x7fa"
 
 
+@pytest.mark.parametrize("emulation", [ASCII, ASCII80, ANSI80])
+def test_backspace_sends_bs_and_delete_del(stick, emulation):
+    bbs = online(start(stick, emulation))
+    bbs.typed.clear()
+    stick.kbd_type(bytes((p.NESP_KEY_BACKSPACE, p.NESP_KEY_DELETE)) + b"a")
+    bbs.tick()
+    assert bytes(bbs.typed) == b"\x08\x7fa"
+
+
 def test_the_glyphs_drawn_are_the_fonts():
     """The wide font's rows: 3 pixels in bits 7 to 5, nothing below."""
     for code in range(256):

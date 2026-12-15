@@ -735,6 +735,11 @@ sends, which is what a C64 BBS expects. The table is the nesp32's own,
 made from KBD's codes inside the firmware (KEYS_ALL's: F1 to F7 are
 `$01`-`$07` there and F8 `$0E`), not from characters sent to the console.
 
+In ASCII and ANSI, Backspace sends BS (`$08`) and Delete DEL (`$7F`);
+Ctrl and H is BS too. A setting for Backspace's code was planned and
+dropped (2026-12-15): BBSes take either as a backspace, and one that
+wants the other has its own key.
+
 ## The settings screen (phase 2, and growing)
 
 Before NESterm enters the terminal it shows its settings, and they can be
@@ -769,8 +774,6 @@ BBS chooses PETSCII's set ("What has been learned").
 | Display speed | as fast as the console draws, or 300, 1200, 2400, 9600 baud | at once |
 | Local echo | on or off (for servers that do not echo) | at once |
 | Enter sends | CR, or CR and LF | at once |
-| Backspace sends | DEL (`$7F`) or BS (`$08`); PETSCII's is DEL `$14` always | at once |
-| Colours | the text's and the background's, from the NES's | at once |
 
   Its actions: **Connect** (or **Hang up** and **Back to the terminal**
   during a connection), **Save to the phone book**, and the phone book
