@@ -169,5 +169,6 @@ not on the settings screen.
   Terminal value of its own, UTF-8/80, ANSI/80 with UTF-8 decoded to
   the CP437 glyphs nearest (kept in the entry's Terminal, so the phone
   book's layout stays). For now, `LANG=C` on the server draws the boxes
-  right (2026-12-15, a1fd110 has the column, row and repeat they need).
+  right: dpkg-reconfigure tzdata's, tried on hardware (2026-12-15), with
+  the column, row and repeat they need (a1fd110).
 - VT100 and the cartridge: the plan's later phases.
