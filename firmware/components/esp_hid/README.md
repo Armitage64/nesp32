@@ -31,7 +31,10 @@ Most are since Wi-Fi shares the radio with Bluetooth:
   an interval or two), and goes back to 30 to 50 ms, with the latency the
   keyboard asked for, once its reports are on. A keyboard that asks for a
   shorter interval than that after then has 30 to 50 ms, and the
-  supervision timeout that its latency needs.
+  supervision timeout that its latency needs, if it asks by L2CAP
+  (`BLE_GAP_EVENT_L2CAP_UPDATE_REQ`): that is written to `self_params` where
+  NimBLE passes one (ESP-IDF 6), else to `peer_params` (5.5, where
+  `self_params` is NULL). `tests/test_firmware_l2cap_update.py` holds both.
 - A keyboard's reports are turned on only once the link is encrypted: one
   pairing for the first time may finish after its services are read. A
   TECKNET keyboard types nothing on that connection even so, and
@@ -54,4 +57,6 @@ Delete this directory if ESP-IDF's own NimBLE HID host comes to do what
 those changes do. When the firmware moves to a newer ESP-IDF, copy that
 version's `esp_hid` here and carry over the changes marked "nesp32:" in
 `src/nimble_hidh.c`, and the three declarations and their comments added
-to `include/esp_hidh_nimble.h`.
+to `include/esp_hidh_nimble.h`. Then check the NimBLE behaviour that those
+changes rely on, as a copy that compiles can still do nothing: the update
+limit above, written to `peer_params` as in 5.5, did nothing in 6.1.1.
