@@ -31,6 +31,7 @@ the model follows (quoted in the comments below).
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 
@@ -125,7 +126,13 @@ int main(int argc, char **argv)
 
 
 def compiler():
-    for name in ("cc", "gcc", "clang"):
+    # The one in $CC where that is set (release CI runs `make test CC=clang`,
+    # which puts it in the environment), else the first that is here.
+    names = ["cc", "gcc", "clang"]
+    given = shlex.split(os.environ.get("CC", ""))
+    if given:
+        names.insert(0, given[0])
+    for name in names:
         path = shutil.which(name)
         if path:
             return path
@@ -211,6 +218,18 @@ def test_a_long_latency_gets_the_timeout_it_needs(exe, release):
 
 
 @pytest.mark.parametrize("release", RELEASES)
+def test_a_raised_interval_gives_the_timeout_it_needs_not_the_asked_ones(exe, release):
+    # 7.5 to 15 ms, latency 100, timeout 4 s is valid as asked: NimBLE's
+    # ble_gap_validate_conn_params wants timeout * 4 > (1 + latency) * itvl_max
+    # (10 ms and 1.25 ms units), and 400 * 4 > 101 * 12. Raised to 30 to 50 ms
+    # (24 to 40) it needs 4 * timeout > 101 * 40 = 4040, so 1011 at least: a
+    # timeout from the ask's interval (400) or from before the interval was
+    # raised would be refused, and the keyboard sent a reject.
+    assert applied(exe, release, ms(7.5), ms(15), 100, 400) == (0, ms(30), ms(50), 100, 1011, 0)
+    assert expected_timeout(100, ms(50), 400) == 1011 and 4 * 1011 > 101 * ms(50) >= 4 * 1010
+
+
+@pytest.mark.parametrize("release", RELEASES)
 def test_a_slow_ask_is_left_as_it_is(exe, release):
     assert applied(exe, release, ms(60), ms(80), 4, 500) == (0, ms(60), ms(80), 4, 500, 0)
 
@@ -220,6 +239,14 @@ def test_while_setting_up_the_ask_is_accepted_and_its_latency_kept(exe, release)
     assert applied(exe, release, ms(7.5), ms(15), 20, 200, settling=1) == \
         (0, ms(7.5), ms(15), 20, 200, 20)
 
+
+RAISE = (
+    "        if (params->itvl_min < BLE_GAP_INITIAL_CONN_ITVL_MIN) {\n"
+    "            params->itvl_min = BLE_GAP_INITIAL_CONN_ITVL_MIN;\n"
+    "        }\n"
+    "        if (params->itvl_max < BLE_GAP_INITIAL_CONN_ITVL_MAX) {\n"
+    "            params->itvl_max = BLE_GAP_INITIAL_CONN_ITVL_MAX;\n"
+    "        }\n")
 
 # Changes to the handler that must be caught. Each gives the text it is in
 # and what to put there.
@@ -243,6 +270,17 @@ MUTANTS = {
         "params->itvl_max = BLE_GAP_INITIAL_CONN_ITVL_MAX;", "(void)0;"),
     "timeout not raised": (
         "params->supervision_timeout = least;", "(void)0;"),
+    # The timeout worked out from the ask (peer_params, a copy on 6.x that
+    # NimBLE does not apply) while the change is made to self_params: right
+    # on 5.5, where they are one.
+    "peerread": (
+        "supervision_for(params->latency, params->itvl_max)",
+        "supervision_for(event->conn_update_req.peer_params->latency,\n"
+        "                                          event->conn_update_req.peer_params->itvl_max)"),
+    # The timeout worked out before the interval is raised.
+    "order2": (
+        RAISE + "        uint16_t least = supervision_for(params->latency, params->itvl_max);\n",
+        "        uint16_t least = supervision_for(params->latency, params->itvl_max);\n" + RAISE),
 }
 
 
@@ -265,11 +303,14 @@ def test_a_change_to_the_handler_is_caught(tmp_path, mutant):
     exe = build(tmp_path, mutated, "mutant")
     failures = 0
     for release in RELEASES:
-        try:
-            rc, lo, hi, latency, timeout, _ = applied(exe, release, ms(7.5), ms(15), 20, 200)
-        except AssertionError:  # it crashed (a NULL self_params)
-            failures += 1
-            continue
-        if (rc, lo, hi, timeout) != (0, ms(30), ms(50), 0x0100):
-            failures += 1
+        # (latency, timeout asked, what is applied: rc, interval, timeout)
+        for latency, asked, want in ((20, 200, (0, ms(30), ms(50), 0x0100)),
+                                     (100, 400, (0, ms(30), ms(50), 1011))):
+            try:
+                rc, lo, hi, _, timeout, _ = applied(exe, release, ms(7.5), ms(15), latency, asked)
+            except AssertionError:  # it crashed (a NULL self_params)
+                failures += 1
+                continue
+            if (rc, lo, hi, timeout) != want:
+                failures += 1
     assert failures, "%s was not caught" % mutant
