@@ -292,7 +292,8 @@ first report after.
 failed every other time through many rounds, each failure the pairing
 after one the nesp32 had forgotten, and the next after a failure worked;
 later the same day, with the firmware as it is, the first of four failed
-and the three after it, each after a forget, worked. The keyboard takes the
+and the three after it, each after a forget, worked, and in the round
+after that the second failed again. The keyboard takes the
 connection, NimBLE never hears that it was made, and the keyboard is not
 heard again until it is put in pairing mode once more. None of these
 changed it: Wi-Fi in modem sleep, or off its network; a new random address

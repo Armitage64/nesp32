@@ -62,7 +62,8 @@ on it. Each program in `apps/` keeps its own list in its README.
   session's latency first.
 - **Pairing the MX Keys S often fails** on a StickS3: for many rounds
   the pairing after one the nesp32 forgot failed and the next worked,
-  then three in a row worked (2026-12-16). The keyboard
+  then three in a row worked, then the second failed again (2026-12-16).
+  The keyboard
   takes the connection and NimBLE never hears it was made; what was ruled
   out is in [the firmware](../firmware/README.md), "A Bluetooth keyboard".
   A pairing is one try of 5 s, so a failure is said at once; Setup could
