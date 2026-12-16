@@ -288,9 +288,11 @@ The log says how long each step took: looking for the keyboard, reading
 its services or using the layout kept, turning its reports on, and the
 first report after.
 
-**Pairing an MX Keys S fails every other time**, on a StickS3: each
-failure the pairing after one the nesp32 had forgotten, and the next
-after a failure works (7 such pairs, 2026-12-16). The keyboard takes the
+**Pairing an MX Keys S often fails**, on a StickS3. On 2026-12-16 it
+failed every other time through many rounds, each failure the pairing
+after one the nesp32 had forgotten, and the next after a failure worked;
+later the same day, with the firmware as it is, the first of four failed
+and the three after it, each after a forget, worked. The keyboard takes the
 connection, NimBLE never hears that it was made, and the keyboard is not
 heard again until it is put in pairing mode once more. None of these
 changed it: Wi-Fi in modem sleep, or off its network; a new random address
@@ -299,7 +301,7 @@ nesp32, between forgetting and pairing; asking the controller to drop
 connections the host did not know of; trying again, or waiting up to 30
 s for the keyboard to advertise again and trying then. So a pairing is
 one try of 5 s, where it had 30: one that fails says so at once, and the
-next, from Setup's scan again, works.
+next, from Setup's scan again, has always worked.
 
 ESP-IDF 5.5.5's NimBLE HID host (and 6.0.3's) never turned on a
 keyboard's reports, so nothing typed arrived: `components/esp_hid` has

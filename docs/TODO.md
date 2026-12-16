@@ -60,8 +60,9 @@ on it. Each program in `apps/` keeps its own list in its README.
   else wants a big block of it, Wi-Fi's and lwIP's buffers can go to PSRAM
   too (`CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`), measured against a netplay
   session's latency first.
-- **Pairing the MX Keys S fails every other time** on a StickS3: the
-  pairing after one the nesp32 forgot fails, the next works. The keyboard
+- **Pairing the MX Keys S often fails** on a StickS3: for many rounds
+  the pairing after one the nesp32 forgot failed and the next worked,
+  then three in a row worked (2026-12-16). The keyboard
   takes the connection and NimBLE never hears it was made; what was ruled
   out is in [the firmware](../firmware/README.md), "A Bluetooth keyboard".
   A pairing is one try of 5 s, so a failure is said at once; Setup could
