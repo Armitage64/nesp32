@@ -62,12 +62,10 @@
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "nvs.h"
-#include "radio.h"
 
 #define SETTINGS "nesp32"           /* radio.c's and conn.c's too */
 #define SETTING_KEYBOARD "keyboard" /* the paired keyboard's name */
 #define SETTING_LAYOUT "kbdlayout"  /* and its layout (esp_ble_hidh_nesp_layout) */
-#define SETTING_ADDRESS "kbdaddress" /* the nesp32's own address, for that keyboard */
 #define LAYOUT_MAX 2048
 
 #define OFF_MS 2000
@@ -83,7 +81,8 @@
 #define REPEAT_DELAY_MS 500
 #define REPEAT_EVERY_MS 40
 #define PAIR_TRIES 3                /* a connection to a keyboard being paired, each up to 5 s */
-#define LISTEN_MS 1500              /* between them, what is heard of it */
+#define COME_BACK_MS 30000          /* after one fails, its advertising is waited for this long */
+#define LISTEN_MS 1000              /* in pieces of this, between which a ROM may call it off */
 /* How the paired keyboard is looked for while it sleeps: for EAGER_MS after
  * Bluetooth turns on, when a ROM that wants keys has just started and a key
  * is likely to be pressed, half the time; then 10%, which leaves Wi-Fi most
@@ -565,51 +564,6 @@ static void forget_layout(void)
     have_layout = false;
 }
 
-/* The nesp32's own Bluetooth address. A keyboard paired is paired from an
- * address of its own, a random one made for it, and connected to from that
- * one after: so that a keyboard that was paired with the nesp32 before,
- * and still keeps that bond when the nesp32 has forgotten it, is paired as
- * by a new host. Paired again from the same address, an MX Keys S took the
- * connection and was not heard of again, every other time (the keyboard
- * takes a new address of its own for each pairing). A keyboard paired
- * before this has none kept, and is connected to from the public address. */
-static void use_kept_address(void)
-{
-    uint8_t address[6];
-    size_t length = sizeof(address);
-    nvs_handle_t settings;
-    if (nvs_open(SETTINGS, NVS_READONLY, &settings) == ESP_OK) {
-        if (nvs_get_blob(settings, SETTING_ADDRESS, address, &length) == ESP_OK
-            && length == sizeof(address)) {
-            ble_hs_id_set_rnd(address);
-        }
-        nvs_close(settings);
-    }
-}
-
-static void new_address(void)
-{
-    ble_addr_t address;
-    if (ble_hs_id_gen_rnd(0, &address) != 0 || ble_hs_id_set_rnd(address.val) != 0) {
-        return;
-    }
-    nvs_handle_t settings;
-    if (nvs_open(SETTINGS, NVS_READWRITE, &settings) == ESP_OK) {
-        nvs_set_blob(settings, SETTING_ADDRESS, address.val, sizeof(address.val));
-        nvs_commit(settings);
-        nvs_close(settings);
-    }
-    ESP_LOGI(TAG, "a new address for pairing: %02x:%02x:%02x:%02x:%02x:%02x", address.val[5],
-             address.val[4], address.val[3], address.val[2], address.val[1], address.val[0]);
-}
-
-/* The address scans are made from: the one connections are. */
-static uint8_t own_type(void)
-{
-    return ble_hs_id_copy_addr(BLE_ADDR_RANDOM, NULL, NULL) == 0 ? BLE_OWN_ADDR_RANDOM
-                                                                 : BLE_OWN_ADDR_PUBLIC;
-}
-
 /* The bond NimBLE keeps, if it has one. */
 static bool bonded(ble_addr_t *addr)
 {
@@ -653,10 +607,7 @@ static bool start(void)
     ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
     ble_hs_cfg.sm_bonding = 1;
     ble_hs_cfg.sm_mitm = 0;
-    /* Not the identity: the keyboard keeps the nesp32 by the address it is
-     * paired from (use_kept_address), and an identity would be the public
-     * one. */
-    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC;
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
     ble_store_config_init();
@@ -668,7 +619,6 @@ static bool start(void)
     ble_addr_t addr;
     bool have = bonded(&addr);
     use_kept_layout();
-    use_kept_address();
     started_at = esp_timer_get_time();
     portENTER_CRITICAL(&lock);
     running = true;
@@ -732,8 +682,8 @@ static void scan(void)
     heard_count = 0;
     xEventGroupClearBits(happened, SCANNED);
     struct ble_gap_disc_params params = {.filter_duplicates = 1};   /* active: names too */
-    own = own_type();
-    if (ble_gap_disc(own, SCAN_MS, &params, scan_event, NULL) == 0) {
+    if (ble_hs_id_infer_auto(0, &own) == 0
+        && ble_gap_disc(own, SCAN_MS, &params, scan_event, NULL) == 0) {
         xEventGroupWaitBits(happened, SCANNED, pdTRUE, pdFALSE, pdMS_TO_TICKS(SCAN_MS * 2));
     }
     /* Strongest first. */
@@ -784,141 +734,65 @@ static bool kept_after_pairing(esp_hidh_dev_t *opened, const nesp_keyboard_t *sh
     return logitech;
 }
 
-/* What a short scan hears of one keyboard, for the log: whether one whose
- * pairing failed still advertises, and how. */
+/* Whether a passive scan hears this keyboard advertise, within LISTEN_MS. */
 static ble_addr_t listened;
-static uint8_t listened_count;
-static uint8_t listened_kinds;      /* a bit for each kind of advertising heard */
-static int8_t listened_rssi;
-
-/* And everything else it hears, for the log: the keyboard may be
- * advertising from another address (its last, to the host it was bonded
- * with), which says nothing of being a keyboard. */
-#define OTHERS_MAX 12
-typedef struct {
-    ble_addr_t addr;
-    uint8_t kinds;
-    int8_t rssi;
-    uint8_t direct_type;            /* to whom a directed advertisement was */
-    uint8_t direct[6];
-} other_t;
-static other_t others[OTHERS_MAX];
-static uint8_t others_count;
+static bool listened_to;
 
 static int listen_event(struct ble_gap_event *event, void *arg)
 {
     (void)arg;
     if (event->type == BLE_GAP_EVENT_DISC_COMPLETE) {
         xEventGroupSetBits(happened, SCANNED);
-        return 0;
-    }
-    if (event->type != BLE_GAP_EVENT_DISC) {
-        return 0;
-    }
-    const struct ble_gap_disc_desc *disc = &event->disc;
-    if (ble_addr_cmp(&disc->addr, &listened) == 0) {
-        listened_count++;
-        listened_kinds |= (uint8_t)(1u << (disc->event_type & 7));
-        listened_rssi = disc->rssi;
-        return 0;
-    }
-    other_t *one = NULL;
-    for (uint8_t at = 0; at < others_count; at++) {
-        if (ble_addr_cmp(&others[at].addr, &disc->addr) == 0) {
-            one = &others[at];
-        }
-    }
-    if (one == NULL && others_count < OTHERS_MAX) {
-        one = &others[others_count++];
-        memset(one, 0, sizeof(*one));
-        one->addr = disc->addr;
-    }
-    if (one != NULL) {
-        one->kinds |= (uint8_t)(1u << (disc->event_type & 7));
-        one->rssi = disc->rssi;
-        if (disc->event_type == BLE_HCI_ADV_RPT_EVTYPE_DIR_IND) {
-            one->direct_type = disc->direct_addr.type;
-            memcpy(one->direct, disc->direct_addr.val, 6);
-        }
+    } else if (event->type == BLE_GAP_EVENT_DISC
+               && ble_addr_cmp(&event->disc.addr, &listened) == 0) {
+        listened_to = true;
+        xEventGroupSetBits(happened, SCANNED);
     }
     return 0;
 }
 
-/* NimBLE's own, not in its public headers: one HCI command, and its
- * answer. */
-int ble_hs_hci_cmd_tx(uint16_t opcode, const void *cmd, uint8_t cmd_len, void *rsp,
-                      uint8_t rsp_len);
-
-/* A connection the controller made and NimBLE's host never heard of, let
- * go of. A pairing that fails leaves the keyboard silent until it is put in
- * pairing mode again, as if it were connected; NimBLE's host passes over a
- * connection's completing in some cases without a word. Each handle the
- * controller might have given one is asked to disconnect: one it knows is
- * let go of (and said in the log), and the rest are an error. */
-static void let_go_unknown(void)
-{
-    for (uint16_t handle = 0; handle < 4; handle++) {
-        struct ble_gap_conn_desc desc;
-        if (ble_gap_conn_find(handle, &desc) == 0) {
-            continue;               /* the host's own */
-        }
-        uint8_t cmd[3] = {(uint8_t)handle, (uint8_t)(handle >> 8), BLE_ERR_REM_USER_CONN_TERM};
-        int rc = ble_hs_hci_cmd_tx(BLE_HCI_OP(BLE_HCI_OGF_LINK_CTRL, BLE_HCI_OCF_DISCONNECT_CMD),
-                                   cmd, sizeof(cmd), NULL, 0);
-        if (rc == 0) {
-            ESP_LOGW(TAG, "a connection the host did not know of, handle %u, was let go of",
-                     handle);
-        } else {
-            ESP_LOGD(TAG, "handle %u: %d", handle, rc);
-        }
-    }
-}
-
-static void kinds_said(uint8_t kinds, char *out, size_t size)
-{
-    out[0] = 0;
-    for (int kind = 0; kind < 5; kind++) {
-        if ((kinds & (1u << kind)) != 0) {
-            strlcat(out, out[0] != 0 ? ", " : "", size);
-            strlcat(out, ADVERTISING[kind], size);
-        }
-    }
-}
-
-static void listen_for(const ble_addr_t *addr)
+static bool heard_from(const ble_addr_t *addr)
 {
     uint8_t own;
     listened = *addr;
-    listened_count = 0;
-    listened_kinds = 0;
-    others_count = 0;
+    listened_to = false;
     xEventGroupClearBits(happened, SCANNED);
     struct ble_gap_disc_params params = {.filter_duplicates = 0, .passive = 1};
-    own = own_type();
-    if (ble_gap_disc(own, LISTEN_MS, &params, listen_event, NULL) != 0) {
-        return;
+    if (ble_hs_id_infer_auto(0, &own) != 0
+        || ble_gap_disc(own, LISTEN_MS, &params, listen_event, NULL) != 0) {
+        vTaskDelay(pdMS_TO_TICKS(LISTEN_MS));
+        return false;
     }
     xEventGroupWaitBits(happened, SCANNED, pdTRUE, pdFALSE, pdMS_TO_TICKS(LISTEN_MS * 2));
-    char kinds[80];
-    if (listened_count == 0) {
-        ESP_LOGW(TAG, "in %d ms the keyboard was not heard", LISTEN_MS);
-    } else {
-        kinds_said(listened_kinds, kinds, sizeof(kinds));
-        ESP_LOGI(TAG, "in %d ms the keyboard was heard %u times (rssi %d), advertising %s",
-                 LISTEN_MS, listened_count, listened_rssi, kinds);
+    if (ble_gap_disc_active()) {
+        ble_gap_disc_cancel();      /* heard: no need of the rest */
     }
-    for (uint8_t at = 0; at < others_count; at++) {
-        const other_t *one = &others[at];
-        kinds_said(one->kinds, kinds, sizeof(kinds));
-        ESP_LOGI(TAG, "  also heard %02x:%02x:%02x:%02x:%02x:%02x (type %u, rssi %d): %s",
-                 one->addr.val[5], one->addr.val[4], one->addr.val[3], one->addr.val[2],
-                 one->addr.val[1], one->addr.val[0], one->addr.type, one->rssi, kinds);
-        if ((one->kinds & (1u << BLE_HCI_ADV_RPT_EVTYPE_DIR_IND)) != 0) {
-            ESP_LOGI(TAG, "    directed to %02x:%02x:%02x:%02x:%02x:%02x (type %u)",
-                     one->direct[5], one->direct[4], one->direct[3], one->direct[2],
-                     one->direct[1], one->direct[0], one->direct_type);
+    return listened_to;
+}
+
+/* After a pairing try fails, the keyboard is waited for to advertise again,
+ * for COME_BACK_MS, or until a ROM no longer wants Bluetooth. An MX Keys S
+ * failed to pair every other time: it took the connection and was not heard
+ * again until put in pairing mode once more, whatever the nesp32 did (a new
+ * address of its own, Wi-Fi off its network, Bluetooth or the keyboard
+ * restarted). Put in pairing mode again, it paired at once. */
+static bool wanted(int64_t now);
+
+static bool came_back(const ble_addr_t *addr)
+{
+    for (int waited = 0; waited < COME_BACK_MS; waited += LISTEN_MS) {
+        portENTER_CRITICAL(&lock);
+        bool on = wanted(esp_timer_get_time());
+        portEXIT_CRITICAL(&lock);
+        if (!on) {
+            return false;
+        }
+        if (heard_from(addr)) {
+            ESP_LOGI(TAG, "the keyboard is in pairing mode again");
+            return true;
         }
     }
+    return false;
 }
 
 static void pair(int index)
@@ -935,12 +809,8 @@ static void pair(int index)
         return;
     }
     forget();
-    new_address();
     esp_hidh_dev_t *opened = NULL;
     for (int tries = 1; tries <= PAIR_TRIES; tries++) {
-        /* A keyboard in pairing mode sometimes takes the connection and
-         * drops it at once, and the nesp32 hears no more of it: tried again,
-         * it most often pairs (the same keyboard, still in pairing mode). */
         ESP_LOGI(TAG, "pairing with %.*s, try %d", one.shown.name_len, one.shown.name, tries);
         opened = open(one.addr);
         if (opened != NULL && (xEventGroupGetBits(happened) & ENCRYPTED) != 0) {
@@ -951,9 +821,8 @@ static void pair(int index)
         disconnect();
         ble_store_clear();
         opened = NULL;
-        let_go_unknown();
-        if (tries < PAIR_TRIES) {
-            listen_for(&one.addr);
+        if (tries == PAIR_TRIES || !came_back(&one.addr)) {
+            break;
         }
     }
     if (opened == NULL) {
@@ -1029,9 +898,7 @@ static void run(void *arg)
             continue;
         }
         if (pairing >= 0) {
-            radio_pause_wifi(true);
             pair(pairing);
-            radio_pause_wifi(false);
             continue;
         }
         ble_addr_t addr;

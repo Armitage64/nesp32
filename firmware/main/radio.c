@@ -117,7 +117,6 @@ static nesp_hal_t hal;
 static uint8_t tries_left;                  /* under lock: of a join the console asked for */
 static bool want_joined;                    /* under lock: a network is saved and should be up */
 static TickType_t retry_at;
-static bool paused;                         /* under lock: Wi-Fi leaves the radio to Bluetooth */
 
 /* --- what the services call: no waiting ------------------------------------- */
 
@@ -719,7 +718,7 @@ static void worker(void *arg)
         }
         portENTER_CRITICAL(&lock);
         uint8_t state = wifi.state;
-        bool retry = want_joined && tries_left == 0 && !paused
+        bool retry = want_joined && tries_left == 0
                      && (state == NESP_WIFI_IDLE || state == NESP_WIFI_FAILED);
         portEXIT_CRITICAL(&lock);
         if (state == NESP_WIFI_JOINED) {
@@ -788,21 +787,6 @@ void radio_settings(void)
             region = kept;
         }
         nvs_close(settings);
-    }
-}
-
-void radio_pause_wifi(bool pause)
-{
-    portENTER_CRITICAL(&lock);
-    paused = pause;
-    bool joined = wifi.state == NESP_WIFI_JOINED || wifi.state == NESP_WIFI_JOINING;
-    portEXIT_CRITICAL(&lock);
-    if (pause) {
-        if (joined) {
-            esp_wifi_disconnect();  /* the worker joins again once unpaused */
-        }
-    } else {
-        retry_at = xTaskGetTickCount();
     }
 }
 

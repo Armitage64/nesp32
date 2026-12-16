@@ -262,54 +262,45 @@ Keys S:
 The firmware itself, with Bluetooth on only for KBD, has since run on the
 same StickS3: the keyboard paired from Setup's screen, typed NESpedia's
 searches and Weather's zip codes, and paged through NESpedia's articles.
+Going from one program on the cartridge to another by its menu keeps the
+keyboard connected, since the menu's hello asks for KBD and every program
+on it but NESradio does, whether or not it takes keys.
+
 A keyboard that has gone to sleep, or one met with Bluetooth just turned
-on, takes some seconds to type again (about 10 with the MX Keys S): the
-key that wakes it is lost, and esp_hid reads its services afresh on every
-connection. Going from one program on the cartridge to another by its
-menu keeps it connected, since the menu's hello asks for KBD and every
-program on it but NESradio does, whether or not it takes keys.
+on, connects again when a key is pressed on it, and types about half a
+second after it connects. Measured on a StickS3 with the MX Keys S
+(2026-12-16), from the log's own times: encrypted 0.12 to 0.16 s after it
+connected, and its keys on at 0.48 to 0.54 s. It had been about 10 s,
+3.3 to 3.5 of them reading the keyboard's services afresh, which the
+keyboard sends 22 bytes at a time (an MTU of 23). What does it
+(`components/esp_hid`, [its README](components/esp_hid/README.md)):
 
-To make that shorter, and pairing surer (an MX Keys S's failed about one
-time in two or three: it took the connection and dropped it at once),
-the firmware since has these (on a StickS3 with the MX Keys S, where
-tried):
+- the keyboard's layout (report maps, reports and their handles) is kept
+  in NVS from its first connection, and not read again; forgetting the
+  keyboard forgets it;
+- a paired keyboard is connected to at a 7.5 to 15 ms interval, one being
+  paired is switched to it at once, and either goes back to 30 to 50 ms,
+  for Wi-Fi, once its reports are on;
+- for 10 s after Bluetooth turns on, a sleeping keyboard is looked for
+  half the time, and then 10% of it, as before.
 
-- a connection reads the keyboard's services at a 7.5 to 15 ms interval,
-  and goes back to 30 to 50 ms once its reports are on. Tried on a
-  StickS3 with the MX Keys S: the services were read 2.3 to 3.5 s after
-  it connected and its keys were on 0.4 s later, where the whole had been
-  about 10 s. The keyboard sends 22 bytes at a time (an MTU of 23), and a
-  read took 30 to 75 ms even at 15 ms;
-- the keyboard's layout is kept in NVS from the first connection on, so
-  that it is not read again (`components/esp_hid`); forgetting the keyboard
-  forgets it. Its keys were then on 1.2 to 1.4 s after it connected, twice;
-- a paired keyboard is connected to at the short interval from the first
-  packet, not only once it is connected;
-- for 10 s after Bluetooth turns on, a sleeping keyboard is looked for half
-  the time, and then 10% of it as before;
-- a pairing tries up to three times, each connection given 5 s, where it
-  had one try of 30 s. Tried once: all three failed, and a scan and
-  pairing straight after connected in 0.2 s, at the same address;
-- Wi-Fi leaves its network while a keyboard is paired, so that Bluetooth
-  has the radio, and joins it again after (modem sleep, tried first, did
-  not keep the three tries above from failing);
-- between pairing tries, a scan of 1.5 s says whether the keyboard is
-  still heard and how it advertises. Tried: after a failed try the MX
-  Keys S was never heard, so further tries cannot help. Its pairings
-  failed every other time (2 of 5, then and before), each failure right
-  after a pairing the nesp32 had forgotten;
-- so a keyboard is paired from a random address made for that pairing,
-  and connected to from it after, as the keyboard does itself (its
-  address went up by one with each pairing): one that still keeps a bond
-  with the nesp32's old address is paired as by a new host. The nesp32
-  does not send its identity (the public address) when pairing. A keyboard
-  paired before this is connected to from the public address. Built, not
-  yet tried;
-- a paired keyboard connected to at the short interval from the first
-  packet was encrypted 0.12 to 0.16 s after it connected and had its keys
-  on at 0.48 to 0.54 s;
-- the log says how long each step took: looking, reading the services,
-  turning the reports on, and the first report after.
+The log says how long each step took: looking for the keyboard, reading
+its services or using the layout kept, turning its reports on, and the
+first report after.
+
+**Pairing an MX Keys S fails every other time**, on a StickS3: each
+failure the pairing after one the nesp32 had forgotten, and the next
+after a failure works (7 such pairs, 2026-12-16). The keyboard takes the
+connection, NimBLE never hears that it was made, and the keyboard is not
+heard again until it is put in pairing mode once more. None of these
+changed it: Wi-Fi in modem sleep, or off its network; a new random address
+of the nesp32's own for each pairing; restarting the keyboard, or the
+nesp32, between forgetting and pairing; asking the controller to drop
+connections the host did not know of. So a try is given 5 s, and after a
+failed one the nesp32 waits up to 30 s for the keyboard to advertise again
+and tries once more: holding its pairing button again is enough, with no
+new scan (up to three tries). Setup does not yet say to. That wait is
+built and not yet tried on hardware.
 
 ESP-IDF 5.5.5's NimBLE HID host (and 6.0.3's) never turned on a
 keyboard's reports, so nothing typed arrived: `components/esp_hid` has

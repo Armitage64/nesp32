@@ -20,11 +20,6 @@ void radio_settings(void);
 /* Start Wi-Fi and join the saved network, if there is one. */
 void radio_start(void);
 
-/* Wi-Fi leaves its network while a Bluetooth keyboard is paired (pause),
- * so that Bluetooth has the radio, and joins the saved network again
- * after. */
-void radio_pause_wifi(bool pause);
-
 /* Which way up the screen should be: a half turn round from M5Stack's
  * landscape, or not. The build's (CONFIG_NESP_DISPLAY_FLIPPED) until the
  * console chooses (SYS SCREEN), and then the console's, kept over
