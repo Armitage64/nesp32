@@ -269,6 +269,21 @@ connection. Going from one program on the cartridge to another by its
 menu keeps it connected, since the menu's hello asks for KBD and every
 program on it but NESradio does, whether or not it takes keys.
 
+To make that shorter, and pairing surer (an MX Keys S's failed about one
+time in two or three: it took the connection and dropped it at once),
+the firmware since has these, built and not yet tried on hardware:
+
+- a connection reads the keyboard's services at a 7.5 to 15 ms interval,
+  and goes back to 30 to 50 ms once its reports are on;
+- for 10 s after Bluetooth turns on, a sleeping keyboard is looked for half
+  the time, and then 10% of it as before;
+- a pairing tries up to three times, each connection given 5 s, where it
+  had one try of 30 s;
+- Wi-Fi is in modem sleep while a keyboard is looked for in Setup or
+  paired, so that Bluetooth has more of the radio;
+- the log says how long each step took: looking, reading the services,
+  turning the reports on, and the first report after.
+
 ESP-IDF 5.5.5's NimBLE HID host (and 6.0.3's) never turned on a
 keyboard's reports, so nothing typed arrived: `components/esp_hid` has
 ESP-IDF master's fix. Its open waits for each step with no end, so

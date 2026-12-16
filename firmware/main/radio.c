@@ -790,6 +790,13 @@ void radio_settings(void)
     }
 }
 
+void radio_bluetooth_first(bool first)
+{
+    /* Wi-Fi that never sleeps (radio_start) has the radio most of the time
+     * Bluetooth would have it: in modem sleep it leaves more of it. */
+    esp_wifi_set_ps(first ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
+}
+
 void radio_start(void)
 {
     ESP_ERROR_CHECK(esp_netif_init());

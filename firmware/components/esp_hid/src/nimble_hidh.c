@@ -11,6 +11,8 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_check.h"
+#include "esp_timer.h"          /* nesp32: how long each step of an open takes */
+#include "esp_hidh_nimble.h"
 
 #include "esp_hid_common.h"
 
@@ -49,6 +51,45 @@ static void (*s_prev_sync_cb)(void) = NULL;
 #define HIDH_MAX_CHRS   20
 #define HIDH_MAX_DSCS   20
 #define ENCRYPT_WAIT_MS 10000   /* nesp32: for a first pairing to finish */
+
+/* nesp32: how a device already paired is looked for, which
+ * esp_ble_hidh_nesp_looking sets, and how long one being paired is: one in
+ * pairing mode answers at once, and a connection that has not come in a few
+ * seconds is one that failed (pair() in firmware/main/keyboard.c tries
+ * again). */
+static uint16_t s_look_interval_ms = 200;
+static uint16_t s_look_window_ms = 20;
+static int32_t s_look_timeout_ms = 30000;
+#define PAIR_TIMEOUT_MS 5000
+
+/* nesp32: a connection being set up, from its first packet until its reports
+ * are on, runs at a short interval (FAST_*): reading a keyboard's services is
+ * some hundred reads and writes, each an interval or two. Then it goes back
+ * to 30 to 50 ms, for Wi-Fi, with the latency the device asked for. */
+#define FAST_ITVL_MIN BLE_GAP_CONN_ITVL_MS(7.5)
+#define FAST_ITVL_MAX BLE_GAP_CONN_ITVL_MS(15)
+static bool s_settling;
+static uint16_t s_asked_latency;
+static int64_t s_connected_at;
+#define MS_SINCE(at) ((int)((esp_timer_get_time() - (at)) / 1000))
+
+void esp_ble_hidh_nesp_looking(uint16_t interval_ms, uint16_t window_ms, int32_t timeout_ms)
+{
+    s_look_interval_ms = interval_ms;
+    s_look_window_ms = window_ms;
+    s_look_timeout_ms = timeout_ms;
+}
+
+/* nesp32: a supervision timeout longer than (1 + latency) intervals of
+ * itvl_max, twice over, in 10 ms units, and no shorter than NimBLE's own. */
+static uint16_t supervision_for(uint16_t latency, uint16_t itvl_max)
+{
+    uint32_t least = ((uint32_t)(1 + latency) * itvl_max * 125 * 2) / 1000 + 1;
+    if (least < BLE_GAP_INITIAL_SUPERVISION_TIMEOUT) {
+        least = BLE_GAP_INITIAL_SUPERVISION_TIMEOUT;
+    }
+    return least > 3200 ? 3200 : (uint16_t)least;
+}
 
 /* variables used for attribute discovery */
 static int services_discovered;
@@ -881,6 +922,20 @@ esp_hidh_gattc_event_handler(struct ble_gap_event *event, void *arg)
             if (rc != 0) {
                 ESP_LOGW(TAG, "Failed to initiate security; rc = %d", rc);
             }
+            /* nesp32: a short interval for reading the services. The
+             * connection is made at 30 to 50 ms: its first few packets are
+             * then spread over a longer time, and fewer are lost to Wi-Fi. */
+            s_connected_at = esp_timer_get_time();
+            struct ble_gap_upd_params fast = {
+                .itvl_min = FAST_ITVL_MIN,
+                .itvl_max = FAST_ITVL_MAX,
+                .latency = 0,
+                .supervision_timeout = BLE_GAP_INITIAL_SUPERVISION_TIMEOUT,
+            };
+            rc = ble_gap_update_params(event->connect.conn_handle, &fast);
+            if (rc != 0) {
+                ESP_LOGW(TAG, "a short interval was not asked for; rc = %d", rc);
+            }
             SEND_CB();
         } else {
             MODLOG_DFLT(ERROR, "Error: Connection failed; status=%d\n",
@@ -1060,21 +1115,27 @@ esp_hidh_gattc_event_handler(struct ble_gap_event *event, void *arg)
          * than NimBLE's initial 30 to 50 ms, and the supervision timeout that
          * the latency it asked for then needs. Asked by L2CAP (an MX Keys S
          * does), self_params is NULL: NimBLE applies its own copy of what was
-         * asked, the one peer_params points to, so that is what changes. */
+         * asked, the one peer_params points to, so that is what changes.
+         * While the connection is being set up (s_settling) it has what it
+         * asks: its latency is kept for when the set-up is done. */
         struct ble_gap_upd_params *params =
             (struct ble_gap_upd_params *)event->conn_update_req.peer_params;
-        ESP_LOGI(TAG, "connection update asked: %u to %u ms, latency %u",
-                 params->itvl_min * 5 / 4, params->itvl_max * 5 / 4, params->latency);
+        ESP_LOGI(TAG, "connection update asked: %u to %u ms, latency %u%s",
+                 params->itvl_min * 5 / 4, params->itvl_max * 5 / 4, params->latency,
+                 s_settling ? ", taken while setting up" : "");
+        if (s_settling) {
+            s_asked_latency = params->latency;
+            return 0;
+        }
         if (params->itvl_min < BLE_GAP_INITIAL_CONN_ITVL_MIN) {
             params->itvl_min = BLE_GAP_INITIAL_CONN_ITVL_MIN;
         }
         if (params->itvl_max < BLE_GAP_INITIAL_CONN_ITVL_MAX) {
             params->itvl_max = BLE_GAP_INITIAL_CONN_ITVL_MAX;
         }
-        /* More than (1 + latency) intervals, twice over, in 10 ms units. */
-        uint32_t least = ((uint32_t)(1 + params->latency) * params->itvl_max * 125 * 2) / 1000 + 1;
+        uint16_t least = supervision_for(params->latency, params->itvl_max);
         if (params->supervision_timeout < least) {
-            params->supervision_timeout = least > 3200 ? 3200 : (uint16_t)least;
+            params->supervision_timeout = least;
         }
         return 0;
     }
@@ -1286,16 +1347,16 @@ esp_hidh_dev_t *esp_ble_hidh_dev_open(uint8_t *bda, uint8_t address_type)
     addr.type = address_type;
 
     /* nesp32: Wi-Fi shares the radio, and NimBLE's own parameters (NULL)
-     * listen for the device all the time while it is asleep: 10% of the
-     * time here, for one paired. One being paired has NimBLE's own: an MX
-     * Keys S's advertising was missed half the time at 10%, and the pairing
-     * failed. */
+     * listen for the device all the time while it is asleep: for one
+     * paired, a part of the time that esp_ble_hidh_nesp_looking sets (10%
+     * until it is called). One being paired has NimBLE's own: an MX Keys S's
+     * advertising was missed half the time at 10%, and the pairing failed. */
     struct ble_store_key_sec bond_key = {.peer_addr = addr};
     struct ble_store_value_sec bond;
     bool paired = ble_store_read_peer_sec(&bond_key, &bond) == 0;
     struct ble_gap_conn_params conn_params = {
-        .scan_itvl = BLE_GAP_SCAN_ITVL_MS(200),
-        .scan_window = BLE_GAP_SCAN_WIN_MS(20),
+        .scan_itvl = BLE_GAP_SCAN_ITVL_MS(s_look_interval_ms),
+        .scan_window = BLE_GAP_SCAN_WIN_MS(s_look_window_ms),
         .itvl_min = BLE_GAP_INITIAL_CONN_ITVL_MIN,
         .itvl_max = BLE_GAP_INITIAL_CONN_ITVL_MAX,
         .latency = BLE_GAP_INITIAL_CONN_LATENCY,
@@ -1305,11 +1366,15 @@ esp_hidh_dev_t *esp_ble_hidh_dev_open(uint8_t *bda, uint8_t address_type)
     };
 
     LOCK_OPS();
-    ret = ble_gap_connect(own_addr_type, &addr, 30000, paired ? &conn_params : NULL,
-                          esp_hidh_gattc_event_handler, dev);
+    int64_t looked_at = esp_timer_get_time();
+    s_settling = true;
+    s_asked_latency = BLE_GAP_INITIAL_CONN_LATENCY;
+    ret = ble_gap_connect(own_addr_type, &addr, paired ? s_look_timeout_ms : PAIR_TIMEOUT_MS,
+                          paired ? &conn_params : NULL, esp_hidh_gattc_event_handler, dev);
     if (ret) {
         esp_hidh_dev_free_inner(dev);
         ESP_LOGE(TAG, "esp_ble_gattc_open failed: %d", ret);
+        s_settling = false;
         UNLOCK_OPS();
         return NULL;
     }
@@ -1318,9 +1383,11 @@ esp_hidh_dev_t *esp_ble_hidh_dev_open(uint8_t *bda, uint8_t address_type)
         ret = dev->status;
         ESP_LOGE(TAG, "dev open failed! status: 0x%x", dev->status);
         esp_hidh_dev_free_inner(dev);
+        s_settling = false;
         UNLOCK_OPS();
         return NULL;
     }
+    ESP_LOGI(TAG, "nesp32: connected after %d ms of looking", MS_SINCE(looked_at));
 
     dev->close = esp_ble_hidh_dev_close;
     dev->report_write = esp_ble_hidh_dev_report_write;
@@ -1330,6 +1397,7 @@ esp_hidh_dev_t *esp_ble_hidh_dev_open(uint8_t *bda, uint8_t address_type)
     /* perform service discovery and fill the report maps */
     read_device_services(dev);
     dev->connected = true;
+    ESP_LOGI(TAG, "nesp32: services read %d ms after connecting", MS_SINCE(s_connected_at));
 
     if (event_loop_handle) {
         esp_hidh_event_data_t p = {0};
@@ -1349,6 +1417,20 @@ esp_hidh_dev_t *esp_ble_hidh_dev_open(uint8_t *bda, uint8_t address_type)
         vTaskDelay(pdMS_TO_TICKS(50));
     }
     attach_report_listeners(dev);
+    ESP_LOGI(TAG, "nesp32: reports on %d ms after connecting", MS_SINCE(s_connected_at));
+
+    /* nesp32: set up, so back to the interval Wi-Fi can live with. */
+    s_settling = false;
+    struct ble_gap_upd_params slow = {
+        .itvl_min = BLE_GAP_INITIAL_CONN_ITVL_MIN,
+        .itvl_max = BLE_GAP_INITIAL_CONN_ITVL_MAX,
+        .latency = s_asked_latency,
+        .supervision_timeout = supervision_for(s_asked_latency, BLE_GAP_INITIAL_CONN_ITVL_MAX),
+    };
+    int rc = ble_gap_update_params(dev->ble.conn_id, &slow);
+    if (rc != 0) {
+        ESP_LOGW(TAG, "nesp32: the longer interval was not asked for; rc = %d", rc);
+    }
     UNLOCK_OPS();
     return dev;
 }

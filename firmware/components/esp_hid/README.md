@@ -12,20 +12,28 @@ report map is never read, none of its reports is recorded, and none of
 their notifications is turned on. The keyboard connects and pairs, and
 nothing it types arrives (`firmware/main/keyboard.c`).
 
-`src/nimble_hidh.c` has three changes of nesp32's own too, each marked
-"nesp32:". Two are since Wi-Fi shares the radio with Bluetooth. A connection is
-looked for 10% of the time (20 ms in every 200), where NimBLE's own
-parameters look all the time, for as long as a paired keyboard is asleep
-(one being paired is looked for all the time: at 10% an MX Keys S was
-missed half the time, and the pairing failed); and a
-keyboard that asks for a connection interval shorter than 30 to 50 ms has
-that, which is airtime Wi-Fi does without. A key is then at most some 50 ms
-later, and waking a keyboard may take a fraction of a second more. The
-third turns a keyboard's reports on only once the link is encrypted: one
-pairing for the first time may finish after its services are read. A
-TECKNET keyboard types nothing on that connection even so, and
-`firmware/main/keyboard.c` connects to one again once it is paired, but for
-a Logitech one, which then sleeps until a key is pressed.
+`src/nimble_hidh.c` has changes of nesp32's own too, each marked "nesp32:".
+Most are since Wi-Fi shares the radio with Bluetooth:
+
+- A paired keyboard that is asleep is looked for only part of the time
+  (`esp_ble_hidh_nesp_looking`: `firmware/main/keyboard.c` asks for half
+  the time for 10 s after Bluetooth turns on, then 10%), where NimBLE's own
+  parameters look all the time. One being paired is looked for all the
+  time (at 10% an MX Keys S was missed half the time, and the pairing
+  failed), for 5 s, so that `keyboard.c` can try again.
+- A connection is made at 30 to 50 ms, asks for 7.5 to 15 ms at once
+  for reading the keyboard's services (some hundred reads and writes, each
+  an interval or two), and goes back to 30 to 50 ms, with the latency the
+  keyboard asked for, once its reports are on. A keyboard that asks for a
+  shorter interval than that after then has 30 to 50 ms, and the
+  supervision timeout that its latency needs.
+- A keyboard's reports are turned on only once the link is encrypted: one
+  pairing for the first time may finish after its services are read. A
+  TECKNET keyboard types nothing on that connection even so, and
+  `firmware/main/keyboard.c` connects to one again once it is paired, but
+  for a Logitech one, which then sleeps until a key is pressed.
+- The log says how long each step of a connection took: looking for the
+  keyboard, reading its services, and turning its reports on.
 
 Delete this directory once the ESP-IDF the firmware is built with has the
-fix, keeping those three.
+fix, keeping those changes.
