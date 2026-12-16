@@ -6,6 +6,9 @@
 - Life Force online co-op added, optimized for frame rate, with the status bar's split moved to the MMC3's scanline IRQ. Requires a flash cart or emulator that supports the MMC3 mapper. Use with firmware >= 0.5.0 (#121)
 - Contra updated so the host's Konami code (30 lives) carries into an online game, for both players. Both players need the new patch (#122)
 
+### Firmware
+- Bluetooth keyboard: types about half a second after it wakes and connects, where it took about 10 s, and a pairing that fails says so in 5 s, where it took 30 (#124)
+
 ## 0.5.0 — 2026-12-06
 
 ### Games
