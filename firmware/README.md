@@ -262,12 +262,47 @@ Keys S:
 The firmware itself, with Bluetooth on only for KBD, has since run on the
 same StickS3: the keyboard paired from Setup's screen, typed NESpedia's
 searches and Weather's zip codes, and paged through NESpedia's articles.
+Going from one program on the cartridge to another by its menu keeps the
+keyboard connected, since the menu's hello asks for KBD and every program
+on it but NESradio does, whether or not it takes keys.
+
 A keyboard that has gone to sleep, or one met with Bluetooth just turned
-on, takes some seconds to type again (about 10 with the MX Keys S): the
-key that wakes it is lost, and esp_hid reads its services afresh on every
-connection. Going from one program on the cartridge to another by its
-menu keeps it connected, since the menu's hello asks for KBD and every
-program on it but NESradio does, whether or not it takes keys.
+on, connects again when a key is pressed on it, and types about half a
+second after it connects. Measured on a StickS3 with the MX Keys S
+(2026-12-16), from the log's own times: encrypted 0.12 to 0.16 s after it
+connected, and its keys on at 0.48 to 0.54 s. It had been about 10 s,
+3.3 to 3.5 of them reading the keyboard's services afresh, which the
+keyboard sends 22 bytes at a time (an MTU of 23). What does it
+(`components/esp_hid`, [its README](components/esp_hid/README.md)):
+
+- the keyboard's layout (report maps, reports and their handles) is kept
+  in NVS from its first connection, and not read again; forgetting the
+  keyboard forgets it;
+- a paired keyboard is connected to at a 7.5 to 15 ms interval, one being
+  paired is switched to it at once, and either goes back to 30 to 50 ms,
+  for Wi-Fi, once its reports are on;
+- for 10 s after Bluetooth turns on, a sleeping keyboard is looked for
+  half the time, and then 10% of it, as before.
+
+The log says how long each step took: looking for the keyboard, reading
+its services or using the layout kept, turning its reports on, and the
+first report after.
+
+**Pairing an MX Keys S often fails**, on a StickS3. On 2026-12-16 it
+failed every other time through many rounds, each failure the pairing
+after one the nesp32 had forgotten, and the next after a failure worked;
+later the same day, with the firmware as it is, the first of four failed
+and the three after it, each after a forget, worked, and in the round
+after that the second failed again. The keyboard takes the
+connection, NimBLE never hears that it was made, and the keyboard is not
+heard again until it is put in pairing mode once more. None of these
+changed it: Wi-Fi in modem sleep, or off its network; a new random address
+of the nesp32's own for each pairing; restarting the keyboard, or the
+nesp32, between forgetting and pairing; asking the controller to drop
+connections the host did not know of; trying again, or waiting up to 30
+s for the keyboard to advertise again and trying then. So a pairing is
+one try of 5 s, where it had 30: one that fails says so at once, and the
+next, from Setup's scan again, has always worked.
 
 ESP-IDF 5.5.5's NimBLE HID host (and 6.0.3's) never turned on a
 keyboard's reports, so nothing typed arrived: `components/esp_hid` has

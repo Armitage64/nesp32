@@ -60,11 +60,15 @@ on it. Each program in `apps/` keeps its own list in its README.
   else wants a big block of it, Wi-Fi's and lwIP's buffers can go to PSRAM
   too (`CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`), measured against a netplay
   session's latency first.
-- The Bluetooth keyboard's 10 s or so to type again once a program that
-  uses it starts: see where the time goes in the log, and whether
-  NimBLE's GATT caching (so that esp_hid need not read the keyboard's
-  services afresh every connection) or keeping Bluetooth on longer
-  between programs shortens it.
+- **Pairing the MX Keys S often fails** on a StickS3: for many rounds
+  the pairing after one the nesp32 forgot failed and the next worked,
+  then three in a row worked, then the second failed again (2026-12-16).
+  The keyboard
+  takes the connection and NimBLE never hears it was made; what was ruled
+  out is in [the firmware](../firmware/README.md), "A Bluetooth keyboard".
+  A pairing is one try of 5 s, so a failure is said at once; Setup could
+  say to put the keyboard in pairing mode and pair again. Left to try: the controller's own HCI log,
+  ESP-IDF 6.0.3's controller, and whether a PC sees the same.
 
 ## Not started
 
