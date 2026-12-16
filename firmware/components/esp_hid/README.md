@@ -32,6 +32,14 @@ Most are since Wi-Fi shares the radio with Bluetooth:
   TECKNET keyboard types nothing on that connection even so, and
   `firmware/main/keyboard.c` connects to one again once it is paired, but
   for a Logitech one, which then sleeps until a key is pressed.
+- A paired keyboard's layout (its report maps, its reports and their
+  handles, its names and IDs) is given as bytes to keep
+  (`esp_ble_hidh_nesp_layout`), and one kept is given back
+  (`esp_ble_hidh_nesp_use_layout`): the keyboard is then opened with no
+  reading of its services, which took an MX Keys S 3.3 to 3.5 s.
+  `firmware/main/keyboard.c` keeps it in NVS from the pairing, and forgets
+  it with the keyboard. A bonded keyboard keeps its handles; one whose
+  firmware is updated may not, and is paired again.
 - The log says how long each step of a connection took: looking for the
   keyboard, reading its services, and turning its reports on.
 

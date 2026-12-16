@@ -80,6 +80,236 @@ void esp_ble_hidh_nesp_looking(uint16_t interval_ms, uint16_t window_ms, int32_t
     s_look_timeout_ms = timeout_ms;
 }
 
+/* nesp32: a device's layout (its report maps, its reports and their
+ * handles, its names and IDs), kept so that a paired one is opened with no
+ * reading of its services: they are some hundred reads and writes, 3.5 s
+ * for an MX Keys S. A bonded device keeps its handles. The layout is in
+ * bytes (esp_ble_hidh_nesp_layout), which firmware/main/keyboard.c keeps in
+ * NVS and gives back (esp_ble_hidh_nesp_use_layout). */
+#define LAYOUT_MAGIC 0x314C484Eu    /* "NHL1" */
+static uint8_t *s_layout;
+static size_t s_layout_len;
+
+typedef struct {
+    uint8_t *at;
+    const uint8_t *end;
+    bool ok;
+} cursor_t;
+
+static void put(cursor_t *c, const void *data, size_t len)
+{
+    if (!c->ok || (size_t)(c->end - c->at) < len) {
+        c->ok = false;
+        return;
+    }
+    memcpy(c->at, data, len);
+    c->at += len;
+}
+
+static void get(cursor_t *c, void *data, size_t len)
+{
+    if (!c->ok || (size_t)(c->end - c->at) < len) {
+        c->ok = false;
+        memset(data, 0, len);
+        return;
+    }
+    memcpy(data, c->at, len);
+    c->at += len;
+}
+
+static void put_text(cursor_t *c, const char *text)
+{
+    uint8_t len = text == NULL ? 0 : (uint8_t)strnlen(text, 255);
+    put(c, &len, 1);
+    put(c, text, len);
+}
+
+static char *get_text(cursor_t *c)
+{
+    uint8_t len = 0;
+    get(c, &len, 1);
+    if (!c->ok || len == 0) {
+        return NULL;
+    }
+    char *text = calloc(1, (size_t)len + 1);
+    if (text == NULL) {
+        c->ok = false;
+        return NULL;
+    }
+    get(c, text, len);
+    return text;
+}
+
+size_t esp_ble_hidh_nesp_layout(esp_hidh_dev_t *dev, uint8_t *out, size_t max)
+{
+    if (dev == NULL || dev->config.report_maps == NULL || dev->protocol_mode == NULL) {
+        return 0;
+    }
+    cursor_t c = {.at = out, .end = out + max, .ok = true};
+    uint32_t magic = LAYOUT_MAGIC;
+    put(&c, &magic, sizeof(magic));
+    put(&c, dev->addr.bda, 6);
+    put(&c, &dev->ble.address_type, 1);
+    put(&c, &dev->config.vendor_id, 2);
+    put(&c, &dev->config.product_id, 2);
+    put(&c, &dev->config.version, 2);
+    put(&c, &dev->ble.appearance, 2);
+    put(&c, &dev->ble.battery_handle, 2);
+    put(&c, &dev->ble.battery_ccc_handle, 2);
+    uint8_t maps = (uint8_t)dev->config.report_maps_len;
+    put(&c, &maps, 1);
+    for (uint8_t m = 0; m < maps; m++) {
+        uint16_t len = (uint16_t)dev->config.report_maps[m].len;
+        put(&c, &dev->protocol_mode[m], 1);
+        put(&c, &len, 2);
+        put(&c, dev->config.report_maps[m].data, len);
+    }
+    uint8_t reports = (uint8_t)dev->reports_len;
+    put(&c, &reports, 1);
+    for (esp_hidh_dev_report_t *r = dev->reports; r != NULL; r = r->next) {
+        uint16_t value_len = (uint16_t)r->value_len;
+        uint8_t usage = (uint8_t)r->usage;
+        put(&c, &r->map_index, 1);
+        put(&c, &r->report_id, 1);
+        put(&c, &r->report_type, 1);
+        put(&c, &r->protocol_mode, 1);
+        put(&c, &value_len, 2);
+        put(&c, &usage, 1);
+        put(&c, &r->handle, 2);
+        put(&c, &r->ccc_handle, 2);
+        put(&c, &r->permissions, 1);
+    }
+    put_text(&c, dev->config.device_name);
+    put_text(&c, dev->config.manufacturer_name);
+    return c.ok ? (size_t)(c.at - out) : 0;
+}
+
+void esp_ble_hidh_nesp_use_layout(const uint8_t *layout, size_t len)
+{
+    free(s_layout);
+    s_layout = NULL;
+    s_layout_len = 0;
+    if (layout != NULL && len != 0) {
+        s_layout = malloc(len);
+        if (s_layout != NULL) {
+            memcpy(s_layout, layout, len);
+            s_layout_len = len;
+        }
+    }
+}
+
+/* The layout kept, into dev, if it is this device's. False if it is not, or
+ * none is kept, and then dev is as it was. */
+static bool use_layout(esp_hidh_dev_t *dev)
+{
+    if (s_layout == NULL) {
+        return false;
+    }
+    cursor_t c = {.at = s_layout, .end = s_layout + s_layout_len, .ok = true};
+    uint32_t magic;
+    uint8_t bda[6];
+    uint8_t address_type;
+    get(&c, &magic, sizeof(magic));
+    get(&c, bda, 6);
+    get(&c, &address_type, 1);
+    if (!c.ok || magic != LAYOUT_MAGIC || memcmp(bda, dev->addr.bda, 6) != 0) {
+        return false;
+    }
+    esp_hid_device_config_t config = {0};
+    uint16_t appearance, battery, battery_ccc;
+    get(&c, &config.vendor_id, 2);
+    get(&c, &config.product_id, 2);
+    get(&c, &config.version, 2);
+    get(&c, &appearance, 2);
+    get(&c, &battery, 2);
+    get(&c, &battery_ccc, 2);
+    uint8_t maps = 0;
+    get(&c, &maps, 1);
+    if (!c.ok || maps == 0) {
+        return false;
+    }
+    config.report_maps_len = maps;
+    config.report_maps = calloc(maps, sizeof(esp_hid_raw_report_map_t));
+    uint8_t *protocol_mode = calloc(maps, 1);
+    esp_hidh_dev_report_t *reports = NULL;
+    esp_hidh_dev_report_t **tail = &reports;
+    uint8_t count = 0;
+    if (config.report_maps == NULL || protocol_mode == NULL) {
+        c.ok = false;
+    }
+    for (uint8_t m = 0; c.ok && m < maps; m++) {
+        uint16_t len = 0;
+        get(&c, &protocol_mode[m], 1);
+        get(&c, &len, 2);
+        uint8_t *data = c.ok && len != 0 ? malloc(len) : NULL;
+        if (data == NULL) {
+            c.ok = false;
+            break;
+        }
+        get(&c, data, len);
+        config.report_maps[m].data = data;
+        config.report_maps[m].len = len;
+    }
+    get(&c, &count, 1);
+    for (uint8_t i = 0; c.ok && i < count; i++) {
+        esp_hidh_dev_report_t *r = calloc(1, sizeof(*r));
+        if (r == NULL) {
+            c.ok = false;
+            break;
+        }
+        uint16_t value_len = 0;
+        uint8_t usage = 0;
+        get(&c, &r->map_index, 1);
+        get(&c, &r->report_id, 1);
+        get(&c, &r->report_type, 1);
+        get(&c, &r->protocol_mode, 1);
+        get(&c, &value_len, 2);
+        get(&c, &usage, 1);
+        get(&c, &r->handle, 2);
+        get(&c, &r->ccc_handle, 2);
+        get(&c, &r->permissions, 1);
+        r->value_len = value_len;
+        r->usage = (esp_hid_usage_t)usage;
+        *tail = r;
+        tail = &r->next;
+    }
+    config.device_name = get_text(&c);
+    config.manufacturer_name = get_text(&c);
+    if (!c.ok) {
+        for (uint8_t m = 0; config.report_maps != NULL && m < maps; m++) {
+            free((void *)config.report_maps[m].data);
+        }
+        free(config.report_maps);
+        free(protocol_mode);
+        free((void *)config.device_name);
+        free((void *)config.manufacturer_name);
+        while (reports != NULL) {
+            esp_hidh_dev_report_t *next = reports->next;
+            free(reports);
+            reports = next;
+        }
+        ESP_LOGW(TAG, "nesp32: the layout kept is spoilt: reading the services");
+        return false;
+    }
+    esp_hidh_dev_lock(dev);
+    dev->config.vendor_id = config.vendor_id;
+    dev->config.product_id = config.product_id;
+    dev->config.version = config.version;
+    dev->config.report_maps_len = maps;
+    dev->config.report_maps = config.report_maps;
+    dev->config.device_name = config.device_name;
+    dev->config.manufacturer_name = config.manufacturer_name;
+    dev->protocol_mode = protocol_mode;
+    dev->reports = reports;
+    dev->reports_len = count;
+    dev->ble.appearance = appearance;
+    dev->ble.battery_handle = battery;
+    dev->ble.battery_ccc_handle = battery_ccc;
+    dev->status = 0;
+    esp_hidh_dev_unlock(dev);
+    return true;
+}
+
 /* nesp32: a supervision timeout longer than (1 + latency) intervals of
  * itvl_max, twice over, in 10 ms units, and no shorter than NimBLE's own. */
 static uint16_t supervision_for(uint16_t latency, uint16_t itvl_max)
@@ -1395,9 +1625,16 @@ esp_hidh_dev_t *esp_ble_hidh_dev_open(uint8_t *bda, uint8_t address_type)
     dev->dump = esp_ble_hidh_dev_dump;
 
     /* perform service discovery and fill the report maps */
-    read_device_services(dev);
-    dev->connected = true;
-    ESP_LOGI(TAG, "nesp32: services read %d ms after connecting", MS_SINCE(s_connected_at));
+    /* nesp32: or not, for a paired device whose layout is kept. */
+    if (paired && use_layout(dev)) {
+        dev->connected = true;
+        ESP_LOGI(TAG, "nesp32: the layout kept is used, %d ms after connecting",
+                 MS_SINCE(s_connected_at));
+    } else {
+        read_device_services(dev);
+        dev->connected = true;
+        ESP_LOGI(TAG, "nesp32: services read %d ms after connecting", MS_SINCE(s_connected_at));
+    }
 
     if (event_loop_handle) {
         esp_hidh_event_data_t p = {0};

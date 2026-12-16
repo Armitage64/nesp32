@@ -43,6 +43,7 @@
  */
 #include "keyboard.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -65,6 +66,8 @@
 
 #define SETTINGS "nesp32"           /* radio.c's and conn.c's too */
 #define SETTING_KEYBOARD "keyboard" /* the paired keyboard's name */
+#define SETTING_LAYOUT "kbdlayout"  /* and its layout (esp_ble_hidh_nesp_layout) */
+#define LAYOUT_MAX 2048
 
 #define OFF_MS 2000
 #define SCAN_MS 5000
@@ -186,6 +189,7 @@ static esp_timer_handle_t repeater; /* the next repeat */
 static int64_t started_at;          /* when Bluetooth was last turned on */
 static int64_t opened_at;           /* when the keyboard connected was set up, for the log */
 static bool reported;               /* a report has come since */
+static bool have_layout;            /* the paired keyboard's layout is kept */
 
 void ble_store_config_init(void);
 
@@ -503,6 +507,55 @@ static void kept_name(nesp_keyboard_t *keyboard)
     }
 }
 
+/* The keyboard's layout, kept so that it is opened again with no reading of
+ * its services (components/esp_hid), from the one open now. */
+static void keep_layout(esp_hidh_dev_t *opened)
+{
+    uint8_t *layout = malloc(LAYOUT_MAX);
+    size_t length = layout == NULL ? 0 : esp_ble_hidh_nesp_layout(opened, layout, LAYOUT_MAX);
+    nvs_handle_t settings;
+    if (length != 0 && nvs_open(SETTINGS, NVS_READWRITE, &settings) == ESP_OK) {
+        if (nvs_set_blob(settings, SETTING_LAYOUT, layout, length) == ESP_OK
+            && nvs_commit(settings) == ESP_OK) {
+            esp_ble_hidh_nesp_use_layout(layout, length);
+            have_layout = true;
+            ESP_LOGI(TAG, "the keyboard's layout is kept: %u bytes", (unsigned)length);
+        }
+        nvs_close(settings);
+    }
+    free(layout);
+}
+
+/* The layout kept, for esp_hid's host to open the keyboard with. */
+static void use_kept_layout(void)
+{
+    have_layout = false;
+    esp_ble_hidh_nesp_use_layout(NULL, 0);
+    uint8_t *layout = malloc(LAYOUT_MAX);
+    nvs_handle_t settings;
+    if (layout != NULL && nvs_open(SETTINGS, NVS_READONLY, &settings) == ESP_OK) {
+        size_t length = LAYOUT_MAX;
+        if (nvs_get_blob(settings, SETTING_LAYOUT, layout, &length) == ESP_OK) {
+            esp_ble_hidh_nesp_use_layout(layout, length);
+            have_layout = true;
+        }
+        nvs_close(settings);
+    }
+    free(layout);
+}
+
+static void forget_layout(void)
+{
+    nvs_handle_t settings;
+    if (nvs_open(SETTINGS, NVS_READWRITE, &settings) == ESP_OK) {
+        nvs_erase_key(settings, SETTING_LAYOUT);
+        nvs_commit(settings);
+        nvs_close(settings);
+    }
+    esp_ble_hidh_nesp_use_layout(NULL, 0);
+    have_layout = false;
+}
+
 /* The bond NimBLE keeps, if it has one. */
 static bool bonded(ble_addr_t *addr)
 {
@@ -557,6 +610,7 @@ static bool start(void)
     ble_gap_event_listener_register(&listener, gap_watch, NULL);
     ble_addr_t addr;
     bool have = bonded(&addr);
+    use_kept_layout();
     started_at = esp_timer_get_time();
     portENTER_CRITICAL(&lock);
     running = true;
@@ -645,6 +699,7 @@ static void forget(void)
 {
     disconnect();
     ble_store_clear();
+    forget_layout();
     nesp_keyboard_t none;
     memset(&none, 0, sizeof(none));
     keep_name(&none);
@@ -707,6 +762,7 @@ static void pair(int index)
         return;
     }
     device = opened;
+    keep_layout(opened);
     bool kept = kept_after_pairing(opened, &one.shown);
     if (!kept) {
         disconnect();               /* run() connects to it as the keyboard paired */
@@ -792,6 +848,9 @@ static void run(void *arg)
             esp_hidh_dev_t *opened = open(addr);
             if (opened != NULL) {
                 device = opened;
+                if (!have_layout) {
+                    keep_layout(opened);    /* one paired before layouts were kept */
+                }
                 set_connected(true);
                 ESP_LOGI(TAG, "the paired keyboard is connected");
             }

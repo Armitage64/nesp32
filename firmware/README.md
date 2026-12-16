@@ -271,14 +271,23 @@ program on it but NESradio does, whether or not it takes keys.
 
 To make that shorter, and pairing surer (an MX Keys S's failed about one
 time in two or three: it took the connection and dropped it at once),
-the firmware since has these, built and not yet tried on hardware:
+the firmware since has these (on a StickS3 with the MX Keys S, where
+tried):
 
 - a connection reads the keyboard's services at a 7.5 to 15 ms interval,
-  and goes back to 30 to 50 ms once its reports are on;
+  and goes back to 30 to 50 ms once its reports are on. Tried on a
+  StickS3 with the MX Keys S: the services were read 2.3 to 3.5 s after
+  it connected and its keys were on 0.4 s later, where the whole had been
+  about 10 s. The keyboard sends 22 bytes at a time (an MTU of 23), and a
+  read took 30 to 75 ms even at 15 ms;
+- the keyboard's layout is kept in NVS from the first connection on, so
+  that it is not read again (`components/esp_hid`); forgetting the keyboard
+  forgets it. Built, not yet tried;
 - for 10 s after Bluetooth turns on, a sleeping keyboard is looked for half
   the time, and then 10% of it as before;
 - a pairing tries up to three times, each connection given 5 s, where it
-  had one try of 30 s;
+  had one try of 30 s. Tried once: all three failed, and a scan and
+  pairing straight after connected in 0.2 s, at the same address;
 - Wi-Fi is in modem sleep while a keyboard is looked for in Setup or
   paired, so that Bluetooth has more of the radio;
 - the log says how long each step took: looking, reading the services,
