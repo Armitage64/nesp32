@@ -163,7 +163,27 @@ not on the settings screen.
 
 Past what NESterm set out to be; kept here so they are not lost.
 
-- Scrolling back through what has left the screen.
+- Scrolling back through what has left the screen, a page at a time.
+  Looked at (2026-12-16), not started: firmware only (`term.c`, some 250
+  to 400 lines), no change to the ROM, as the settings screen already
+  shows other text in place of the terminal's and goes back to it
+  (`menu_on`, a wipe, the screen drawn again). The terminal keeps only
+  its 25 lines and 25 before them, so the lines that leave the top go
+  into a ring of their own, in PSRAM (160 bytes a line at 80 columns:
+  500 lines are 80 KB), emptied when the emulation changes. A page back
+  copies its 25 lines to a view the drawing reads in place of the
+  terminal's (`line_groups`, `line_colours`, `counted`, `look_ahead`),
+  with the cursor hidden; a page forward at the bottom goes back to the
+  live screen. ANSI/80 sends Page Up and Down to the BBS (`ESC [V`,
+  `ESC [U`), so the keys are Shift and Page Up or Down (a key of
+  `keyboard.c`'s, as Shift and Home is); the plain keys could do it in
+  PETSCII and ASCII. Each page costs a whole redraw, as a BBS's clear
+  does, a few frames; a line at a time would need the ROM to step its
+  scroll back. To decide: whether text that comes while looking back
+  waits (as it does behind the settings screen) or brings the live
+  screen back; whether a clear keeps the screen it clears (BBS menus) or
+  only lines scrolled off are kept; and whether something shows how far
+  back the view is (all 25 rows are text).
 - File transfers (XMODEM, Punter), to the nesp32's drive.
 - UTF-8: ANSI/80 draws each byte as CP437, as BBSes
   send it, so a Unix system in a UTF-8 locale draws its boxes wrong
