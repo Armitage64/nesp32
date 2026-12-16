@@ -43,6 +43,7 @@
  */
 #include "keyboard.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -64,6 +65,8 @@
 
 #define SETTINGS "nesp32"           /* radio.c's and conn.c's too */
 #define SETTING_KEYBOARD "keyboard" /* the paired keyboard's name */
+#define SETTING_LAYOUT "kbdlayout"  /* and its layout (esp_ble_hidh_nesp_layout) */
+#define LAYOUT_MAX 2048
 
 #define OFF_MS 2000
 #define SCAN_MS 5000
@@ -77,6 +80,16 @@
 #define TASK_PRIORITY 2
 #define REPEAT_DELAY_MS 500
 #define REPEAT_EVERY_MS 40
+/* How the paired keyboard is looked for while it sleeps: for EAGER_MS after
+ * Bluetooth turns on, when a ROM that wants keys has just started and a key
+ * is likely to be pressed, half the time; then 10%, which leaves Wi-Fi most
+ * of the radio. */
+#define EAGER_MS 10000
+#define EAGER_EVERY_MS 120
+#define EAGER_WINDOW_MS 60
+#define LOOK_EVERY_MS 200
+#define LOOK_WINDOW_MS 20
+#define LOOK_MS 30000
 
 /* HID's usages (the USB HID usage tables, the keyboard page). */
 #define USAGE_A 0x04
@@ -114,6 +127,10 @@
 #define ENCRYPTED BIT3
 
 static const char *TAG = "keyboard";
+
+/* BLE_HCI_ADV_RPT_EVTYPE_*, for the log. */
+static const char *const ADVERTISING[8] = {"to connect", "directed", "to be scanned",
+                                           "not to connect", "a scan's answer", "?", "?", "?"};
 
 /* Each usage from USAGE_A to USAGE_SLASH, and with Shift. Caps Lock is for
  * the letters alone. */
@@ -171,6 +188,10 @@ static uint8_t heard_count;
 static uint8_t down[6];             /* the keys of the last report */
 static bool caps;
 static esp_timer_handle_t repeater; /* the next repeat */
+static int64_t started_at;          /* when Bluetooth was last turned on */
+static int64_t opened_at;           /* when the keyboard connected was set up, for the log */
+static bool reported;               /* a report has come since */
+static bool have_layout;            /* the paired keyboard's layout is kept */
 
 void ble_store_config_init(void);
 
@@ -360,11 +381,18 @@ static void hid_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (param->open.status == ESP_OK) {
             memset(down, 0, sizeof(down));
             repeat_from(0, 0);
+            opened_at = esp_timer_get_time();
+            reported = false;
             xEventGroupSetBits(happened, OPENED);
         }
         break;
     case ESP_HIDH_INPUT_EVENT:
         if (param->input.usage == ESP_HID_USAGE_KEYBOARD) {
+            if (!reported) {
+                reported = true;
+                ESP_LOGI(TAG, "the first report, %d ms after the services were read",
+                         (int)((esp_timer_get_time() - opened_at) / 1000));
+            }
             report(param->input.data, param->input.length);
         }
         break;
@@ -438,6 +466,9 @@ static int scan_event(struct ble_gap_event *event, void *arg)
         one = &heard[heard_count++];
         memset(one, 0, sizeof(*one));
         one->addr = disc->addr;
+        ESP_LOGI(TAG, "heard a keyboard at %02x:%02x:%02x:%02x:%02x:%02x (type %u), advertising %s",
+                 disc->addr.val[5], disc->addr.val[4], disc->addr.val[3], disc->addr.val[2],
+                 disc->addr.val[1], disc->addr.val[0], disc->addr.type, ADVERTISING[disc->event_type & 7]);
     }
     one->shown.rssi = disc->rssi;
     if (fields.name != NULL) {
@@ -479,6 +510,55 @@ static void kept_name(nesp_keyboard_t *keyboard)
         }
         nvs_close(settings);
     }
+}
+
+/* The keyboard's layout, kept so that it is opened again with no reading of
+ * its services (components/esp_hid), from the one open now. */
+static void keep_layout(esp_hidh_dev_t *opened)
+{
+    uint8_t *layout = malloc(LAYOUT_MAX);
+    size_t length = layout == NULL ? 0 : esp_ble_hidh_nesp_layout(opened, layout, LAYOUT_MAX);
+    nvs_handle_t settings;
+    if (length != 0 && nvs_open(SETTINGS, NVS_READWRITE, &settings) == ESP_OK) {
+        if (nvs_set_blob(settings, SETTING_LAYOUT, layout, length) == ESP_OK
+            && nvs_commit(settings) == ESP_OK) {
+            esp_ble_hidh_nesp_use_layout(layout, length);
+            have_layout = true;
+            ESP_LOGI(TAG, "the keyboard's layout is kept: %u bytes", (unsigned)length);
+        }
+        nvs_close(settings);
+    }
+    free(layout);
+}
+
+/* The layout kept, for esp_hid's host to open the keyboard with. */
+static void use_kept_layout(void)
+{
+    have_layout = false;
+    esp_ble_hidh_nesp_use_layout(NULL, 0);
+    uint8_t *layout = malloc(LAYOUT_MAX);
+    nvs_handle_t settings;
+    if (layout != NULL && nvs_open(SETTINGS, NVS_READONLY, &settings) == ESP_OK) {
+        size_t length = LAYOUT_MAX;
+        if (nvs_get_blob(settings, SETTING_LAYOUT, layout, &length) == ESP_OK) {
+            esp_ble_hidh_nesp_use_layout(layout, length);
+            have_layout = true;
+        }
+        nvs_close(settings);
+    }
+    free(layout);
+}
+
+static void forget_layout(void)
+{
+    nvs_handle_t settings;
+    if (nvs_open(SETTINGS, NVS_READWRITE, &settings) == ESP_OK) {
+        nvs_erase_key(settings, SETTING_LAYOUT);
+        nvs_commit(settings);
+        nvs_close(settings);
+    }
+    esp_ble_hidh_nesp_use_layout(NULL, 0);
+    have_layout = false;
 }
 
 /* The bond NimBLE keeps, if it has one. */
@@ -535,6 +615,8 @@ static bool start(void)
     ble_gap_event_listener_register(&listener, gap_watch, NULL);
     ble_addr_t addr;
     bool have = bonded(&addr);
+    use_kept_layout();
+    started_at = esp_timer_get_time();
     portENTER_CRITICAL(&lock);
     running = true;
     paired = have;
@@ -622,6 +704,7 @@ static void forget(void)
 {
     disconnect();
     ble_store_clear();
+    forget_layout();
     nesp_keyboard_t none;
     memset(&none, 0, sizeof(none));
     keep_name(&none);
@@ -662,6 +745,10 @@ static void pair(int index)
         return;
     }
     forget();
+    /* One try, of 5 s (components/esp_hid): an MX Keys S fails to pair
+     * every other time, taking the connection and then not heard of until
+     * it is put in pairing mode again (firmware/README.md), so trying
+     * again, or waiting for it to advertise again, does not help. */
     ESP_LOGI(TAG, "pairing with %.*s", one.shown.name_len, one.shown.name);
     esp_hidh_dev_t *opened = open(one.addr);
     if (opened == NULL || (xEventGroupGetBits(happened) & ENCRYPTED) == 0) {
@@ -673,6 +760,7 @@ static void pair(int index)
         return;
     }
     device = opened;
+    keep_layout(opened);
     bool kept = kept_after_pairing(opened, &one.shown);
     if (!kept) {
         disconnect();               /* run() connects to it as the keyboard paired */
@@ -745,9 +833,18 @@ static void run(void *arg)
         ble_addr_t addr;
         if (device == NULL && now_doing != NESP_KEYBOARD_FAILED && !forgetting && bonded(&addr)) {
             /* Until a key wakes it, or keyboard_poll calls the wait off. */
+            int64_t left_ms = EAGER_MS - (now - started_at) / 1000;
+            if (left_ms > 1000) {
+                esp_ble_hidh_nesp_looking(EAGER_EVERY_MS, EAGER_WINDOW_MS, (int32_t)left_ms);
+            } else {
+                esp_ble_hidh_nesp_looking(LOOK_EVERY_MS, LOOK_WINDOW_MS, LOOK_MS);
+            }
             esp_hidh_dev_t *opened = open(addr);
             if (opened != NULL) {
                 device = opened;
+                if (!have_layout) {
+                    keep_layout(opened);    /* one paired before layouts were kept */
+                }
                 set_connected(true);
                 ESP_LOGI(TAG, "the paired keyboard is connected");
             }

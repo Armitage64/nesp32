@@ -193,9 +193,10 @@ over restarts of Mesen and the bridge (`--data`, above), unless
 `BRIDGE_DATA = false` or the bridge was started by hand with no `--data`.
 
 **Scroll Lock** or **End** turns typing mode on and off (`TYPING_KEYS`).
-On a Mac, which has neither, **Fn and Right Arrow** is End. Mesen shows
-typing mode at the bottom of the screen, with a word when no keyboard is
-paired or the program asks for none. In typing mode every key goes to
+On a Mac, which has neither, **Fn and Right Arrow** is End. Mesen says so
+for a moment when typing mode goes on or off, and in typing mode puts a
+word at the bottom of the screen when no keyboard is paired or the
+program asks for none. In typing mode every key goes to
 the nesp32, and none to controller 1 or to the nesp32's buttons; the
 cartridge's programs take the arrows, Enter and Escape as the
 controller's buttons anyway (PROTOCOL.md, KBD). `PAD_WHILE_TYPING = true`
