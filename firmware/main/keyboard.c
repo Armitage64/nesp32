@@ -82,6 +82,7 @@
 #define REPEAT_DELAY_MS 500
 #define REPEAT_EVERY_MS 40
 #define PAIR_TRIES 3                /* a connection to a keyboard being paired, each up to 5 s */
+#define LISTEN_MS 1500              /* between them, what is heard of it */
 /* How the paired keyboard is looked for while it sleeps: for EAGER_MS after
  * Bluetooth turns on, when a ROM that wants keys has just started and a key
  * is likely to be pressed, half the time; then 10%, which leaves Wi-Fi most
@@ -129,6 +130,10 @@
 #define ENCRYPTED BIT3
 
 static const char *TAG = "keyboard";
+
+/* BLE_HCI_ADV_RPT_EVTYPE_*, for the log. */
+static const char *const ADVERTISING[8] = {"to connect", "directed", "to be scanned",
+                                           "not to connect", "a scan's answer", "?", "?", "?"};
 
 /* Each usage from USAGE_A to USAGE_SLASH, and with Shift. Caps Lock is for
  * the letters alone. */
@@ -464,6 +469,9 @@ static int scan_event(struct ble_gap_event *event, void *arg)
         one = &heard[heard_count++];
         memset(one, 0, sizeof(*one));
         one->addr = disc->addr;
+        ESP_LOGI(TAG, "heard a keyboard at %02x:%02x:%02x:%02x:%02x:%02x (type %u), advertising %s",
+                 disc->addr.val[5], disc->addr.val[4], disc->addr.val[3], disc->addr.val[2],
+                 disc->addr.val[1], disc->addr.val[0], disc->addr.type, ADVERTISING[disc->event_type & 7]);
     }
     one->shown.rssi = disc->rssi;
     if (fields.name != NULL) {
@@ -726,6 +734,55 @@ static bool kept_after_pairing(esp_hidh_dev_t *opened, const nesp_keyboard_t *sh
     return logitech;
 }
 
+/* What a short scan hears of one keyboard, for the log: whether one whose
+ * pairing failed still advertises, and how. */
+static ble_addr_t listened;
+static uint8_t listened_count;
+static uint8_t listened_kinds;      /* a bit for each kind of advertising heard */
+static int8_t listened_rssi;
+
+static int listen_event(struct ble_gap_event *event, void *arg)
+{
+    (void)arg;
+    if (event->type == BLE_GAP_EVENT_DISC_COMPLETE) {
+        xEventGroupSetBits(happened, SCANNED);
+    } else if (event->type == BLE_GAP_EVENT_DISC
+               && ble_addr_cmp(&event->disc.addr, &listened) == 0) {
+        listened_count++;
+        listened_kinds |= (uint8_t)(1u << (event->disc.event_type & 7));
+        listened_rssi = event->disc.rssi;
+    }
+    return 0;
+}
+
+static void listen_for(const ble_addr_t *addr)
+{
+    uint8_t own;
+    listened = *addr;
+    listened_count = 0;
+    listened_kinds = 0;
+    xEventGroupClearBits(happened, SCANNED);
+    struct ble_gap_disc_params params = {.filter_duplicates = 0, .passive = 1};
+    if (ble_hs_id_infer_auto(0, &own) != 0
+        || ble_gap_disc(own, LISTEN_MS, &params, listen_event, NULL) != 0) {
+        return;
+    }
+    xEventGroupWaitBits(happened, SCANNED, pdTRUE, pdFALSE, pdMS_TO_TICKS(LISTEN_MS * 2));
+    if (listened_count == 0) {
+        ESP_LOGW(TAG, "in %d ms the keyboard was not heard", LISTEN_MS);
+        return;
+    }
+    char kinds[80] = "";
+    for (int kind = 0; kind < 5; kind++) {
+        if ((listened_kinds & (1u << kind)) != 0) {
+            strlcat(kinds, kinds[0] != 0 ? ", " : "", sizeof(kinds));
+            strlcat(kinds, ADVERTISING[kind], sizeof(kinds));
+        }
+    }
+    ESP_LOGI(TAG, "in %d ms the keyboard was heard %u times (rssi %d), advertising %s",
+             LISTEN_MS, listened_count, listened_rssi, kinds);
+}
+
 static void pair(int index)
 {
     seen_t one;
@@ -755,6 +812,9 @@ static void pair(int index)
         disconnect();
         ble_store_clear();
         opened = NULL;
+        if (tries < PAIR_TRIES) {
+            listen_for(&one.addr);
+        }
     }
     if (opened == NULL) {
         ESP_LOGW(TAG, "the pairing failed");
@@ -825,15 +885,13 @@ static void run(void *arg)
             set_connected(false);
         }
         if (scanning) {
-            radio_bluetooth_first(true);
             scan();
-            radio_bluetooth_first(false);
             continue;
         }
         if (pairing >= 0) {
-            radio_bluetooth_first(true);
+            radio_pause_wifi(true);
             pair(pairing);
-            radio_bluetooth_first(false);
+            radio_pause_wifi(false);
             continue;
         }
         ble_addr_t addr;

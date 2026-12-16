@@ -282,14 +282,19 @@ tried):
   read took 30 to 75 ms even at 15 ms;
 - the keyboard's layout is kept in NVS from the first connection on, so
   that it is not read again (`components/esp_hid`); forgetting the keyboard
-  forgets it. Built, not yet tried;
+  forgets it. Its keys were then on 1.2 to 1.4 s after it connected, twice;
+- a paired keyboard is connected to at the short interval from the first
+  packet, not only once it is connected. Built, not yet tried;
 - for 10 s after Bluetooth turns on, a sleeping keyboard is looked for half
   the time, and then 10% of it as before;
 - a pairing tries up to three times, each connection given 5 s, where it
   had one try of 30 s. Tried once: all three failed, and a scan and
   pairing straight after connected in 0.2 s, at the same address;
-- Wi-Fi is in modem sleep while a keyboard is looked for in Setup or
-  paired, so that Bluetooth has more of the radio;
+- Wi-Fi leaves its network while a keyboard is paired, so that Bluetooth
+  has the radio, and joins it again after (modem sleep, tried first, did
+  not keep the three tries above from failing);
+- between pairing tries, a scan of 1.5 s says whether the keyboard is
+  still heard and how it advertises;
 - the log says how long each step took: looking, reading the services,
   turning the reports on, and the first report after.
 

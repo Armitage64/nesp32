@@ -21,8 +21,9 @@ Most are since Wi-Fi shares the radio with Bluetooth:
   parameters look all the time. One being paired is looked for all the
   time (at 10% an MX Keys S was missed half the time, and the pairing
   failed), for 5 s, so that `keyboard.c` can try again.
-- A connection is made at 30 to 50 ms, asks for 7.5 to 15 ms at once
-  for reading the keyboard's services (some hundred reads and writes, each
+- A connection to a keyboard being paired is made at 30 to 50 ms, and
+  asks for 7.5 to 15 ms at once; one to a keyboard paired is made at 7.5
+  to 15 ms. That is for reading the keyboard's services (some hundred reads and writes, each
   an interval or two), and goes back to 30 to 50 ms, with the latency the
   keyboard asked for, once its reports are on. A keyboard that asks for a
   shorter interval than that after then has 30 to 50 ms, and the
@@ -36,7 +37,9 @@ Most are since Wi-Fi shares the radio with Bluetooth:
   handles, its names and IDs) is given as bytes to keep
   (`esp_ble_hidh_nesp_layout`), and one kept is given back
   (`esp_ble_hidh_nesp_use_layout`): the keyboard is then opened with no
-  reading of its services, which took an MX Keys S 3.3 to 3.5 s.
+  reading of its services, which took an MX Keys S 3.3 to 3.5 s: its
+  keys were then on 1.2 to 1.4 s after it connected, where they had been
+  3.8 s.
   `firmware/main/keyboard.c` keeps it in NVS from the pairing, and forgets
   it with the keyboard. A bonded keyboard keeps its handles; one whose
   firmware is updated may not, and is paired again.

@@ -1587,8 +1587,12 @@ esp_hidh_dev_t *esp_ble_hidh_dev_open(uint8_t *bda, uint8_t address_type)
     struct ble_gap_conn_params conn_params = {
         .scan_itvl = BLE_GAP_SCAN_ITVL_MS(s_look_interval_ms),
         .scan_window = BLE_GAP_SCAN_WIN_MS(s_look_window_ms),
-        .itvl_min = BLE_GAP_INITIAL_CONN_ITVL_MIN,
-        .itvl_max = BLE_GAP_INITIAL_CONN_ITVL_MAX,
+        /* A paired device connected to again is at the short interval
+         * from the first: its encryption and its reports' turning on are
+         * then the shorter too. One being paired is made at 30 to 50 ms
+         * (NULL), which loses fewer of its first packets to Wi-Fi. */
+        .itvl_min = FAST_ITVL_MIN,
+        .itvl_max = FAST_ITVL_MAX,
         .latency = BLE_GAP_INITIAL_CONN_LATENCY,
         .supervision_timeout = BLE_GAP_INITIAL_SUPERVISION_TIMEOUT,
         .min_ce_len = BLE_GAP_INITIAL_CONN_MIN_CE_LEN,
