@@ -844,6 +844,36 @@ static int listen_event(struct ble_gap_event *event, void *arg)
     return 0;
 }
 
+/* NimBLE's own, not in its public headers: one HCI command, and its
+ * answer. */
+int ble_hs_hci_cmd_tx(uint16_t opcode, const void *cmd, uint8_t cmd_len, void *rsp,
+                      uint8_t rsp_len);
+
+/* A connection the controller made and NimBLE's host never heard of, let
+ * go of. A pairing that fails leaves the keyboard silent until it is put in
+ * pairing mode again, as if it were connected; NimBLE's host passes over a
+ * connection's completing in some cases without a word. Each handle the
+ * controller might have given one is asked to disconnect: one it knows is
+ * let go of (and said in the log), and the rest are an error. */
+static void let_go_unknown(void)
+{
+    for (uint16_t handle = 0; handle < 4; handle++) {
+        struct ble_gap_conn_desc desc;
+        if (ble_gap_conn_find(handle, &desc) == 0) {
+            continue;               /* the host's own */
+        }
+        uint8_t cmd[3] = {(uint8_t)handle, (uint8_t)(handle >> 8), BLE_ERR_REM_USER_CONN_TERM};
+        int rc = ble_hs_hci_cmd_tx(BLE_HCI_OP(BLE_HCI_OGF_LINK_CTRL, BLE_HCI_OCF_DISCONNECT_CMD),
+                                   cmd, sizeof(cmd), NULL, 0);
+        if (rc == 0) {
+            ESP_LOGW(TAG, "a connection the host did not know of, handle %u, was let go of",
+                     handle);
+        } else {
+            ESP_LOGD(TAG, "handle %u: %d", handle, rc);
+        }
+    }
+}
+
 static void kinds_said(uint8_t kinds, char *out, size_t size)
 {
     out[0] = 0;
@@ -921,6 +951,7 @@ static void pair(int index)
         disconnect();
         ble_store_clear();
         opened = NULL;
+        let_go_unknown();
         if (tries < PAIR_TRIES) {
             listen_for(&one.addr);
         }
