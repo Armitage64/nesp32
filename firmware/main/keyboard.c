@@ -791,18 +791,68 @@ static uint8_t listened_count;
 static uint8_t listened_kinds;      /* a bit for each kind of advertising heard */
 static int8_t listened_rssi;
 
+/* And everything else it hears, for the log: the keyboard may be
+ * advertising from another address (its last, to the host it was bonded
+ * with), which says nothing of being a keyboard. */
+#define OTHERS_MAX 12
+typedef struct {
+    ble_addr_t addr;
+    uint8_t kinds;
+    int8_t rssi;
+    uint8_t direct_type;            /* to whom a directed advertisement was */
+    uint8_t direct[6];
+} other_t;
+static other_t others[OTHERS_MAX];
+static uint8_t others_count;
+
 static int listen_event(struct ble_gap_event *event, void *arg)
 {
     (void)arg;
     if (event->type == BLE_GAP_EVENT_DISC_COMPLETE) {
         xEventGroupSetBits(happened, SCANNED);
-    } else if (event->type == BLE_GAP_EVENT_DISC
-               && ble_addr_cmp(&event->disc.addr, &listened) == 0) {
+        return 0;
+    }
+    if (event->type != BLE_GAP_EVENT_DISC) {
+        return 0;
+    }
+    const struct ble_gap_disc_desc *disc = &event->disc;
+    if (ble_addr_cmp(&disc->addr, &listened) == 0) {
         listened_count++;
-        listened_kinds |= (uint8_t)(1u << (event->disc.event_type & 7));
-        listened_rssi = event->disc.rssi;
+        listened_kinds |= (uint8_t)(1u << (disc->event_type & 7));
+        listened_rssi = disc->rssi;
+        return 0;
+    }
+    other_t *one = NULL;
+    for (uint8_t at = 0; at < others_count; at++) {
+        if (ble_addr_cmp(&others[at].addr, &disc->addr) == 0) {
+            one = &others[at];
+        }
+    }
+    if (one == NULL && others_count < OTHERS_MAX) {
+        one = &others[others_count++];
+        memset(one, 0, sizeof(*one));
+        one->addr = disc->addr;
+    }
+    if (one != NULL) {
+        one->kinds |= (uint8_t)(1u << (disc->event_type & 7));
+        one->rssi = disc->rssi;
+        if (disc->event_type == BLE_HCI_ADV_RPT_EVTYPE_DIR_IND) {
+            one->direct_type = disc->direct_addr.type;
+            memcpy(one->direct, disc->direct_addr.val, 6);
+        }
     }
     return 0;
+}
+
+static void kinds_said(uint8_t kinds, char *out, size_t size)
+{
+    out[0] = 0;
+    for (int kind = 0; kind < 5; kind++) {
+        if ((kinds & (1u << kind)) != 0) {
+            strlcat(out, out[0] != 0 ? ", " : "", size);
+            strlcat(out, ADVERTISING[kind], size);
+        }
+    }
 }
 
 static void listen_for(const ble_addr_t *addr)
@@ -811,6 +861,7 @@ static void listen_for(const ble_addr_t *addr)
     listened = *addr;
     listened_count = 0;
     listened_kinds = 0;
+    others_count = 0;
     xEventGroupClearBits(happened, SCANNED);
     struct ble_gap_disc_params params = {.filter_duplicates = 0, .passive = 1};
     own = own_type();
@@ -818,19 +869,26 @@ static void listen_for(const ble_addr_t *addr)
         return;
     }
     xEventGroupWaitBits(happened, SCANNED, pdTRUE, pdFALSE, pdMS_TO_TICKS(LISTEN_MS * 2));
+    char kinds[80];
     if (listened_count == 0) {
         ESP_LOGW(TAG, "in %d ms the keyboard was not heard", LISTEN_MS);
-        return;
+    } else {
+        kinds_said(listened_kinds, kinds, sizeof(kinds));
+        ESP_LOGI(TAG, "in %d ms the keyboard was heard %u times (rssi %d), advertising %s",
+                 LISTEN_MS, listened_count, listened_rssi, kinds);
     }
-    char kinds[80] = "";
-    for (int kind = 0; kind < 5; kind++) {
-        if ((listened_kinds & (1u << kind)) != 0) {
-            strlcat(kinds, kinds[0] != 0 ? ", " : "", sizeof(kinds));
-            strlcat(kinds, ADVERTISING[kind], sizeof(kinds));
+    for (uint8_t at = 0; at < others_count; at++) {
+        const other_t *one = &others[at];
+        kinds_said(one->kinds, kinds, sizeof(kinds));
+        ESP_LOGI(TAG, "  also heard %02x:%02x:%02x:%02x:%02x:%02x (type %u, rssi %d): %s",
+                 one->addr.val[5], one->addr.val[4], one->addr.val[3], one->addr.val[2],
+                 one->addr.val[1], one->addr.val[0], one->addr.type, one->rssi, kinds);
+        if ((one->kinds & (1u << BLE_HCI_ADV_RPT_EVTYPE_DIR_IND)) != 0) {
+            ESP_LOGI(TAG, "    directed to %02x:%02x:%02x:%02x:%02x:%02x (type %u)",
+                     one->direct[5], one->direct[4], one->direct[3], one->direct[2],
+                     one->direct[1], one->direct[0], one->direct_type);
         }
     }
-    ESP_LOGI(TAG, "in %d ms the keyboard was heard %u times (rssi %d), advertising %s",
-             LISTEN_MS, listened_count, listened_rssi, kinds);
 }
 
 static void pair(int index)
