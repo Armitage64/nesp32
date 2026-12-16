@@ -193,8 +193,9 @@ local function onInputPolled()
   end
 end
 
+-- Typing mode itself is not drawn (a line on the screen hid the programs'
+-- prompts): turning it on or off shows Mesen's message for a moment.
 local function drawTyping()
-  emu.drawString(4, 212, "TYPING (" .. TYPING_KEYS[1] .. ": stop)", 0xFFFFFF, 0x40000080)
   if kbdState ~= KEYBOARD_CONNECTED then
     emu.drawString(4, 222, "No keyboard paired: Setup > Bluetooth", 0xFFFF00, 0x40000000)
   elseif not kbdOn then
