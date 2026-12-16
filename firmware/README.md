@@ -284,7 +284,7 @@ tried):
   that it is not read again (`components/esp_hid`); forgetting the keyboard
   forgets it. Its keys were then on 1.2 to 1.4 s after it connected, twice;
 - a paired keyboard is connected to at the short interval from the first
-  packet, not only once it is connected. Built, not yet tried;
+  packet, not only once it is connected;
 - for 10 s after Bluetooth turns on, a sleeping keyboard is looked for half
   the time, and then 10% of it as before;
 - a pairing tries up to three times, each connection given 5 s, where it
@@ -294,7 +294,20 @@ tried):
   has the radio, and joins it again after (modem sleep, tried first, did
   not keep the three tries above from failing);
 - between pairing tries, a scan of 1.5 s says whether the keyboard is
-  still heard and how it advertises;
+  still heard and how it advertises. Tried: after a failed try the MX
+  Keys S was never heard, so further tries cannot help. Its pairings
+  failed every other time (2 of 5, then and before), each failure right
+  after a pairing the nesp32 had forgotten;
+- so a keyboard is paired from a random address made for that pairing,
+  and connected to from it after, as the keyboard does itself (its
+  address went up by one with each pairing): one that still keeps a bond
+  with the nesp32's old address is paired as by a new host. The nesp32
+  does not send its identity (the public address) when pairing. A keyboard
+  paired before this is connected to from the public address. Built, not
+  yet tried;
+- a paired keyboard connected to at the short interval from the first
+  packet was encrypted 0.12 to 0.16 s after it connected and had its keys
+  on at 0.48 to 0.54 s;
 - the log says how long each step took: looking, reading the services,
   turning the reports on, and the first report after.
 

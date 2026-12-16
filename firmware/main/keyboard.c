@@ -67,6 +67,7 @@
 #define SETTINGS "nesp32"           /* radio.c's and conn.c's too */
 #define SETTING_KEYBOARD "keyboard" /* the paired keyboard's name */
 #define SETTING_LAYOUT "kbdlayout"  /* and its layout (esp_ble_hidh_nesp_layout) */
+#define SETTING_ADDRESS "kbdaddress" /* the nesp32's own address, for that keyboard */
 #define LAYOUT_MAX 2048
 
 #define OFF_MS 2000
@@ -564,6 +565,51 @@ static void forget_layout(void)
     have_layout = false;
 }
 
+/* The nesp32's own Bluetooth address. A keyboard paired is paired from an
+ * address of its own, a random one made for it, and connected to from that
+ * one after: so that a keyboard that was paired with the nesp32 before,
+ * and still keeps that bond when the nesp32 has forgotten it, is paired as
+ * by a new host. Paired again from the same address, an MX Keys S took the
+ * connection and was not heard of again, every other time (the keyboard
+ * takes a new address of its own for each pairing). A keyboard paired
+ * before this has none kept, and is connected to from the public address. */
+static void use_kept_address(void)
+{
+    uint8_t address[6];
+    size_t length = sizeof(address);
+    nvs_handle_t settings;
+    if (nvs_open(SETTINGS, NVS_READONLY, &settings) == ESP_OK) {
+        if (nvs_get_blob(settings, SETTING_ADDRESS, address, &length) == ESP_OK
+            && length == sizeof(address)) {
+            ble_hs_id_set_rnd(address);
+        }
+        nvs_close(settings);
+    }
+}
+
+static void new_address(void)
+{
+    ble_addr_t address;
+    if (ble_hs_id_gen_rnd(0, &address) != 0 || ble_hs_id_set_rnd(address.val) != 0) {
+        return;
+    }
+    nvs_handle_t settings;
+    if (nvs_open(SETTINGS, NVS_READWRITE, &settings) == ESP_OK) {
+        nvs_set_blob(settings, SETTING_ADDRESS, address.val, sizeof(address.val));
+        nvs_commit(settings);
+        nvs_close(settings);
+    }
+    ESP_LOGI(TAG, "a new address for pairing: %02x:%02x:%02x:%02x:%02x:%02x", address.val[5],
+             address.val[4], address.val[3], address.val[2], address.val[1], address.val[0]);
+}
+
+/* The address scans are made from: the one connections are. */
+static uint8_t own_type(void)
+{
+    return ble_hs_id_copy_addr(BLE_ADDR_RANDOM, NULL, NULL) == 0 ? BLE_OWN_ADDR_RANDOM
+                                                                 : BLE_OWN_ADDR_PUBLIC;
+}
+
 /* The bond NimBLE keeps, if it has one. */
 static bool bonded(ble_addr_t *addr)
 {
@@ -607,7 +653,10 @@ static bool start(void)
     ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
     ble_hs_cfg.sm_bonding = 1;
     ble_hs_cfg.sm_mitm = 0;
-    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    /* Not the identity: the keyboard keeps the nesp32 by the address it is
+     * paired from (use_kept_address), and an identity would be the public
+     * one. */
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC;
     ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
     ble_store_config_init();
@@ -619,6 +668,7 @@ static bool start(void)
     ble_addr_t addr;
     bool have = bonded(&addr);
     use_kept_layout();
+    use_kept_address();
     started_at = esp_timer_get_time();
     portENTER_CRITICAL(&lock);
     running = true;
@@ -682,8 +732,8 @@ static void scan(void)
     heard_count = 0;
     xEventGroupClearBits(happened, SCANNED);
     struct ble_gap_disc_params params = {.filter_duplicates = 1};   /* active: names too */
-    if (ble_hs_id_infer_auto(0, &own) == 0
-        && ble_gap_disc(own, SCAN_MS, &params, scan_event, NULL) == 0) {
+    own = own_type();
+    if (ble_gap_disc(own, SCAN_MS, &params, scan_event, NULL) == 0) {
         xEventGroupWaitBits(happened, SCANNED, pdTRUE, pdFALSE, pdMS_TO_TICKS(SCAN_MS * 2));
     }
     /* Strongest first. */
@@ -763,8 +813,8 @@ static void listen_for(const ble_addr_t *addr)
     listened_kinds = 0;
     xEventGroupClearBits(happened, SCANNED);
     struct ble_gap_disc_params params = {.filter_duplicates = 0, .passive = 1};
-    if (ble_hs_id_infer_auto(0, &own) != 0
-        || ble_gap_disc(own, LISTEN_MS, &params, listen_event, NULL) != 0) {
+    own = own_type();
+    if (ble_gap_disc(own, LISTEN_MS, &params, listen_event, NULL) != 0) {
         return;
     }
     xEventGroupWaitBits(happened, SCANNED, pdTRUE, pdFALSE, pdMS_TO_TICKS(LISTEN_MS * 2));
@@ -797,6 +847,7 @@ static void pair(int index)
         return;
     }
     forget();
+    new_address();
     esp_hidh_dev_t *opened = NULL;
     for (int tries = 1; tries <= PAIR_TRIES; tries++) {
         /* A keyboard in pairing mode sometimes takes the connection and

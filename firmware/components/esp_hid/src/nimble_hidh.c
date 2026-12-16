@@ -1560,7 +1560,10 @@ esp_hidh_dev_t *esp_ble_hidh_dev_open(uint8_t *bda, uint8_t address_type)
     ble_addr_t addr;
     uint8_t own_addr_type;
 
-    own_addr_type = 0; // set to public for now
+    /* nesp32: the random address firmware/main/keyboard.c sets for each
+     * keyboard it pairs, if it has set one, else the public one. */
+    own_addr_type = ble_hs_id_copy_addr(BLE_ADDR_RANDOM, NULL, NULL) == 0 ? BLE_OWN_ADDR_RANDOM
+                                                                           : BLE_OWN_ADDR_PUBLIC;
     esp_hidh_dev_t *dev = esp_hidh_dev_malloc();
     if (dev == NULL) {
         ESP_LOGE(TAG, "malloc esp_hidh_dev_t failed");
