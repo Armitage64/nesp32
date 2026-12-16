@@ -20,7 +20,7 @@ Most are since Wi-Fi shares the radio with Bluetooth:
   the time for 10 s after Bluetooth turns on, then 10%), where NimBLE's own
   parameters look all the time. One being paired is looked for all the
   time (at 10% an MX Keys S was missed half the time, and the pairing
-  failed), for 5 s, so that `keyboard.c` can try again.
+  failed), for 5 s: one that has not connected by then has failed.
 - A connection to a keyboard being paired is made at 30 to 50 ms, and
   asks for 7.5 to 15 ms at once; one to a keyboard paired is made at 7.5
   to 15 ms. That is for reading the keyboard's services (some hundred reads and writes, each

@@ -296,11 +296,10 @@ heard again until it is put in pairing mode once more. None of these
 changed it: Wi-Fi in modem sleep, or off its network; a new random address
 of the nesp32's own for each pairing; restarting the keyboard, or the
 nesp32, between forgetting and pairing; asking the controller to drop
-connections the host did not know of. So a try is given 5 s, and after a
-failed one the nesp32 waits up to 30 s for the keyboard to advertise again
-and tries once more: holding its pairing button again is enough, with no
-new scan (up to three tries). Setup does not yet say to. That wait is
-built and not yet tried on hardware.
+connections the host did not know of; trying again, or waiting up to 30
+s for the keyboard to advertise again and trying then. So a pairing is
+one try of 5 s, where it had 30: one that fails says so at once, and the
+next, from Setup's scan again, works.
 
 ESP-IDF 5.5.5's NimBLE HID host (and 6.0.3's) never turned on a
 keyboard's reports, so nothing typed arrived: `components/esp_hid` has

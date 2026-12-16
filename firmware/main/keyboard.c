@@ -80,9 +80,6 @@
 #define TASK_PRIORITY 2
 #define REPEAT_DELAY_MS 500
 #define REPEAT_EVERY_MS 40
-#define PAIR_TRIES 3                /* a connection to a keyboard being paired, each up to 5 s */
-#define COME_BACK_MS 30000          /* after one fails, its advertising is waited for this long */
-#define LISTEN_MS 1000              /* in pieces of this, between which a ROM may call it off */
 /* How the paired keyboard is looked for while it sleeps: for EAGER_MS after
  * Bluetooth turns on, when a ROM that wants keys has just started and a key
  * is likely to be pressed, half the time; then 10%, which leaves Wi-Fi most
@@ -734,67 +731,6 @@ static bool kept_after_pairing(esp_hidh_dev_t *opened, const nesp_keyboard_t *sh
     return logitech;
 }
 
-/* Whether a passive scan hears this keyboard advertise, within LISTEN_MS. */
-static ble_addr_t listened;
-static bool listened_to;
-
-static int listen_event(struct ble_gap_event *event, void *arg)
-{
-    (void)arg;
-    if (event->type == BLE_GAP_EVENT_DISC_COMPLETE) {
-        xEventGroupSetBits(happened, SCANNED);
-    } else if (event->type == BLE_GAP_EVENT_DISC
-               && ble_addr_cmp(&event->disc.addr, &listened) == 0) {
-        listened_to = true;
-        xEventGroupSetBits(happened, SCANNED);
-    }
-    return 0;
-}
-
-static bool heard_from(const ble_addr_t *addr)
-{
-    uint8_t own;
-    listened = *addr;
-    listened_to = false;
-    xEventGroupClearBits(happened, SCANNED);
-    struct ble_gap_disc_params params = {.filter_duplicates = 0, .passive = 1};
-    if (ble_hs_id_infer_auto(0, &own) != 0
-        || ble_gap_disc(own, LISTEN_MS, &params, listen_event, NULL) != 0) {
-        vTaskDelay(pdMS_TO_TICKS(LISTEN_MS));
-        return false;
-    }
-    xEventGroupWaitBits(happened, SCANNED, pdTRUE, pdFALSE, pdMS_TO_TICKS(LISTEN_MS * 2));
-    if (ble_gap_disc_active()) {
-        ble_gap_disc_cancel();      /* heard: no need of the rest */
-    }
-    return listened_to;
-}
-
-/* After a pairing try fails, the keyboard is waited for to advertise again,
- * for COME_BACK_MS, or until a ROM no longer wants Bluetooth. An MX Keys S
- * failed to pair every other time: it took the connection and was not heard
- * again until put in pairing mode once more, whatever the nesp32 did (a new
- * address of its own, Wi-Fi off its network, Bluetooth or the keyboard
- * restarted). Put in pairing mode again, it paired at once. */
-static bool wanted(int64_t now);
-
-static bool came_back(const ble_addr_t *addr)
-{
-    for (int waited = 0; waited < COME_BACK_MS; waited += LISTEN_MS) {
-        portENTER_CRITICAL(&lock);
-        bool on = wanted(esp_timer_get_time());
-        portEXIT_CRITICAL(&lock);
-        if (!on) {
-            return false;
-        }
-        if (heard_from(addr)) {
-            ESP_LOGI(TAG, "the keyboard is in pairing mode again");
-            return true;
-        }
-    }
-    return false;
-}
-
 static void pair(int index)
 {
     seen_t one;
@@ -809,24 +745,17 @@ static void pair(int index)
         return;
     }
     forget();
-    esp_hidh_dev_t *opened = NULL;
-    for (int tries = 1; tries <= PAIR_TRIES; tries++) {
-        ESP_LOGI(TAG, "pairing with %.*s, try %d", one.shown.name_len, one.shown.name, tries);
-        opened = open(one.addr);
-        if (opened != NULL && (xEventGroupGetBits(happened) & ENCRYPTED) != 0) {
-            break;
-        }
-        ESP_LOGW(TAG, "try %d at pairing failed", tries);
+    /* One try, of 5 s (components/esp_hid): an MX Keys S fails to pair
+     * every other time, taking the connection and then not heard of until
+     * it is put in pairing mode again (firmware/README.md), so trying
+     * again, or waiting for it to advertise again, does not help. */
+    ESP_LOGI(TAG, "pairing with %.*s", one.shown.name_len, one.shown.name);
+    esp_hidh_dev_t *opened = open(one.addr);
+    if (opened == NULL || (xEventGroupGetBits(happened) & ENCRYPTED) == 0) {
+        ESP_LOGW(TAG, "the pairing failed");
         device = opened;
         disconnect();
         ble_store_clear();
-        opened = NULL;
-        if (tries == PAIR_TRIES || !came_back(&one.addr)) {
-            break;
-        }
-    }
-    if (opened == NULL) {
-        ESP_LOGW(TAG, "the pairing failed");
         set_doing(NESP_KEYBOARD_FAILED);
         return;
     }

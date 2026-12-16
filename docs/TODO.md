@@ -64,9 +64,8 @@ on it. Each program in `apps/` keeps its own list in its README.
   pairing after one the nesp32 forgot fails, the next works. The keyboard
   takes the connection and NimBLE never hears it was made; what was ruled
   out is in [the firmware](../firmware/README.md), "A Bluetooth keyboard".
-  The firmware now waits for the keyboard to be put in pairing mode again
-  and tries once more (built, not yet tried); Setup should say to hold
-  its pairing button again. Left to try: the controller's own HCI log,
+  A pairing is one try of 5 s, so a failure is said at once; Setup could
+  say to put the keyboard in pairing mode and pair again. Left to try: the controller's own HCI log,
   ESP-IDF 6.0.3's controller, and whether a PC sees the same.
 
 ## Not started
