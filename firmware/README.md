@@ -1,6 +1,6 @@
 # The nesp32's firmware
 
-ESP-IDF 5.x and M5Unified, for an M5StickC Plus2 (`esp32`) or an M5StickS3
+ESP-IDF 6.x and M5Unified, for an M5StickC Plus2 (`esp32`) or an M5StickS3
 (`esp32s3`). One image serves every ROM: the ROM says which services it
 needs (`../docs/PROTOCOL.md`).
 
@@ -12,23 +12,24 @@ radio station played for long runs, and network games between two
 consoles. Each program's README has what was seen with it. What is still
 to do is in [`../docs/TODO.md`](../docs/TODO.md).
 
-With ESP-IDF 5.5.5 the image is about 1.78 MB of the 2 MB slot for a
-StickS3 (1,868,048 bytes, 2026-12-15), Bluetooth and NESterm's SSH
-included, and 1.26 MB for a StickC Plus2, with no warnings from this
-project's code. SSH is some 180 KB of the S3's: wolfCrypt about 114 KB,
-wolfSSH about 56 KB. With ESP-IDF 6.0.3 the S3's was about 47 KB more
-(1,913,456 bytes, before the SSH log's additions).
+The image is about 1.85 MB of the 2 MB slot for a StickS3
+(1,942,960 bytes, 2026-12-17), Bluetooth and NESterm's SSH included,
+built with ESP-IDF 6.1.1, and 1.29 MB for a StickC Plus2 (1,350,480
+bytes), built with 6.0.3, with no warnings from this project's code. SSH
+is some 170 KB of the S3's: wolfCrypt about 113 KB, wolfSSH about 55 KB.
 
 The S3's builds need the wolfSSL and wolfSSH submodules
 (`git submodule update --init third_party/wolfssl third_party/wolfssh`).
 
 Building it needs [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/get-started/)
-5.1 or later, installed for both chips (`install.sh esp32,esp32s3`; the
+6.0 or later, installed for both chips (`install.sh esp32,esp32s3`; the
 core tools are enough, without `--enable-pytest` or the others).
 `deploy.sh` uses the ESP-IDF that `IDF_PATH` points to or, with it not
 set, `~/esp/esp-idf`, or else the latest of `~/.espressif/v*/esp-idf`,
 where Espressif's installer puts it. With two copies, as for trying a new
-release, `IDF_PATH` says which one.
+release, `IDF_PATH` says which one. A StickC Plus2 needs an ESP-IDF older
+than 6.1.1 for now (the releases use 6.0.3): M5GFX doesn't build for it
+with 6.1.1 (m5stack/M5GFX#425).
 
 Each board has its own build directory, since the two have different chips:
 
@@ -94,7 +95,7 @@ since the component manager keeps the sources' dates: delete
 | `main/store.c` | the files: a FAT filing system in the `storage` partition, the jukebox's tracks in it, and Family BASIC's programs (TAPE) in `basic` |
 | `main/usb.c` | a StickS3 as a USB drive of those files, when the setup ROM asks |
 | `main/keyboard.c` | a StickS3's Bluetooth keyboard, under KBD: on while a ROM uses it, pairing, and what is typed ("A Bluetooth keyboard", below) |
-| `components/esp_hid` | ESP-IDF's HID host, with a fix to it from ESP-IDF's master that the keyboard needs ([its README](components/esp_hid/README.md)) |
+| `components/esp_hid` | ESP-IDF 6.1.1's HID host with nesp32's changes for the keyboard ([its README](components/esp_hid/README.md)) |
 | `main/radio.c` | Wi-Fi, its worker task, and the hardware as the services see it |
 | `main/fetch.c` | one HTTPS GET at a time, in a task of its own, handed to a service as it arrives |
 | `main/spike.c` | not part of the firmware: a measurement of decoding a radio station, built with `-D NESP_SPIKE=1` ("The radio", below) |
@@ -313,9 +314,10 @@ s for the keyboard to advertise again and trying then. So a pairing is
 one try of 5 s, where it had 30: one that fails says so at once, and the
 next, from Setup's scan again, has always worked.
 
-ESP-IDF 5.5.5's NimBLE HID host (and 6.0.3's) never turned on a
-keyboard's reports, so nothing typed arrived: `components/esp_hid` has
-ESP-IDF master's fix. Its open waits for each step with no end, so
+ESP-IDF 5.5.5's and 6.0.3's NimBLE HID host never turned on a
+keyboard's reports, so nothing typed arrived. 6.1.1's does, and
+`components/esp_hid` is 6.1.1's with nesp32's changes for Wi-Fi and
+pairing. Its open waits for each step with no end, so
 `keyboard.c` gives the wait for a sleeping keyboard to the main task's
 poll to call off. A keyboard's report is read as its modifiers, an
 unused byte if the report is 8 bytes long (the boot report's layout), and
