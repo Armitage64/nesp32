@@ -7,7 +7,11 @@
 - Contra updated so the host's Konami code (30 lives) carries into an online game, for both players. Both players need the new patch (#122)
 
 ### Firmware
+- NESterm added: a terminal for BBSes and other computers over telnet, SSH or raw TCP, typed on a Bluetooth keyboard. C64 BBSes in PETSCII and colour at 40 columns, ASCII and ANSI at 80. A ROM of its own on the ROMs page; needs a flash cartridge or emulator that supports the MMC5 mapper with CHR RAM, and this release's firmware (#125)
 - Bluetooth keyboard: types about half a second after it wakes and connects, where it took about 10 s, and a pairing that fails says so in 5 s, where it took 30 (#124)
+
+### Protocol
+- TERM: a ROM can be a terminal, the nesp32 sending the characters and PPU writes to draw. Requires this release's firmware (#125)
 
 ## 0.5.0 — 2026-12-06
 
