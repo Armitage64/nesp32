@@ -79,7 +79,7 @@ build directory set up with another (it says to run `idf.py fullclean`).
   whose StickS3 crashed. After a change, delete `build-*/esp-idf/m5stack__*`.
 - A StickS3 build directory from before Bluetooth has it off in its
   `sdkconfig`; the build says to delete `build-esp32s3/sdkconfig`.
-- The image fills about 80% of the StickS3's 2 MiB app slot, built with
+- The image fills about 93% of the StickS3's 2 MiB app slot, built with
   ESP-IDF 6.1.1 (`firmware/README.md` has the figures); watch the size when
   adding a service.
 - Build directories are per checkout and gitignored: an agent worktree

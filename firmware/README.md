@@ -15,9 +15,8 @@ to do is in [`../docs/TODO.md`](../docs/TODO.md).
 The image is about 1.85 MB of the 2 MB slot for a StickS3
 (1,942,960 bytes, 2026-12-17), Bluetooth and NESterm's SSH included,
 built with ESP-IDF 6.1.1, and 1.29 MB for a StickC Plus2 (1,350,480
-bytes), built with 6.0.3, with no warnings from this project's code. By
-upstream's measurement, SSH is some 180 KB of the S3's: wolfCrypt about
-114 KB, wolfSSH about 56 KB.
+bytes), built with 6.0.3, with no warnings from this project's code. SSH
+is some 170 KB of the S3's: wolfCrypt about 113 KB, wolfSSH about 55 KB.
 
 The S3's builds need the wolfSSL and wolfSSH submodules
 (`git submodule update --init third_party/wolfssl third_party/wolfssh`).
