@@ -105,6 +105,52 @@ enum {
     NESP_MAKE_FAILED,               /* it cannot be played */
 };
 
+/* How the terminal reaches a BBS (nesp_term_connect). */
+#define NESP_TERM_TELNET 0
+#define NESP_TERM_RAW 1             /* TCP with nothing on it, for BBSes telnet confuses */
+#define NESP_TERM_SSH 2             /* on a board whose hal has ssh_open */
+#define NESP_TERM_PROTOCOLS 3
+#define NESP_TERM_HOST_MAX 64       /* a host's name, with its 0 */
+#define NESP_TERM_USER_MAX 32       /* an SSH user's name, with its 0 */
+#define NESP_TERM_PASSWORD_MAX 64   /* an answer to a login's prompt, with its 0: never kept */
+#define NESP_TERM_PROMPT_MAX 128    /* a login's prompt, the server's, with its 0 */
+#define NESP_TERM_KEY_SIZE 32       /* an SSH server's key's SHA-256 (its fingerprint) */
+#define NESP_TERM_TYPE_MAX 16       /* a terminal's type, with its 0 */
+
+/* The settings screen's: a connection's settings, as the phone book keeps
+ * them. */
+#define NESP_TERM_BOOK 6            /* entries in the phone book */
+
+typedef struct {
+    char host[NESP_TERM_HOST_MAX];
+    uint16_t port;
+    uint8_t protocol;               /* NESP_TERM_TELNET, _RAW or _SSH */
+    uint8_t emulation;              /* NESP_TERM_PETSCII, _ASCII, _ASCII80 or _ANSI80 */
+    /* SSH's: the server's key once trusted (the first connection's; all
+     * zero, none yet). */
+    bool known;
+    uint8_t key[NESP_TERM_KEY_SIZE];
+} nesp_term_entry_t;
+
+/* All of them, kept over power-off (a file of the nesp32's). */
+typedef struct {
+    nesp_term_entry_t now;          /* as on the settings screen */
+    uint8_t speed;                  /* 0: as fast as the console draws; else a modem's */
+    bool echo;                      /* what is typed shown at once, for servers that do not */
+    bool crlf;                      /* ASCII: Enter sends CR and LF, not CR */
+    uint8_t count;                  /* entries in the book */
+    nesp_term_entry_t book[NESP_TERM_BOOK];
+} nesp_term_settings_t;
+
+/* An SSH session's login (nesp_hal_t's ssh_open). */
+typedef struct {
+    char user[NESP_TERM_USER_MAX];
+    char term[NESP_TERM_TYPE_MAX];  /* the terminal's type, for the server: "ansi" */
+    uint8_t columns, rows;
+    bool known;                     /* a key is trusted: only it is taken */
+    uint8_t key[NESP_TERM_KEY_SIZE];
+} nesp_term_login_t;
+
 typedef struct {
     void *ctx;
     uint8_t (*board)(void *ctx);                    /* NESP_BOARD_* */
@@ -201,6 +247,9 @@ typedef struct {
      * figures a service keeps of how it is going, which its screen has no
      * room for. */
     void (*watch)(void *ctx, const char *text);
+    /* May be NULL. A clock in microseconds, for the watch's figures of how
+     * long a service's work takes. */
+    uint32_t (*now_us)(void *ctx);
     /* One connection to another nesp32, a stream of bytes each way (PEER).
      * None of these waits: the listening, the calling and the sending
      * itself are another task's.
@@ -311,6 +360,47 @@ typedef struct {
     /* The name of the index-th file, in the order the files are listed,
      * into out (max bytes, with its 0). False: there are not that many. */
     bool (*file_name)(void *ctx, uint16_t index, char *out, size_t max);
+    /* All may be NULL: a board that cannot. One TCP connection to a server
+     * by name or address (TERM's, to a BBS). None of these waits: looking
+     * the name up and connecting are another task's.
+     *
+     * How it stands: NESP_TCP_*. */
+    uint8_t (*tcp_state)(void *ctx);
+    /* Connect, in place of whatever connection there was. False: it could
+     * not even be begun. */
+    bool (*tcp_open)(void *ctx, const char *host, uint16_t port);
+    void (*tcp_close)(void *ctx);
+    /* Bytes for the server. Returns how many were taken: none unless the
+     * connection is open, and fewer when there is no room for more. */
+    size_t (*tcp_send)(void *ctx, const uint8_t *data, size_t len);
+    /* Bytes from it, as many as have come and fit. The server's bytes are
+     * read from the network only as fast as they are taken here, so a
+     * server faster than that is held back. What came before the
+     * connection ended can still be read after. */
+    size_t (*tcp_recv)(void *ctx, uint8_t *out, size_t max);
+    /* Either may be NULL: a board that keeps nothing. TERM's settings and
+     * phone book, kept over power-off: the last written, whole. False: none
+     * has been kept. Keeping never waits: the writing is another task's. */
+    bool (*term_settings_last)(void *ctx, nesp_term_settings_t *out);
+    void (*term_settings_keep)(void *ctx, const nesp_term_settings_t *settings);
+    /* All NULL: a board without SSH. Like tcp_open, but the connection is an
+     * SSH session, and tcp_state, _send, _recv and _close are its terminal's:
+     * NESP_TCP_OPEN once logged in, the bytes the terminal's. The login is
+     * copied. */
+    bool (*ssh_open)(void *ctx, const char *host, uint16_t port, const nesp_term_login_t *login);
+    /* While it connects, a prompt of the server's waiting for its answer
+     * (the password's, or keyboard-interactive's own): into out (max
+     * bytes, with its 0), and whether what is typed may be shown. True once
+     * for each prompt, when it is new. The login waits until ssh_answer. */
+    bool (*ssh_prompt)(void *ctx, char *out, size_t max, bool *echo);
+    /* The answer to the prompt, as typed; copied, and wiped once sent. */
+    void (*ssh_answer)(void *ctx, const char *answer);
+    /* The server's key's SHA-256, once the session has had it (and its
+     * signature was good): from the login on, or with NESP_TCP_KEY_CHANGED.
+     * False before. */
+    bool (*ssh_key)(void *ctx, uint8_t *key);
+    /* The terminal's new size, for the server. */
+    void (*ssh_resize)(void *ctx, uint8_t columns, uint8_t rows);
 } nesp_hal_t;
 
 /* A stream of bytes over datagrams (arq.c): what a port needs to carry
@@ -384,6 +474,20 @@ size_t nesp_stun_request(const uint8_t *id, uint8_t *out);
 bool nesp_stun_mapped(const uint8_t *data, size_t len, const uint8_t *id, uint8_t *address,
                       uint16_t *port);
 
+/* A TCP connection to a server (nesp_hal_t's tcp_*). */
+enum {
+    NESP_TCP_NONE,                  /* none asked for, or closed */
+    NESP_TCP_CONNECTING,            /* the name looked up, and connecting */
+    NESP_TCP_OPEN,
+    NESP_TCP_NO_HOST,               /* no such name */
+    NESP_TCP_FAILED,                /* not answered or refused; or dropped once open */
+    NESP_TCP_CLOSED,                /* closed by the server */
+    /* An SSH session's (ssh_open) */
+    NESP_TCP_KEY_CHANGED,           /* the server's key is not the one trusted: not logged in */
+    NESP_TCP_LOGIN_FAILED,          /* the user's name or the password refused */
+    NESP_TCP_SSH_FAILED             /* no algorithms in common, or the protocol broken */
+};
+
 /* A connection to another nesp32, as the hardware has it. */
 enum {
     NESP_CONN_NONE,                 /* none asked for, or closed */
@@ -447,6 +551,371 @@ typedef struct {
     uint16_t length;                /* of the pair, header and all */
     uint8_t pair[NESP_TAPE_PAIR];   /* the pair being sent, or the one found */
 } nesp_tape_t;
+
+/* TERM: NESterm's screen (term.c, apps/nesterm/PLAN.md). The terminal's
+ * 40 by 25 characters, and a copy of what the console's screen holds,
+ * which the batches the console asks for bring it nearer to. */
+#define NESP_TERM_DEMO_TEXT_MAX 32
+#define NESP_TERM_CODES 4           /* characters in a group */
+#define NESP_TERM_LINES (2 * NESP_TERM_ROWS)    /* the terminal's lines kept */
+#define NESP_TERM_WAITING 8192      /* bytes of text waiting for the terminal */
+#define NESP_TERM_RATE_FRAMES 32    /* frames the line's speed is measured over */
+#define NESP_TERM_TIMES 25          /* parts of its work timed for the watch */
+
+/* What the terminal makes of the bytes that come (nesp_term_t's emulation). */
+#define NESP_TERM_PETSCII 0         /* a C64's: its cells are screen codes */
+#define NESP_TERM_ASCII 1           /* CR, LF, BS and FF, and printable ASCII */
+#define NESP_TERM_ASCII80 2         /* the same at 80 columns, in the wide font */
+#define NESP_TERM_ANSI80 3          /* ANSI as BBSes use it, CP437, at 80 columns */
+#define NESP_TERM_EMULATIONS 4
+/* The most columns a line of the terminal has: the wide font's. A
+ * terminal of 40 uses the first 40 of each line. */
+#define NESP_TERM_WIDTH_MAX NESP_TERM_COLUMNS_WIDE
+#define NESP_TERM_ANSI_PARAMS 8     /* an ANSI sequence's numbers kept */
+#define NESP_TERM_ANSWER_MAX 32     /* what the terminal answers the server, waiting to go */
+
+
+/* The connection, as the terminal has it. */
+enum {
+    NESP_TERM_IDLE,                 /* none: the demo and the keys type on the screen */
+    NESP_TERM_CONNECTING,
+    NESP_TERM_ONLINE,
+};
+
+/* Telnet, as NESterm speaks it (telnet.c). */
+#define NESP_TELNET_OPTIONS 32      /* those NESterm has are all below */
+
+typedef struct {
+    uint8_t state;
+    uint8_t verb;
+    bool after_cr;
+    /* Options on at this end and the server's, and those this end has asked
+     * for and not yet heard the answer to. */
+    bool us[NESP_TELNET_OPTIONS];
+    bool them[NESP_TELNET_OPTIONS];
+    bool asked_us[NESP_TELNET_OPTIONS];
+    bool asked_them[NESP_TELNET_OPTIONS];
+    uint8_t sb[32];
+    uint8_t sb_len;
+    uint8_t columns;
+    uint8_t rows;
+    char type[16];                  /* the terminal's, for TTYPE */
+    /* What is to be sent to the server: answers, and requests. */
+    uint8_t reply[128];
+    uint16_t reply_len;
+} nesp_telnet_t;
+
+/* A connection's start: the requests made at once go into reply. */
+void nesp_telnet_begin(nesp_telnet_t *telnet, uint8_t columns, uint8_t rows, const char *type);
+/* The window's new size, sent if the server took NAWS. */
+void nesp_telnet_resize(nesp_telnet_t *telnet, uint8_t columns, uint8_t rows);
+/* A byte from the server: the byte of data it is, or -1 for none. */
+int nesp_telnet_in(nesp_telnet_t *telnet, uint8_t byte);
+/* Data for the server, as telnet sends it, into out (max bytes): how many
+ * of data went, and in *written how many bytes of out they took. */
+size_t nesp_telnet_out(const nesp_telnet_t *telnet, const uint8_t *data, size_t len,
+                       uint8_t *out, size_t max, size_t *written);
+
+#define NESP_TERM_TILE_COLUMNS 30   /* a row of text's tiles: 240 pixels */
+
+/* Where the console's screen stands, besides its tiles and names. */
+typedef struct {
+    uint8_t scroll;                 /* the ring's row at the top of the screen */
+    uint8_t cursor_x;
+    uint8_t cursor_y;
+    uint16_t setup;                 /* bytes of the screen's fixed part sent so far */
+    uint32_t shown;                 /* the line at the top of the console's screen */
+    uint8_t font;                   /* the font it draws groups from (TERM_FONT_*) */
+    /* Its colours: each background palette's three, C64 colours (16:
+     * none, the background's), and each place's palette, by ring row (its
+     * ExRAM byte's top bits). */
+    uint8_t palettes[4][3];
+    uint8_t place_palettes[NESP_TERM_RING][NESP_TERM_TILE_COLUMNS];
+    /* The sprite palettes' three each, the same way: the first's third is
+     * the cursor's white. */
+    uint8_t sprite_palettes[4][3];
+    bool settled;                   /* it has the whole screen; nothing changed since */
+    uint32_t cleared;               /* the terminal's clears it has had (nesp_term_screen_t's) */
+    uint32_t wiped;                 /* and its wipes */
+    /* The frame the cursor's line was last drawn in a batch: taken back
+     * with a batch that did not reach the console, as the rest is. */
+    uint32_t typing_drawn;
+    bool cursor_wide;               /* its cursor's tile is the wide font's, 3 pixels */
+} nesp_term_place_t;
+
+#define NESP_TERM_PLACES (NESP_TERM_RING * NESP_TERM_TILE_COLUMNS)   /* the text's, by ring row */
+
+/* A tile of a page of CHR RAM, as the console has it. */
+typedef struct {
+    uint8_t picture[16];            /* plane 0's 8 rows, then plane 1's */
+    uint16_t uses;                  /* the places and sprites that name it */
+} nesp_term_tile_t;
+
+/* The console's screen, as the batches sent leave it. */
+typedef struct {
+    nesp_term_tile_t tiles[NESP_TERM_PAGES][256];
+    /* Each page's stamp, new each time any of its tiles changes: two copies
+     * of the console with a page's stamp the same have that page the same,
+     * so a copy takes only the pages whose stamps differ (term.c's
+     * copy_console). Everything from here on is copied whole. */
+    uint32_t page_stamps[NESP_TERM_PAGES];
+    uint8_t names[NESP_TERM_RING][NESP_TERM_TILE_COLUMNS];  /* the text's, by ring row */
+    /* Each ring row's: a key of what it was drawn from when it was last
+     * whole (0: not whole), so that it is not looked at again until
+     * something of it changes. */
+    uint32_t done[NESP_TERM_RING];
+    uint32_t sprites_done[NESP_TERM_RING];   /* the same, of each row's sprites */
+    /* The colour sprites, slots TERM_SPRITE_FIRST on, as OAM has them: Y
+     * ($FF: hidden), tile (of TERM_SPRITE_PAGE, held), attributes, X. */
+    uint8_t sprites[NESP_TERM_SPRITES][4];
+    nesp_term_place_t at;
+} nesp_term_console_t;
+
+/* A line's pixels counted: for each of its tiles, the left and right
+ * character's colour and lit pixels; kept with what they were counted
+ * from, and a stamp new each time they are counted. */
+typedef struct {
+    bool valid;
+    bool menu;
+    uint8_t font;
+    uint32_t line;
+    uint32_t stamp;
+    uint8_t codes[NESP_TERM_WIDTH_MAX];
+    uint8_t colours[NESP_TERM_WIDTH_MAX];
+    uint8_t raw[NESP_TERM_WIDTH_MAX];   /* the terminal's colour bytes, as they were */
+    uint8_t colour[NESP_TERM_TILE_COLUMNS][2];
+    uint8_t count[NESP_TERM_TILE_COLUMNS][2];
+} nesp_term_counted_t;
+
+typedef struct {
+    nesp_term_console_t console;
+    nesp_term_console_t before;     /* as it was before the last batch: to make it again smaller */
+    nesp_term_console_t unprepared; /* as it was before the batch made ahead, if there is one */
+    /* The terminal. A line is a row of codes: a character, with
+     * NESP_TERM_REVERSED for reversed. The lines on the screen are top to
+     * top + 24, and the screen's worth before them is kept too, for a
+     * console behind; line n in cells[n % NESP_TERM_LINES]. */
+    uint8_t cells[NESP_TERM_LINES][NESP_TERM_WIDTH_MAX];
+    /* Each cell's colour: PETSCII's a C64's, 0 to 15; ANSI's its
+     * foreground (0 to 15, bold the bright eight) and background (0 to 7)
+     * << 4 (term.c's ANSI_*). */
+    uint8_t colours[NESP_TERM_LINES][NESP_TERM_WIDTH_MAX];
+    uint32_t top;
+    /* Clears of the screen so far, and the line at the top at the last: the
+     * console's screen is cleared when it shows that line, before what
+     * came after the clear is drawn. */
+    uint32_t clears;
+    uint32_t clear_top;
+    /* Wipes: the settings screen opened or closed, the console's screen
+     * blanked at once, as a clear's is, before the other is drawn. */
+    uint32_t wipes;
+    /* The page after a clear, held back (the clear itself shown) while its
+     * text is still coming: its colours are chosen from all of it, not
+     * from its first lines and then again, the drawn text changing colour. */
+    bool holding;
+    /* The frame (WRITES's count) now, and when the cursor's line was last
+     * drawn; and whether it waits to be drawn again. */
+    uint32_t frame;
+    bool typing_waits;
+    uint8_t row;                    /* the cursor */
+    uint8_t column;
+    uint8_t emulation;              /* NESP_TERM_*: what the cells' codes are */
+    /* The settings screen, when it shows in place of the terminal's: its
+     * cells, the font's codes as they are, and its cursor, if any. The
+     * terminal takes nothing while it shows. */
+    bool menu_on;
+    bool menu_cursor;
+    uint8_t menu_row;
+    uint8_t menu_column;
+    uint8_t menu_cells[NESP_TERM_ROWS][NESP_TERM_COLUMNS];
+    /* PETSCII's: the character set (on a C64, the whole screen's), and
+     * whether it may be changed; what comes is reversed; the colour of
+     * what comes, 0 to 15, kept for when there is colour. */
+    bool lower;
+    bool locked;
+    bool reversed;
+    uint8_t colour;
+    /* ANSI's: a sequence part way (term.c's ANSI_*), its numbers so far, and
+     * its private mark ('?' and the like, 0 for none); what comes is drawn
+     * in (ANSI's attributes: colours, bold, reversed); the cursor kept (ESC
+     * 7, CSI s); a character put in the last column, the cursor waiting
+     * there for the next to wrap. And what the terminal answers the server
+     * (where its cursor is, what it is), for the connection to send. */
+    uint8_t ansi_state;
+    uint8_t ansi_count;
+    uint8_t ansi_private;
+    uint16_t ansi_params[NESP_TERM_ANSI_PARAMS];
+    uint8_t ansi_attr;
+    uint8_t ansi_last;              /* the last character drawn, for CSI b's repeat */
+    uint8_t saved_row;
+    uint8_t saved_column;
+    uint8_t saved_attr;
+    bool wrap_waits;
+    uint8_t answer[NESP_TERM_ANSWER_MAX];
+    uint8_t answer_len;
+    /* Text that has come and not yet gone to the terminal: it goes only
+     * as far as the lines kept for the console reach, so that the console
+     * shows every line, however far behind. */
+    uint8_t waiting[NESP_TERM_WAITING];
+    uint16_t waiting_from;
+    uint16_t waiting_count;
+    /* The colours' working: each place's lit pixels by colour, and which
+     * colours it has. */
+    uint8_t tally[NESP_TERM_PLACES][16];
+    uint16_t present[NESP_TERM_PLACES];
+    /* The palettes' search: the places with anything lit, by number, and
+     * the pixels each of the four palettes shows right in each. */
+    uint16_t search_lit[NESP_TERM_PLACES];
+    uint8_t search_shows[NESP_TERM_PLACES][4];
+    /* The look-ahead: the page the console shows as the text waiting
+     * (held back by the Speed setting) will leave it, as far as the next
+     * clear, scroll or change of the character set; the background
+     * palettes are chosen from it, so that what is drawn does not change
+     * colour as the rest of the page comes. On (ahead_on) only when there
+     * is text waiting and the console shows the terminal's screen. Made
+     * again when what it was made from changes (ahead_key), or, if it took
+     * all the text waiting (ahead_to_end), when more comes (fed). */
+    uint8_t ahead_cells[NESP_TERM_ROWS][NESP_TERM_COLUMNS];
+    uint8_t ahead_colours[NESP_TERM_ROWS][NESP_TERM_COLUMNS];
+    bool ahead_on;
+    bool ahead_made;
+    bool ahead_to_end;
+    uint32_t ahead_key;
+    uint32_t ahead_view_key;        /* a key of the page it makes */
+    uint32_t ahead_fed;
+    uint32_t fed;                   /* bytes fed to the terminal, in all */
+    /* The terminal's text, kept while the look-ahead plays the waiting
+     * text over it. */
+    uint8_t ahead_keep_cells[NESP_TERM_LINES][NESP_TERM_WIDTH_MAX];
+    uint8_t ahead_keep_colours[NESP_TERM_LINES][NESP_TERM_WIDTH_MAX];
+    /* The last colours chosen, and a key of what they were chosen from. */
+    uint32_t colour_key;
+    uint8_t colour_palettes[4][3];
+    uint8_t colour_place_palettes[NESP_TERM_RING][NESP_TERM_TILE_COLUMNS];
+    uint32_t tiles_short;           /* places that wanted a tile, and a page had none */
+    /* The sprites' working: each shown tile's two characters' pixels its
+     * place's palette lacks, by colour and count (0: none); the sprite
+     * palettes chosen, and a key of what from; and the sprite each tile is
+     * to have (its sprite palette + 1, 0 for none). */
+    nesp_term_counted_t counted[NESP_TERM_RING];    /* by ring row */
+    uint32_t stamps;
+    uint8_t residue_colour[NESP_TERM_ROWS][NESP_TERM_TILE_COLUMNS][2];
+    uint8_t residue_count[NESP_TERM_ROWS][NESP_TERM_TILE_COLUMNS][2];
+    uint32_t sprite_key;
+    uint8_t sprite_palettes[4][3];
+    uint8_t sprite_want[NESP_TERM_ROWS][NESP_TERM_TILE_COLUMNS];
+    uint16_t sprite_lit[NESP_TERM_ROWS * NESP_TERM_TILE_COLUMNS];   /* the choosing's lists */
+    uint16_t sprite_base[NESP_TERM_ROWS * NESP_TERM_TILE_COLUMNS];
+    /* Each tile on the list's two sides: its colour as a set (0: none),
+     * and its count. */
+    uint16_t sprite_side_set[NESP_TERM_ROWS * NESP_TERM_TILE_COLUMNS][2];
+    uint8_t sprite_side_count[NESP_TERM_ROWS * NESP_TERM_TILE_COLUMNS][2];
+    uint16_t sprite_picks[NESP_TERM_ROWS * NESP_TERM_TILE_COLUMNS][3];
+} nesp_term_screen_t;
+
+typedef struct {
+    const nesp_hal_t *hal;
+    nesp_term_screen_t *screen;     /* allocated at the first hello that asks for TERM */
+    uint8_t sent;                   /* the last batch's number */
+    uint8_t batch_len;
+    uint8_t batch_work;             /* of the console's vblank it takes, in tiles */
+    uint8_t batch[1 + NESP_TERM_ROOM_MAX];
+    /* The next batch, made ahead in a tick (after a reply, the console asks
+     * for no more until its next frame), for the room and work the last
+     * WRITES asked for: so that WRITES has only to send it. */
+    bool prepared;
+    uint8_t prepared_len;
+    uint8_t prepared_room;
+    uint8_t prepared_work;          /* what it takes */
+    uint8_t prepared_batch[NESP_TERM_ROOM_MAX];
+    uint8_t asked_room;             /* the last WRITES's */
+    uint8_t asked_work;
+    /* Frames, counted by WRITES (the console asks once a frame): when text
+     * last came, and when the last clear was put on the screen. */
+    uint32_t frames;
+    /* For the watch: since its last line, WRITES asked, the last batch sent
+     * again, asked for again smaller, and a batch made when asked. */
+    bool ticked;                    /* a tick since the last WRITES: a board's, batches made in them */
+    uint32_t asks;
+    uint32_t agains;
+    uint32_t smallers;
+    uint32_t made_asked;
+    /* For the watch, on a board with a clock: since its last line, the
+     * slowest of each part of TERM's work in microseconds (term.c's
+     * TIME_*), and its ticks over TERM_TICK_LONG_US. */
+    uint32_t slowest[NESP_TERM_TIMES];
+    uint32_t ticks_long;
+    uint32_t heard_frame;
+    uint32_t held_from;
+    uint32_t clears_seen;
+    bool hold_on;
+    /* Bytes of text that came in each of the last frames, by frame % this:
+     * how fast the line is. */
+    uint16_t came[NESP_TERM_RATE_FRAMES];
+    /* Text that types itself, for trying the screen with nothing behind it:
+     * so many characters a second, 0 for none. */
+    uint16_t demo_rate;
+    uint16_t demo_first;            /* the rate a hello starts it at */
+    uint8_t emulation;              /* NESP_TERM_*, for the screen made at a hello */
+    /* The connection to a BBS. What is to be sent waits in out until the
+     * hal takes it. */
+    uint8_t link;                   /* NESP_TERM_IDLE, _CONNECTING, _ONLINE */
+    uint8_t protocol;               /* NESP_TERM_TELNET, _RAW or _SSH */
+    char host[NESP_TERM_HOST_MAX];
+    uint16_t port;
+    /* What is typed at the terminal for an SSH login, before the session
+     * is the terminal's: the user's name if the settings have none
+     * (TERM_ANSWER_USER, at each login), or the answer to the server's prompt
+     * (TERM_ANSWER_SERVER), shown or as *. Wiped once taken or given up. */
+    uint8_t answering;
+    bool answer_echo;
+    char answer[NESP_TERM_PASSWORD_MAX];
+    nesp_telnet_t telnet;
+    uint8_t out[256];
+    uint16_t out_len;
+    /* The settings screen (term.c, "the settings screen"). */
+    nesp_term_settings_t settings;
+    bool settings_read;             /* from the nesp32's file, at the first tick */
+    bool settings_changed;          /* since they were last written */
+    bool menu_first;                /* the settings screen opens at a hello */
+    uint8_t menu_item;              /* the line chosen */
+    char menu_said[NESP_TERM_COLUMNS + 1];      /* a line of news at its foot */
+    uint8_t pad;                    /* controller 1's buttons, from WRITES */
+    uint8_t pad_seen;               /* as the last tick saw them */
+    /* The display speed: characters the terminal may take now. */
+    uint32_t allowance;
+    uint32_t allowed_ms;
+    uint32_t demo_at;               /* characters of the demo typed */
+    uint32_t demo_ms;               /* when it last typed */
+    bool demo_started;
+    /* For the log. */
+    uint32_t batches;
+    uint32_t bytes;
+    uint32_t watched_ms;
+} nesp_term_t;
+
+/* Characters for the terminal, as a connection would bring them: how many
+ * it took, all of them unless more than nesp_term_room. */
+size_t nesp_term_feed(nesp_term_t *term, const uint8_t *data, size_t len);
+
+/* How many characters nesp_term_feed takes now: what a connection reads. */
+size_t nesp_term_room(const nesp_term_t *term);
+
+/* Connect to a BBS, in place of any connection: false if it cannot even
+ * be begun (no screen yet, no network on this board, a name too long). The
+ * demo stops. What happens is said on the screen. */
+bool nesp_term_connect(nesp_term_t *term, const char *host, uint16_t port, uint8_t protocol);
+/* The same by SSH, logging in as user, the server's prompts (its
+ * password's) asked at the terminal; key is the server's key's SHA-256 if
+ * one is trusted, else NULL (the first connection's is trusted, and kept
+ * in the settings). */
+bool nesp_term_connect_ssh(nesp_term_t *term, const char *host, uint16_t port,
+                           const char *user, const uint8_t *key);
+void nesp_term_hang_up(nesp_term_t *term);
+
+/* A key from KBD (printable ASCII or NESP_KEY_*), with Ctrl or Alt, as a
+ * C64's keyboard would send it in PETSCII: 0 for none. */
+uint8_t nesp_term_petscii_key(uint8_t key, bool ctrl, bool alt);
 
 /* WIKI: an article from Wikipedia, as lines the console asks for by number
  * (wiki.c). */
@@ -1076,8 +1545,9 @@ typedef struct {
     nesp_kbd_t kbd;
     nesp_http_t http;
     nesp_tape_t tape;
+    nesp_term_t term;
     nesp_kept_t kept;
-    nesp_service_t services[14];
+    nesp_service_t services[15];
 } nesp_stick_t;
 
 void nesp_stick_init(nesp_stick_t *stick, const nesp_hal_t *hal);
@@ -1104,6 +1574,7 @@ void nesp_net_service(nesp_service_t *service, nesp_net_t *net, const nesp_hal_t
 void nesp_diag_service(nesp_service_t *service, nesp_diag_t *diag, nesp_link_t *link);
 void nesp_kbd_service(nesp_service_t *service, nesp_kbd_t *kbd, const nesp_hal_t *hal);
 void nesp_tape_service(nesp_service_t *service, nesp_tape_t *tape, const nesp_hal_t *hal);
+void nesp_term_service(nesp_service_t *service, nesp_term_t *term, const nesp_hal_t *hal);
 void nesp_wiki_service(nesp_service_t *service, nesp_wiki_t *wiki, const nesp_hal_t *hal);
 void nesp_raw_service(nesp_service_t *service, nesp_raw_t *raw, nesp_link_t *link,
                       const nesp_hal_t *hal);

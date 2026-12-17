@@ -4,7 +4,7 @@
 #
 # It tags the commit v and VERSION's number, builds the three firmwares
 # (the two Sticks' and a generic ESP32-S3's) and the cartridge from it (so
-# each says it is that release, not -dev), attaches them to a GitHub release with CHANGELOG.md's notes for it, and
+# each says it is that release, not -dev), and NESterm, attaches them to a GitHub release with CHANGELOG.md's notes for it, and
 # then puts them on the web site (web.yml). A version such as 0.3.0-rc.1
 # is a pre-release: it is built and attached, and the site keeps the last
 # release.
@@ -39,8 +39,12 @@ jobs:
           fetch-depth: 0
           submodules: false
 
-      - name: Fetch the nes-radar submodule
-        run: git submodule update --init --depth 1 third_party/nes-radar
+      # nes-radar for the cartridge; wolfSSL and wolfSSH for the S3's
+      # firmware (NESterm's SSH, firmware/components/nesp_ssh).
+      - name: Fetch the submodules the release builds from
+        run: >-
+          git submodule update --init --depth 1
+          third_party/nes-radar third_party/wolfssl third_party/wolfssh
 
       - name: Read VERSION
         id: version
@@ -129,8 +133,9 @@ jobs:
       - name: Test
         run: make test CC=clang
 
-      - name: Build the cartridge
-        run: make cart CC=clang
+      # And NESterm, which is not on it (an MMC5): the ROMs page has both.
+      - name: Build the cartridge and NESterm
+        run: make cart nesterm CC=clang
 
       - name: Attach them to a GitHub release
         run: |

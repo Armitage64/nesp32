@@ -2,19 +2,26 @@
 """Put together the nesp32's web site: the product page, and the page that
 flashes a nesp32 from a browser.
 
-    tools/gen_web.py build/web build/nesp32.nes     this tree's own builds
+    tools/gen_web.py build/web build/nesp32.nes build/nesterm.nes
+                                                    this tree's own builds
     tools/gen_web.py build/web --release DIR        a release's, as the web
                                                     site has them
 
 The site's firmware and cartridge are the latest release's, from its GitHub
 release: DIR holds what release.yml attached to it (nesp32-X.Y.Z.nes,
-nesp32-s3-X.Y.Z.zip, nesp32-plus2-X.Y.Z.zip, nesp32-s3-generic-X.Y.Z.zip)
+nesp32-nesterm-X.Y.Z.nes, nesp32-s3-X.Y.Z.zip, nesp32-plus2-X.Y.Z.zip, nesp32-s3-generic-X.Y.Z.zip)
 and release.json, which web.yml writes (gh release view --json tagName,publishedAt,url). The pages
 and the ROM patches are this tree's, so they go up without a release.
 
     index.html            web/product/index.html, as it is
     style.css             web/style.css, which the pages use
-    nesp32.nes            the cartridge, which the product page links to
+    nesp32.nes            the cartridge
+    nesterm.nes           NESterm, the terminal: not on the cartridge (an
+                          MMC5). A release from before NESterm has none, and
+                          the ROMs page then says it comes with the next one.
+    roms/index.html       web/roms/index.html, the ROMs page, which the
+                          product page links to: the cartridge and NESterm
+                          to download
     patches/index.html    web/patches/index.html, the ROM patches page: each
                           game's patch, the release of the game it is applied
                           to, and how
@@ -39,8 +46,8 @@ cover the `nvs` partition between them, and writing it would take the
 nesp32's saved networks with every update.
 
 Without --release, the firmware has to have been built first
-(firmware/deploy.sh build), and the cartridge (make cart; make web does
-that itself), and the site says it is this tree's version (0.2.0-dev).
+(firmware/deploy.sh build), and the cartridge and NESterm (make cart and
+make nesterm; make web does both itself), and the site says it is this tree's version (0.2.0-dev).
 """
 
 import hashlib
@@ -73,7 +80,8 @@ PICTURES = [("cart-menu.png", "docs/cart-menu.png"),
             ("weather.png", "apps/weather/docs/screen.png"),
             ("npr-news.png", "apps/npr/docs/screen-news.png"),
             ("radar.png", "apps/nes-radar/docs/scope.png"),
-            ("bluesky.png", "apps/bluesky/docs/screen-splash.png")]
+            ("bluesky.png", "apps/bluesky/docs/screen-splash.png"),
+            ("nesterm.png", "apps/nesterm/docs/settings.png")]
 
 # (the manifest it is in, ESP Web Tools' name for the chip, the build's
 # directory, a prefix for its files). The flash page asks how the nesp32 is
@@ -175,6 +183,47 @@ def write_patches_page(out, firmware, release, versions):
     page(source, os.path.join(directory, "index.html"), marks, fill)
 
 
+# The ROMs page's downloads, as the site names them.
+ROMS = ["nesp32.nes", "nesterm.nes"]
+
+
+def write_roms_page(out, roms, versions, fill):
+    """The ROMs page, out/roms/index.html: the cartridge and NESterm, which
+    are beside the product page (out/), each with its size. A ROM that may
+    be missing (NESterm, from a release made before it) has its button
+    between <!-- name --> and <!-- /name -->, with <!-- name: else ... -->
+    in it: the button stays if the ROM is in `roms`, and otherwise the
+    else's text takes its place, saying it comes with the next release.
+    The page is to link to every ROM in ROMS, and to no other."""
+    source = os.path.join(WEB, "roms", "index.html")
+    with open(source) as f:
+        text = f.read()
+    linked = set(re.findall(r'href="\.\./([^"/]+\.nes)"', text))
+    if linked != set(ROMS):
+        sys.exit("web/roms/index.html links to %s; ROMS in tools/gen_web.py has %s."
+                 % (", ".join(sorted(linked)) or "no ROM", ", ".join(ROMS)))
+    fill = dict(fill)
+    for name in ROMS:
+        have = name in roms
+        if have:
+            fill["{size:%s}" % name] = size(os.path.getsize(os.path.join(out, name)))
+        pattern = r"<!-- %s -->(.*?)<!-- %s: else (.*?) -->(.*?)<!-- /%s -->" % (
+            (re.escape(name),) * 3)
+        text, count = re.subn(
+            pattern, lambda m: m.group(1) + m.group(3) if have else m.group(2), text, flags=re.S)
+        if count != 1 and not have:
+            sys.exit("web/roms/index.html has no <!-- %s: else ... --> for a release "
+                     "without it." % name)
+    directory = os.path.join(out, "roms")
+    os.makedirs(directory, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False) as f:
+        f.write(text)
+    try:
+        page(f.name, os.path.join(directory, "index.html"), versions, fill)
+    finally:
+        os.unlink(f.name)
+
+
 def build(family, directory, prefix, out):
     """Copy one board's files to `out` and return its entry in the manifest."""
     with open(os.path.join(directory, "flasher_args.json")) as f:
@@ -211,12 +260,18 @@ def page(source, target, versions, fill):
 
 
 def released(directory, unpacked):
-    """A release's cartridge, each board's firmware's directory (unpacked
-    from its zip), and its number, day and notes."""
+    """A release's cartridge, its NESterm (None, from a release before it),
+    each board's firmware's directory (unpacked from its zip), and its
+    number, day and notes."""
     with open(os.path.join(directory, "release.json")) as f:
         about = json.load(f)
     number = about["tagName"].lstrip("v")
     cart = os.path.join(directory, "nesp32-%s.nes" % number)
+    nesterm = os.path.join(directory, "nesp32-nesterm-%s.nes" % number)
+    if not os.path.exists(nesterm):
+        print("%s has no NESterm: the ROMs page says it comes with the next release"
+              % about["tagName"])
+        nesterm = None
     builds = []
     for manifest, family, _, prefix in BOARDS:
         place = os.path.join(unpacked, prefix)
@@ -229,20 +284,22 @@ def released(directory, unpacked):
         with zipfile.ZipFile(packed) as z:
             z.extractall(place)
         builds.append((manifest, family, place, prefix))
-    return cart, builds, {"version": number, "date": about["publishedAt"][:10],
+    return cart, nesterm, builds, {"version": number, "date": about["publishedAt"][:10],
                           "notes": about["url"]}
 
 
-def main(out, cart=None, release=None):
+def main(out, cart=None, nesterm=None, release=None):
     unpacked = tempfile.TemporaryDirectory()
     if release:
-        cart, boards, about = released(release, unpacked.name)
+        cart, nesterm, boards, about = released(release, unpacked.name)
     else:
         boards = BOARDS
         about = {"version": version.text(), "date": date(),
                  "notes": "https://github.com/Armitage64/nesp32/blob/main/CHANGELOG.md"}
     if not os.path.exists(cart):
         sys.exit("No cartridge at %s: run make cart first." % os.path.relpath(cart))
+    if not release and not os.path.exists(nesterm):
+        sys.exit("No NESterm at %s: run make nesterm first." % os.path.relpath(nesterm))
     flash = os.path.join(out, "flash")
     os.makedirs(flash, exist_ok=True)
     os.makedirs(os.path.join(out, "img"), exist_ok=True)
@@ -272,6 +329,10 @@ def main(out, cart=None, release=None):
             f.write("\n")
     shutil.copyfile(os.path.join(WEB, "style.css"), os.path.join(out, "style.css"))
     shutil.copyfile(cart, os.path.join(out, "nesp32.nes"))
+    roms = ["nesp32.nes"]
+    if nesterm:
+        shutil.copyfile(nesterm, os.path.join(out, "nesterm.nes"))
+        roms.append("nesterm.nes")
     for name, path in PICTURES:
         shutil.copyfile(os.path.join(ROOT, path), os.path.join(out, "img", name))
     taken = {name for name, _ in PICTURES}
@@ -284,7 +345,7 @@ def main(out, cart=None, release=None):
     if not os.path.exists(os.path.join(out, "img", "logo.png")):
         sys.exit("No logo at web/img/logo.png.")
     # The pages last, since they name the files by what is in them.
-    files = ["style.css", "nesp32.nes"] + ["img/" + name for name in os.listdir(
+    files = ["style.css"] + roms + ["img/" + name for name in os.listdir(
         os.path.join(out, "img"))]
     versions = {name: fingerprint(os.path.join(out, name)) for name in files}
     fill = {"{version}": about["version"], "{notes}": about["notes"]}
@@ -292,15 +353,16 @@ def main(out, cart=None, release=None):
     os.makedirs(os.path.join(out, "log"), exist_ok=True)
     page(os.path.join(WEB, "log", "index.html"), os.path.join(out, "log", "index.html"), versions, fill)
     page(os.path.join(WEB, "product", "index.html"), os.path.join(out, "index.html"), versions, fill)
+    write_roms_page(out, roms, versions, fill)
     write_patches_page(out, about["version"], release, versions)
     unpacked.cleanup()
     print("%s: nesp32 %s, %s" % (os.path.relpath(out), manifest["version"], manifest["date"]))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3:
-        main(sys.argv[1], cart=sys.argv[2])
-    elif len(sys.argv) == 4 and sys.argv[2] == "--release":
+    if len(sys.argv) == 4 and sys.argv[2] == "--release":
         main(sys.argv[1], release=sys.argv[3])
+    elif len(sys.argv) == 4:
+        main(sys.argv[1], cart=sys.argv[2], nesterm=sys.argv[3])
     else:
         sys.exit(__doc__)

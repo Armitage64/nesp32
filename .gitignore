@@ -1,6 +1,6 @@
 # Build output
 build/
-roms/
+/roms/
 *.nes
 *.o
 *.dbg

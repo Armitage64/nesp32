@@ -202,6 +202,11 @@ SAVE = 0x01             # an id, PAIR, LENGTH (2): the pair sent kept as a file'
 FIND = 0x02             # an id, TYPE, PAIR, then a name or none: a file's PAIR-th pair, or how it is going
 GET = 0x03              # AT (2), COUNT: bytes of the pair found, from AT on
 
+[services.TERM]
+id = 0x18
+[services.TERM.ops]
+WRITES = 0x00           # APPLIED, ROOM, WORK: the batch after APPLIED, of up to ROOM bytes and WORK (apps/nesterm)
+
 [enums.WIFI]            # the state of the Stick's Wi-Fi
 NONE = 0                # no network has been set up
 IDLE = 1                # one is saved, and the Stick is not on it
@@ -574,3 +579,71 @@ PEER_DUMP_BYTES = 2048  # bytes of a console's RAM that DUMP takes: $0000-$07FF
 PEER_DUMP_LINE = 64     # of them to a line of the log
 PEER_DUMP_EVERY_MS = 100    # between two lines of it
 PEER_SAVE_MAX = 8192    # the longest save PEER copies
+# TERM: NESterm's screen (apps/nesterm/PLAN.md). 40 by 25 characters of 6 by 8
+# pixels in a ring of nametable rows, on an MMC5 with 32 KB of CHR RAM in its
+# extended attributes' mode: each place of the nametable has its 4 KB page of
+# tiles and its palette in ExRAM. A ring row's page is fixed: its row over
+# TERM_PAGE_ROWS.
+TERM_COLUMNS = 40
+TERM_COLUMNS_WIDE = 80  # at TERM_FONT_WIDE: 80 characters of 3 by 8
+TERM_ROWS = 25
+TERM_RING = 30          # nametable rows in the ring: the text's and the border's
+TERM_TOP = 2            # border rows above the text
+TERM_PAGE_ROWS = 4      # ring rows a page of tiles serves: 120 places, of its 255 tiles
+TERM_PAGES = 8
+TERM_SPRITE_PAGE = 7    # the sprites' tiles' page, at $1000; ring rows 28 and 29 share it
+TERM_ROOM_MAX = 64      # the most a WRITES reply carries after its batch's number
+TERM_GROUPS = 10        # groups of 4 characters a line has: each is 3 tiles, 24 pixels
+# WORK: what a batch's writes take of the console's vblank, in tiles drawn. A
+# group is 1 for its names and 1 for each tile it draws; a copy or a copy down
+# 1 for every TERM_WORK_COPY bytes or part of them; a fill 1 for every
+# TERM_WORK_FILL; a step TERM_WORK_STEP; the scroll, the cursor and the font
+# nothing.
+TERM_WORK_COPY = 10
+TERM_WORK_FILL = 16
+TERM_WORK_STEP = 4
+# A batch's runs, by their first byte (a PPU address's high byte is under $40):
+TERM_RUN_COPY = 0x00    # | high byte; low byte, COUNT, then COUNT bytes, a byte to each address
+TERM_RUN_DOWN = 0x40    # | high byte; the same, a nametable column: each 32 after the last
+TERM_RUN_FILL = 0x80    # | high byte; low byte, COUNT, then one byte for all of them
+TERM_RUN_SCROLL = 0xC0  # then the ring's row at the top of the screen
+TERM_RUN_CURSOR = 0xC1  # then the cursor sprite's X and Y (Y $FF: none)
+TERM_RUN_GROUP = 0xC2   # then the ring row (| TERM_SECOND, | TERM_TILES_ONLY), the first group,
+                        # COUNT, then TERM_GROUP_BYTES a group: its 4 codes, then for each of its
+                        # 3 tiles a tile number (its name) and how to draw it (TERM_HOW_*)
+TERM_RUN_FONT = 0xC3    # then the font the groups after it are drawn from (TERM_FONT_*)
+TERM_RUN_STEP = 0xC4    # then the ring's row at the top of the screen, one on: the row leaving
+                        # the top has its names cleared
+TERM_RUN_SPRITE = 0xC6  # then a sprite's slot (TERM_SPRITE_FIRST on) and its 4 OAM bytes: Y,
+                        # tile, attributes, X. Taken into the console's sprites as the batch
+                        # is made ready, shown with its writes. A step moves the colour
+                        # sprites up 8 pixels, and hides those it takes above the text
+TERM_RUN_SPRITES_OFF = 0xC7     # every colour sprite hidden (a clear)
+TERM_RUN_EXRAM = 0xC8   # then a ring row, its first column (0 to 29), COUNT, and COUNT bytes of
+                        # ExRAM for its places: page, | palette << 6. Written while the screen
+                        # is drawn (ExRAM takes no writes in the vblank), in the top border's
+                        # lines of the frame whose vblank makes the batch's other writes
+TERM_SPRITE_FIRST = 1   # the colour sprites' first slot: the cursor is 0
+TERM_SPRITES = 63       # colour sprites: tiles of the text in colours their place's palette lacks
+TERM_SPRITES_A_ROW = 7  # the most on a row of text (a line has 8: the cursor besides)
+TERM_SECOND = 0x80      # a group run's row: its tiles are the sprites', in TERM_SPRITE_PAGE at $1000
+TERM_TILES_ONLY = 0x40  # and: only its tiles drawn, its names not written (a sprite's tile)
+TERM_GROUP_BYTES = 10
+TERM_CODES_WIDE = 8     # a group's characters at TERM_FONT_WIDE: 8 of 3 pixels in its 3 tiles
+TERM_GROUP_WIDE_BYTES = 15  # a group at TERM_FONT_WIDE: its 8 codes, a byte with bit n set if
+                        # code n is reversed, then its 3 tiles' numbers and hows. A wide
+                        # tile is in one colour: its how's LEFT_0 and LEFT_1 are its planes
+# How a group's tile is drawn: its left character's pixels and its right one's,
+# each in plane 0, plane 1, both (palette colour 3) or neither; and whether to
+# draw it at all (a tile the table has already is only named).
+TERM_HOW_LEFT_0 = 0x01
+TERM_HOW_LEFT_1 = 0x02
+TERM_HOW_RIGHT_0 = 0x04
+TERM_HOW_RIGHT_1 = 0x08
+TERM_HOW_DRAW = 0x80
+TERM_FONT_UPPER = 0     # PETSCII's upper case and graphics, by C64 screen code
+TERM_FONT_LOWER = 1     # PETSCII's lower and upper case
+TERM_FONT_ASCII = 2     # ASCII: the settings screen's, and the ASCII terminal's at 40 columns
+TERM_FONT_WIDE = 3      # CP437 in 3 by 8, 256 characters: 80 columns, groups of TERM_CODES_WIDE
+TERM_REVERSED = 0x80    # a code's bit: the character reversed
+TERM_CURSOR_TILE = 0xFF # of TERM_SPRITE_PAGE
