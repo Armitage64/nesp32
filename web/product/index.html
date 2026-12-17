@@ -14,7 +14,7 @@
 
   <div class="actions">
     <a class="button" href="flash/">Install firmware</a>
-    <a class="button" href="nesp32.nes" download>Download cartridge</a>
+    <a class="button" href="roms/">Download ROMs</a>
     <a class="button" href="patches/">ROM patches</a>
     <a class="button quiet" href="https://github.com/Armitage64/nesp32">Project on GitHub</a>
   </div>
@@ -32,6 +32,7 @@
       <img src="img/npr-news.png" alt="NESradio with what is playing" width="512" height="480">
       <img src="img/radar.png" alt="NES Radar's scope" width="768" height="720">
       <img src="img/bluesky.png" alt="Bluesky's splash, after ConnectedNES" width="512" height="480">
+      <img src="img/nesterm.png" alt="NESterm's settings and phone book" width="512" height="480">
     </div>
     <figcaption></figcaption>
     <div class="controls">
@@ -54,15 +55,15 @@
 
   <li>A custom hat plugs into the GPIO header at the bottom of the device and connects to controller port 2 of the NES.</li>
 
-  <li>Extensible firmware provides an API that any cartridge-based software can interface with. A setup program allows the Wi-Fi and USB storage to be configured from the NES itself.</li>
-
   <li>Bluetooth (BLE) keyboard support for programs with text entry.</li>
+
+  <li>Extensible firmware provides an API that any cartridge-based software can interface with. A setup program allows the Wi-Fi, Bluetooth, and USB storage to be configured from the NES itself.</li>
 
   <li>The NESP32 grew out of <a href="https://github.com/k6lcm/nes-radar">NES Radar</a> and <a href="https://github.com/hxlnt/connectedNES">connectedNES</a>, projects that first explored the use of the NES controller port as a data link.</li>
 
   <li><b>NTSC and PAL are supported<sup>2</sup>. A flashcart like the Everdrive N8 is required.</b></li>
   </ul>
-  <sup>1</sup> The M5 StickC-Plus2 is also fully supported or you can use a generic ESP32 without a screen.
+  <sup>1</sup> The M5 StickC-Plus2 is partially supported or you can use a generic ESP32-S3 without a screen.
   <br>
   <sup>2</sup> Online play requires two consoles from the same region. Some European consoles <a href=https://github.com/Armitage64/nesp32/blob/main/docs/USER_GUIDE.md#which-consoles-work>are not compatible</a>.
 
@@ -75,16 +76,18 @@
     <div class="card"><h3>NESpedia</h3>
       <p>A Wikipedia reader: search and read articles directly on the console.</p></div>
     <div class="card"><h3>Jukebox</h3>
-      <p>Play NES music in VGM/VGZ format and PCM audio at up to 20kHz through the
+      <p>Search and play NES game music from the Internet or your own VGM/VGZ files. Supports digital PCM audio at up to 23kHz through the
         console's own sound chip.</p></div>
     <div class="card"><h3>NES Radar</h3>
       <p>Live air traffic around any airport, on a radar scope drawn by the console.</p></div>
     <div class="card"><h3>NESradio</h3>
-      <p>Live radio from NPR, KEXP, BBC World Service and more on a radio dial, with the song that's playing.</p></div>
+      <p>Live radio from NPR, KEXP, BBC World Service and more with song metadata.</p></div>
     <div class="card"><h3>Weather</h3>
-      <p>Current conditions and a 5-day forecast for your US zip code, with pictures.</p></div>
+      <p>Current conditions and a 5-day forecast for any location worldwide with pictoral icons.</p></div>
     <div class="card"><h3>Bluesky</h3>
       <p>Read the latest posts from your favorite Bluesky accounts, after ConnectedNES.</p></div>
+    <div class="card"><h3>NESterm</h3>
+      <p>Call BBSes and remote systems with Telnet or SSH. Supports PETSCII color graphics in 40 columns and ANSI in 80.</p></div>
     <div class="card"><h3>Family BASIC</h3>
       <p>Family BASIC V3 using a Bluetooth keyboard. Save and load programs to the NESP32 instead of cassette!</p></div>
     <div class="card"><h3>Setup</h3>
@@ -101,8 +104,8 @@
       <li><strong>Install the NESP32</strong> from the
         <a href="flash/">firmware</a> page right from your browser.</li>
 
-      <li><strong>Get the </strong> <a href="nesp32.nes" download>
-        Cartridge ROM</a>. Use it with a flash cart or MiSTer FPGA w/SNAC adapter.</li>
+      <li><strong>Get the </strong><a href="roms/">ROMs</a>: the cartridge, and NESterm,
+        the terminal. Use them with a flash cart or MiSTer FPGA w/SNAC adapter.</li>
 
       <li><strong>Get the </strong><a href="patches/">ROM patches</a> and apply
         them to your original copies of the game software using a BPS patcher.</li>
@@ -133,7 +136,7 @@
 
   <footer>
     <a href="flash/">Firmware</a> &middot;
-    <a href="nesp32.nes" download>ROM</a> &middot;
+    <a href="roms/">ROMs</a> &middot;
     <a href="https://github.com/Armitage64/nesp32">GitHub</a> &middot;
     <a href="https://github.com/Armitage64/nesp32/blob/main/docs/WIRING.md">Wiring</a> &middot;
     <a href="https://github.com/Armitage64/nesp32/blob/main/docs/PROTOCOL.md">Protocol</a>

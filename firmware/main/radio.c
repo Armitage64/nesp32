@@ -32,7 +32,9 @@
 
 #include "board.h"
 #include "conn.h"
+#include "client.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "fetch.h"
 #include "make.h"
 #include "keyboard.h"
@@ -50,12 +52,14 @@
 static const char *TAG = "radio";
 
 typedef enum { ORDER_SCAN, ORDER_JOIN, ORDER_FORGET, ORDER_AIRPORT, ORDER_PLACE,
-               ORDER_SCREEN, ORDER_FAVORITES, ORDER_REGION, ORDER_DUMP } order_kind_t;
+               ORDER_SCREEN, ORDER_FAVORITES, ORDER_REGION, ORDER_DUMP,
+               ORDER_TERM } order_kind_t;
 #define SETTINGS "nesp32"           /* conn.c's too */
 #define SETTING_AIRPORT "airport"
 #define SETTING_ZIP "zip"           /* WEATHER's zip code, from before PLACE: zip_v1_t */
 #define SETTING_PLACE "wxplace"     /* WEATHER's place, a nesp_weather_place_t */
 #define SETTING_FAVORITES "bsky"    /* BSKY's favorites, a nesp_bsky_favorites_t */
+#define SETTING_TERM "term"         /* TERM's settings and phone book, a nesp_term_settings_t */
 #define SETTING_SCREEN "screen"     /* NESP_SCREEN_UPRIGHT or _FLIPPED */
 #define SETTING_REGION "region"     /* NESP_REGION_*: the console's clock last settled on */
 #define SETTING_DUMP_HEAD "dumphead"  /* PEER's last whole DUMP: its nesp_dump_head_t */
@@ -93,6 +97,8 @@ static nesp_weather_place_t place;          /* under lock */
 static bool have_place;                     /* under lock */
 static nesp_bsky_favorites_t favorites;     /* under lock */
 static bool have_favorites;                 /* under lock */
+static nesp_term_settings_t term_settings;  /* under lock */
+static bool have_term_settings;             /* under lock */
 static nesp_dump_head_t dump_head;          /* under lock */
 static uint8_t dump_ram[NESP_PEER_DUMP_BYTES];  /* under lock */
 static bool have_dump;                      /* under lock */
@@ -256,6 +262,12 @@ static void hal_app(void *ctx, const char *id, uint8_t version)
 /* Memory for something big. From the PSRAM if the board has it; a piece
  * small enough not to starve Wi-Fi and TLS may come from the chip's own. */
 #define INTERNAL_MOST (64 * 1024)
+
+static uint32_t hal_now_us(void *ctx)
+{
+    (void)ctx;
+    return (uint32_t)esp_timer_get_time();
+}
 
 static void hal_watch(void *ctx, const char *text)
 {
@@ -547,6 +559,29 @@ static void hal_dump_keep(void *ctx, const nesp_dump_head_t *head, const uint8_t
     xQueueSend(orders, &order, 0);  /* the flash is the worker's to write */
 }
 
+static bool hal_term_settings_last(void *ctx, nesp_term_settings_t *out)
+{
+    (void)ctx;
+    portENTER_CRITICAL(&lock);
+    bool have = have_term_settings;
+    if (have) {
+        *out = term_settings;
+    }
+    portEXIT_CRITICAL(&lock);
+    return have;
+}
+
+static void hal_term_settings_keep(void *ctx, const nesp_term_settings_t *settings)
+{
+    (void)ctx;
+    order_t order = {.kind = ORDER_TERM};
+    portENTER_CRITICAL(&lock);
+    term_settings = *settings;
+    have_term_settings = true;
+    portEXIT_CRITICAL(&lock);
+    xQueueSend(orders, &order, 0);  /* the flash is the worker's to write */
+}
+
 static void hal_favorites_keep(void *ctx, const nesp_bsky_favorites_t *list)
 {
     (void)ctx;
@@ -627,6 +662,19 @@ static void do_order(order_t *order)
         portEXIT_CRITICAL(&lock);
         if (nvs_open(SETTINGS, NVS_READWRITE, &settings) == ESP_OK) {
             nvs_set_blob(settings, SETTING_FAVORITES, &kept, sizeof(kept));
+            nvs_commit(settings);
+            nvs_close(settings);
+        }
+        break;
+    }
+    case ORDER_TERM: {
+        static nesp_term_settings_t kept;   /* static, as the favorites are */
+        nvs_handle_t settings;
+        portENTER_CRITICAL(&lock);
+        kept = term_settings;
+        portEXIT_CRITICAL(&lock);
+        if (nvs_open(SETTINGS, NVS_READWRITE, &settings) == ESP_OK) {
+            nvs_set_blob(settings, SETTING_TERM, &kept, sizeof(kept));
             nvs_commit(settings);
             nvs_close(settings);
         }
@@ -771,6 +819,9 @@ void radio_settings(void)
         size = sizeof(favorites);
         have_favorites = nvs_get_blob(settings, SETTING_FAVORITES, &favorites, &size) == ESP_OK
                          && size == sizeof(favorites);
+        size = sizeof(term_settings);
+        have_term_settings = nvs_get_blob(settings, SETTING_TERM, &term_settings, &size) == ESP_OK
+                             && size == sizeof(term_settings);
         size = sizeof(dump_head);
         have_dump = nvs_get_blob(settings, SETTING_DUMP_HEAD, &dump_head, &size) == ESP_OK
                     && size == sizeof(dump_head);
@@ -832,6 +883,7 @@ void radio_start(void)
     fetch_start();
     make_start();
     conn_start();
+    client_start();
     ESP_LOGI(TAG, "Wi-Fi started; %s", want_joined ? "joining the saved network"
                                                     : "no network saved");
 }
@@ -878,6 +930,7 @@ const nesp_hal_t *radio_hal(void)
     hal.file_name = store_file_name;
     hal.show = hal_show;
     hal.watch = hal_watch;
+    hal.now_us = hal_now_us;
     hal.peer_state = conn_state;
     hal.peer_listen = conn_listen;
     hal.peer_call = conn_call;
@@ -892,6 +945,8 @@ const nesp_hal_t *radio_hal(void)
     hal.place_keep = hal_place_keep;
     hal.favorites_last = hal_favorites_last;
     hal.favorites_keep = hal_favorites_keep;
+    hal.term_settings_last = hal_term_settings_last;
+    hal.term_settings_keep = hal_term_settings_keep;
     hal.dump_last = hal_dump_last;
     hal.dump_keep = hal_dump_keep;
     hal.peer_rtt = conn_rtt;
@@ -901,6 +956,18 @@ const nesp_hal_t *radio_hal(void)
     hal.peer_meet = conn_meet;
     hal.peer_candidates = conn_candidates;
     hal.peer_punch = conn_punch;
+    hal.tcp_state = client_state;
+    hal.tcp_open = client_open;
+    hal.tcp_close = client_close;
+    hal.tcp_send = client_send;
+    hal.tcp_recv = client_recv;
+#if NESP_SSH
+    hal.ssh_open = client_ssh_open;
+    hal.ssh_key = client_ssh_key;
+    hal.ssh_resize = client_ssh_resize;
+    hal.ssh_prompt = client_ssh_prompt;
+    hal.ssh_answer = client_ssh_answer;
+#endif
     if (keyboard_built()) {
         hal.kbd_enable = keyboard_enable;
         hal.kbd_state = keyboard_state;

@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "nesp_services.h"
 
@@ -19,6 +20,7 @@
 #define HOST_SHOWN_MAX 96
 #define HOST_WATCH_LOG 8           /* lines for the log kept, the last of them first */
 #define HOST_CONN_MAX 256
+#define HOST_TCP_MAX 4096
 #define HOST_TYPED_MAX 256
 #define HOST_FILES_MAX 32
 
@@ -61,6 +63,10 @@ typedef struct {
     bool have_place;
     nesp_weather_place_t place;
     uint32_t place_keeps;
+    /* TERM's settings kept likewise. */
+    bool have_term_settings;
+    nesp_term_settings_t term_settings;
+    uint32_t term_settings_keeps;
     /* BSKY's favorites kept likewise. */
     bool have_favorites;
     nesp_bsky_favorites_t favorites;
@@ -122,6 +128,33 @@ typedef struct {
     uint8_t conn_in[HOST_CONN_MAX];
     size_t conn_in_len;
     uint32_t conn_rtt;              /* set by the caller: microseconds, 0 not known */
+    /* The TCP connection to a server. The caller is the server and the
+     * network: it says when the connection is up, takes what was sent and
+     * gives what comes. */
+    uint8_t tcp;                    /* NESP_TCP_* */
+    char tcp_host[128];
+    uint16_t tcp_port;
+    uint32_t tcp_opens;
+    uint8_t tcp_out[HOST_TCP_MAX];
+    size_t tcp_out_len;
+    uint8_t tcp_in[HOST_TCP_MAX];
+    size_t tcp_in_len;
+    /* SSH, as the hal has it: the caller is the session too. It sees the
+     * login asked for, gives the server's key, and says how the login went
+     * with the TCP state (NESP_TCP_OPEN, _KEY_CHANGED, _LOGIN_FAILED). The
+     * bytes are the terminal's, in tcp_out and tcp_in. */
+    uint32_t ssh_opens;
+    nesp_term_login_t ssh_login;
+    bool have_ssh_key;
+    uint8_t ssh_key[NESP_TERM_KEY_SIZE];
+    uint32_t ssh_resizes;
+    uint8_t ssh_columns, ssh_rows;
+    /* A prompt of the server's, set by the caller, for the terminal to ask
+     * (taken once); and the answers given, a line each. */
+    bool ssh_prompt_new;
+    bool ssh_prompt_echo;
+    char ssh_prompt[NESP_TERM_PROMPT_MAX];
+    char ssh_answers[512];
     uint8_t note_out[NESP_ARQ_NOTE];    /* the service's latest for the other nesp32 */
     uint32_t notes;                 /* how many it has left */
     uint8_t note_in[NESP_ARQ_NOTE]; /* set by the caller: the other's */
@@ -522,6 +555,14 @@ static void hal_show(void *ctx, uint8_t row, const char *text)
     }
 }
 
+static uint32_t hal_now_us(void *ctx)
+{
+    (void)ctx;
+    struct timespec now;
+    timespec_get(&now, TIME_UTC);
+    return (uint32_t)((uint64_t)now.tv_sec * 1000000u + (uint64_t)now.tv_nsec / 1000u);
+}
+
 static void hal_watch(void *ctx, const char *text)
 {
     host_t *host = ctx;
@@ -535,6 +576,109 @@ static void hal_watch(void *ctx, const char *text)
 static uint8_t hal_peer_state(void *ctx)
 {
     return ((host_t *)ctx)->conn;
+}
+
+static uint8_t hal_tcp_state(void *ctx)
+{
+    return ((host_t *)ctx)->tcp;
+}
+
+static bool hal_tcp_open(void *ctx, const char *name, uint16_t port)
+{
+    host_t *host = ctx;
+    if (strlen(name) == 0 || strlen(name) >= sizeof(host->tcp_host) || port == 0) {
+        return false;
+    }
+    snprintf(host->tcp_host, sizeof(host->tcp_host), "%s", name);
+    host->tcp_port = port;
+    host->tcp_opens++;
+    host->tcp = NESP_TCP_CONNECTING;
+    host->tcp_out_len = host->tcp_in_len = 0;
+    return true;
+}
+
+static void hal_tcp_close(void *ctx)
+{
+    host_t *host = ctx;
+    host->tcp = NESP_TCP_NONE;
+    host->tcp_out_len = host->tcp_in_len = 0;
+}
+
+static size_t hal_tcp_send(void *ctx, const uint8_t *data, size_t len)
+{
+    host_t *host = ctx;
+    if (host->tcp != NESP_TCP_OPEN) {
+        return 0;
+    }
+    if (len > HOST_TCP_MAX - host->tcp_out_len) {
+        len = HOST_TCP_MAX - host->tcp_out_len;
+    }
+    memcpy(host->tcp_out + host->tcp_out_len, data, len);
+    host->tcp_out_len += len;
+    return len;
+}
+
+static size_t hal_tcp_recv(void *ctx, uint8_t *out, size_t max)
+{
+    host_t *host = ctx;
+    if (max > host->tcp_in_len) {
+        max = host->tcp_in_len;
+    }
+    memcpy(out, host->tcp_in, max);
+    host->tcp_in_len -= max;
+    memmove(host->tcp_in, host->tcp_in + max, host->tcp_in_len);
+    return max;
+}
+
+static bool hal_ssh_open(void *ctx, const char *name, uint16_t port,
+                         const nesp_term_login_t *login)
+{
+    host_t *host = ctx;
+    if (!hal_tcp_open(ctx, name, port)) {
+        return false;
+    }
+    host->ssh_opens++;
+    host->ssh_login = *login;
+    host->have_ssh_key = false;
+    host->ssh_prompt_new = false;
+    host->ssh_answers[0] = '\0';
+    return true;
+}
+
+static bool hal_ssh_key(void *ctx, uint8_t *key)
+{
+    host_t *host = ctx;
+    if (host->have_ssh_key) {
+        memcpy(key, host->ssh_key, sizeof(host->ssh_key));
+    }
+    return host->have_ssh_key;
+}
+
+static bool hal_ssh_prompt(void *ctx, char *out, size_t max, bool *echo)
+{
+    host_t *host = ctx;
+    if (!host->ssh_prompt_new) {
+        return false;
+    }
+    host->ssh_prompt_new = false;
+    snprintf(out, max, "%s", host->ssh_prompt);
+    *echo = host->ssh_prompt_echo;
+    return true;
+}
+
+static void hal_ssh_answer(void *ctx, const char *answer)
+{
+    host_t *host = ctx;
+    size_t len = strlen(host->ssh_answers);
+    snprintf(host->ssh_answers + len, sizeof(host->ssh_answers) - len, "%s\n", answer);
+}
+
+static void hal_ssh_resize(void *ctx, uint8_t columns, uint8_t rows)
+{
+    host_t *host = ctx;
+    host->ssh_resizes++;
+    host->ssh_columns = columns;
+    host->ssh_rows = rows;
 }
 
 static bool conn_begin(host_t *host, uint8_t state, uint16_t port)
@@ -846,6 +990,23 @@ static bool hal_favorites_last(void *ctx, nesp_bsky_favorites_t *out)
     return host->have_favorites;
 }
 
+static bool hal_term_settings_last(void *ctx, nesp_term_settings_t *out)
+{
+    host_t *host = ctx;
+    if (host->have_term_settings) {
+        *out = host->term_settings;
+    }
+    return host->have_term_settings;
+}
+
+static void hal_term_settings_keep(void *ctx, const nesp_term_settings_t *settings)
+{
+    host_t *host = ctx;
+    host->have_term_settings = true;
+    host->term_settings = *settings;
+    host->term_settings_keeps++;
+}
+
 static void hal_favorites_keep(void *ctx, const nesp_bsky_favorites_t *favorites)
 {
     host_t *host = ctx;
@@ -939,6 +1100,7 @@ host_t *host_new(void)
     host->hal.make_read = hal_make_read;
     host->hal.show = hal_show;
     host->hal.watch = hal_watch;
+    host->hal.now_us = hal_now_us;
     host->hal.peer_state = hal_peer_state;
     host->hal.peer_listen = hal_peer_listen;
     host->hal.peer_call = hal_peer_call;
@@ -953,6 +1115,8 @@ host_t *host_new(void)
     host->hal.place_keep = hal_place_keep;
     host->hal.favorites_last = hal_favorites_last;
     host->hal.favorites_keep = hal_favorites_keep;
+    host->hal.term_settings_last = hal_term_settings_last;
+    host->hal.term_settings_keep = hal_term_settings_keep;
     host->hal.dump_last = hal_dump_last;
     host->hal.dump_keep = hal_dump_keep;
     host->hal.peer_rtt = hal_peer_rtt;
@@ -962,6 +1126,16 @@ host_t *host_new(void)
     host->hal.peer_meet = hal_peer_meet;
     host->hal.peer_candidates = hal_peer_candidates;
     host->hal.peer_punch = hal_peer_punch;
+    host->hal.tcp_state = hal_tcp_state;
+    host->hal.tcp_open = hal_tcp_open;
+    host->hal.tcp_close = hal_tcp_close;
+    host->hal.tcp_send = hal_tcp_send;
+    host->hal.tcp_recv = hal_tcp_recv;
+    host->hal.ssh_open = hal_ssh_open;
+    host->hal.ssh_key = hal_ssh_key;
+    host->hal.ssh_resize = hal_ssh_resize;
+    host->hal.ssh_prompt = hal_ssh_prompt;
+    host->hal.ssh_answer = hal_ssh_answer;
     host->hal.kbd_enable = hal_kbd_enable;
     host->hal.kbd_state = hal_kbd_state;
     host->hal.kbd_scan = hal_kbd_scan;
@@ -1185,6 +1359,176 @@ uint8_t host_kbd_pair_index(const host_t *host) { return host->kbd_pair_index; }
 uint32_t host_kbd_forgets(const host_t *host) { return host->kbd_forgets; }
 size_t host_kbd_unread(const host_t *host) { return host->kbd_typed_len; }
 
+/* TERM: characters for the terminal, as a connection would bring them, and
+ * the rate its demo types at from the next hello (0: none). */
+size_t host_term_feed(host_t *host, const uint8_t *data, size_t len)
+{
+    return nesp_term_feed(&host->stick.term, data, len);
+}
+
+void host_term_emulation(host_t *host, uint8_t emulation)
+{
+    host->stick.term.emulation = emulation;
+    if (host->stick.term.screen != NULL) {
+        host->stick.term.screen->emulation = emulation;
+    }
+}
+
+/* The terminal's screen: its 25 lines of cells, and the cursor's row and
+ * column, the character set (1 lower case) and whether reversed. False: no
+ * screen yet. */
+bool host_term_screen(host_t *host, uint8_t *cells, uint8_t *state)
+{
+    const nesp_term_screen_t *screen = host->stick.term.screen;
+    if (screen == NULL) {
+        return false;
+    }
+    for (unsigned row = 0; row < NESP_TERM_ROWS; row++) {
+        memcpy(cells + row * NESP_TERM_COLUMNS,
+               screen->cells[(screen->top + row) % NESP_TERM_LINES], NESP_TERM_COLUMNS);
+    }
+    state[0] = screen->row;
+    state[1] = screen->column;
+    state[2] = screen->lower;
+    state[3] = screen->reversed;
+    return true;
+}
+
+bool host_term_connect(host_t *host, const char *name, uint16_t port, uint8_t protocol)
+{
+    return nesp_term_connect(&host->stick.term, name, port, protocol);
+}
+
+bool host_term_connect_ssh(host_t *host, const char *name, uint16_t port, const char *user,
+                           const uint8_t *key)
+{
+    return nesp_term_connect_ssh(&host->stick.term, name, port, user, key);
+}
+
+/* SSH on this board or not (a board without: the hal's ssh_* NULL). */
+void host_ssh_able(host_t *host, bool able)
+{
+    host->hal.ssh_open = able ? hal_ssh_open : NULL;
+    host->hal.ssh_key = able ? hal_ssh_key : NULL;
+    host->hal.ssh_resize = able ? hal_ssh_resize : NULL;
+    host->hal.ssh_prompt = able ? hal_ssh_prompt : NULL;
+    host->hal.ssh_answer = able ? hal_ssh_answer : NULL;
+}
+
+/* A prompt of the server's, as the session would have it asked. */
+void host_ssh_ask(host_t *host, const char *prompt, bool echo)
+{
+    snprintf(host->ssh_prompt, sizeof(host->ssh_prompt), "%s", prompt);
+    host->ssh_prompt_echo = echo;
+    host->ssh_prompt_new = true;
+}
+
+/* The answers given since the open, a line each. */
+size_t host_ssh_answers(const host_t *host, char *out, size_t max)
+{
+    snprintf(out, max, "%s", host->ssh_answers);
+    return strlen(out);
+}
+
+uint32_t host_ssh_opens(const host_t *host) { return host->ssh_opens; }
+
+/* The last login asked for, as its bytes (nesp_term_login_t: all bytes,
+ * no padding). */
+size_t host_ssh_login(const host_t *host, uint8_t *out, size_t max)
+{
+    size_t size = sizeof(host->ssh_login);
+    if (max < size) {
+        return 0;
+    }
+    memcpy(out, &host->ssh_login, size);
+    return size;
+}
+
+/* The server's key, as the session has it (NULL: none yet). */
+void host_ssh_set_key(host_t *host, const uint8_t *key)
+{
+    host->have_ssh_key = key != NULL;
+    if (key != NULL) {
+        memcpy(host->ssh_key, key, sizeof(host->ssh_key));
+    }
+}
+
+/* Resizes asked for, and the last one's size. */
+uint32_t host_ssh_resizes(const host_t *host, uint8_t *columns, uint8_t *rows)
+{
+    *columns = host->ssh_columns;
+    *rows = host->ssh_rows;
+    return host->ssh_resizes;
+}
+
+void host_term_hang_up(host_t *host)
+{
+    nesp_term_hang_up(&host->stick.term);
+}
+
+uint8_t host_term_link(const host_t *host)
+{
+    return host->stick.term.link;
+}
+
+/* The terminal's screen's colours: each cell's, a C64's 0 to 15, its 25
+ * lines of 40. False: no screen yet. */
+/* TERM's slowest of each part of its work since the last call, in
+ * microseconds of this computer's (term.c's TIME_*), up to `most` of them,
+ * and those cleared: how many there are. */
+size_t host_term_slowest(host_t *host, uint32_t *out, size_t most)
+{
+    size_t count = NESP_TERM_TIMES < most ? NESP_TERM_TIMES : most;
+    memcpy(out, host->stick.term.slowest, count * sizeof(*out));
+    memset(host->stick.term.slowest, 0, sizeof(host->stick.term.slowest));
+    return count;
+}
+
+bool host_term_colours(host_t *host, uint8_t *colours)
+{
+    const nesp_term_screen_t *screen = host->stick.term.screen;
+    if (screen == NULL) {
+        return false;
+    }
+    for (unsigned row = 0; row < NESP_TERM_ROWS; row++) {
+        memcpy(colours + row * NESP_TERM_COLUMNS,
+               screen->colours[(screen->top + row) % NESP_TERM_LINES], NESP_TERM_COLUMNS);
+    }
+    return true;
+}
+
+/* The terminal's 25 lines at their full width (NESP_TERM_WIDTH_MAX): cells
+ * and colours, each 25 rows of 80; and the cursor's row and column, and
+ * whether a character waits in the last column for the next to wrap. */
+bool host_term_wide(host_t *host, uint8_t *cells, uint8_t *colours, uint8_t *state)
+{
+    const nesp_term_screen_t *screen = host->stick.term.screen;
+    if (screen == NULL) {
+        return false;
+    }
+    for (unsigned row = 0; row < NESP_TERM_ROWS; row++) {
+        unsigned line = (screen->top + row) % NESP_TERM_LINES;
+        memcpy(cells + row * NESP_TERM_WIDTH_MAX, screen->cells[line], NESP_TERM_WIDTH_MAX);
+        memcpy(colours + row * NESP_TERM_WIDTH_MAX, screen->colours[line], NESP_TERM_WIDTH_MAX);
+    }
+    state[0] = screen->row;
+    state[1] = screen->column;
+    state[2] = screen->wrap_waits;
+    return true;
+}
+
+uint8_t host_term_petscii_key(uint8_t key, bool ctrl, bool alt)
+{
+    return nesp_term_petscii_key(key, ctrl, alt);
+}
+
+void host_term_demo(host_t *host, uint16_t rate)
+{
+    host->stick.term.demo_first = rate;
+    host->stick.term.demo_rate = rate;
+    host->stick.term.demo_started = false;
+}
+
 /* A firmware from before a service: it is not there to be asked for. */
 void host_drop_service(host_t *host, uint8_t id)
 {
@@ -1379,6 +1723,41 @@ size_t host_conn_take(host_t *host, uint8_t *out, size_t max)
     return max;
 }
 
+/* The TCP connection: how it stands (NESP_TCP_*), set by the caller as
+ * the network would; where the last open asked for, and how many opens. */
+uint8_t host_tcp(const host_t *host) { return host->tcp; }
+void host_tcp_set(host_t *host, uint8_t state) { host->tcp = state; }
+uint16_t host_tcp_target(const host_t *host, char *name, size_t max)
+{
+    snprintf(name, max, "%s", host->tcp_host);
+    return host->tcp_port;
+}
+uint32_t host_tcp_opens(const host_t *host) { return host->tcp_opens; }
+
+/* What the nesp32 has sent to the server, and not yet been taken. */
+size_t host_tcp_take(host_t *host, uint8_t *out, size_t max)
+{
+    if (max > host->tcp_out_len) {
+        max = host->tcp_out_len;
+    }
+    memcpy(out, host->tcp_out, max);
+    host->tcp_out_len -= max;
+    memmove(host->tcp_out, host->tcp_out + max, host->tcp_out_len);
+    return max;
+}
+
+/* Bytes from the server. Returns how many there was room for: the rest
+ * waits at the server, as TCP's window holds it. */
+size_t host_tcp_give(host_t *host, const uint8_t *data, size_t len)
+{
+    if (len > HOST_TCP_MAX - host->tcp_in_len) {
+        len = HOST_TCP_MAX - host->tcp_in_len;
+    }
+    memcpy(host->tcp_in + host->tcp_in_len, data, len);
+    host->tcp_in_len += len;
+    return len;
+}
+
 /* Bytes from the other nesp32. Returns how many there was room for. */
 size_t host_conn_give(host_t *host, const uint8_t *data, size_t len)
 {
@@ -1486,6 +1865,48 @@ int host_favorites(const host_t *host, char *handles)
 }
 
 uint32_t host_favorites_keeps(const host_t *host) { return host->favorites_keeps; }
+
+/* TERM's settings: how many times kept; and a copy of those kept put in
+ * the place of another nesp32's, as if this one had been switched off and
+ * on with them (false: none kept). */
+uint32_t host_term_settings_keeps(const host_t *host) { return host->term_settings_keeps; }
+
+/* The settings kept, as their bytes (the firmware's struct): how many, or
+ * -1 if none are kept. And their place taken by bytes kept before; any
+ * other length, none. */
+int host_term_settings_get(const host_t *host, uint8_t *out, size_t max)
+{
+    if (!host->have_term_settings || max < sizeof(host->term_settings)) {
+        return -1;
+    }
+    memcpy(out, &host->term_settings, sizeof(host->term_settings));
+    return (int)sizeof(host->term_settings);
+}
+
+void host_term_settings_set(host_t *host, const uint8_t *data, size_t len)
+{
+    host->have_term_settings = len == sizeof(host->term_settings);
+    if (host->have_term_settings) {
+        memcpy(&host->term_settings, data, len);
+    }
+}
+bool host_term_settings_copy(const host_t *from, host_t *to)
+{
+    if (!from->have_term_settings) {
+        return false;
+    }
+    to->have_term_settings = true;
+    to->term_settings = from->term_settings;
+    return true;
+}
+
+/* Whether TERM's settings screen opens at a hello (as it does on a board),
+ * and whether it shows. */
+void host_term_settings_first(host_t *host, bool first) { host->stick.term.menu_first = first; }
+bool host_term_menu_on(const host_t *host)
+{
+    return host->stick.term.screen != NULL && host->stick.term.screen->menu_on;
+}
 
 /* The address a nesp32 has kept from before it was switched on, if any. */
 void host_set_last(host_t *host, const uint8_t *address)

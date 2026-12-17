@@ -7,12 +7,23 @@ py65 is a plain 6502. This adds:
 - The PPU's address register and its data port, a nametable with its
   attributes, the palette, OAM filled by the DMA at $4014, and controller 1
   as a shift register loaded from `pad`.
+- If sprite0_hits is set, PPUSTATUS's sprite 0 hit: rising two dots
+  after sprite 0's first pixel (its top left, taken to be over a lit pixel
+  of the background) while rendering is on, and standing until the
+  pre-render line; and every write to PPUCTRL, with the line and dot it
+  landed on, in the frame's ctrl_writes.
 - Controller port 2 as the link's line (wire.py): what a read of $4017
   sees on the cycle it looks, and where the writes to OUT0 go.
 - The cartridge's MMC1, if the ROM's header says it has one: the banks of
   PRG and CHR its registers ask for, beginning as the chip does with the
   last 16 KB at $C000. A write at $8000 or above goes to it and changes
   nothing in the program. Reset does not reach it.
+- Or its MMC5 (NESterm's), as much of it as NESterm uses: 32 KB of PRG,
+  as it is; 32 KB of CHR RAM, in 1 KB banks ($5120-$5127, the PPU's
+  $0000-$1FFF); ExRAM, which in modes 0 and 1 takes a write only while
+  the PPU draws a frame (0 is written otherwise), with each write's line
+  kept in the frame's exram_writes; and $5204's bit 6, set while the PPU
+  draws a frame.
 
 It is nes-wiki's (tests/console.py), less the split screen that ROM has
 and this one does not.
@@ -35,6 +46,13 @@ INES_HEADER = 16
 CHR_SIZE = 0x2000
 CHR_PAGE = 0x1000               # of CHR, as the MMC1 counts it
 MAPPER_MMC1 = 1
+MAPPER_MMC5 = 5
+MMC5_CHR_BANKS = 0x5120         # to $5127
+MMC5_EXRAM_MODE = 0x5104
+MMC5_STATUS = 0x5204
+EXRAM = 0x5C00
+IN_FRAME = 0x40
+FIRST_LINE = 21                 # lines from the vblank's start to the picture's first
 MMC1_RESET = 0x80               # a write with this bit set, to any register
 MMC1_LAST_FIXED = 0x0C          # control: the last bank at $C000, as at power-on
 MMC1_CHR_PAGES = 0x10           # control: two pages of CHR, not one of 8 KB
@@ -46,6 +64,7 @@ OAMDMA, JOY1, JOY2 = 0x4014, 0x4016, 0x4017
 PPUCTRL_NMI = 0x80
 RENDERING = 0x18                # background and sprites both on
 VBLANK_FLAG = 0x80
+HIT_FLAG = 0x40
 DMA_CYCLES = 513
 RTI = 0x40
 RETURN_TRAP = 0x00F0            # where call() has a subroutine return to
@@ -87,6 +106,9 @@ class Frame:
         self.nmi_cycles = 0         # the handler's length; 0 if no NMI fired
         self.last_write = 0         # cycles after the vblank of its last PPU write
         self.pad = 0
+        self.ctrl_writes = []       # (line of the picture, dot, value), with sprite0_hits
+        self.hit = False            # sprite 0 was hit in it
+        self.exram_writes = []      # an MMC5's: the line of the picture each was on
 
 
 class Console:
@@ -97,7 +119,13 @@ class Console:
         chr_start = INES_HEADER + rom[4] * BANK_SIZE
         self.rom_prg = bytes(rom[INES_HEADER:chr_start])
         self.rom_chr = bytes(rom[chr_start:chr_start + rom[5] * CHR_SIZE])
-        self.mmc1 = rom[6] >> 4 == MAPPER_MMC1
+        mapper = rom[6] >> 4 | rom[7] & 0xF0
+        self.mmc1 = mapper == MAPPER_MMC1
+        self.mmc5 = mapper == MAPPER_MMC5
+        self.chr_ram = bytearray(0x8000)    # an MMC5's
+        self.chr_banks = list(range(8))
+        self.exram = bytearray(1024)
+        self.exram_mode = 0
         self.mapper = [MMC1_LAST_FIXED, 0, 0, 0]    # control, CHR 0, CHR 1, PRG
         self._mapper_shift = self._mapper_count = 0
         self.mapper_writes = []     # (the instruction's address, the register's, the value)
@@ -105,6 +133,7 @@ class Console:
         # other programs on the cartridge: the controller ports through
         # lda and sta, the PPU written to only when it may be, an NMI on.
         self.strict = True
+        self.sprite0_hits = False   # model sprite 0's hit, for a ROM that waits on it
         self.memory = ObservableMemory()
         self.prg = self.chr = None  # the 32 KB and the 8 KB that are mapped
         self._map()
@@ -143,6 +172,9 @@ class Console:
         memory.subscribe_to_read([JOY2], self._read_joy2)
         if self.mmc1:
             memory.subscribe_to_write(range(PRG_START, 0x10000), self._write_mapper)
+        if self.mmc5:
+            memory.subscribe_to_write(range(0x5100, 0x6000), self._write_mmc5)
+            memory.subscribe_to_read([MMC5_STATUS], self._read_mmc5_status)
         self.mpu = MPU(memory=memory)
         self.mpu.pc = memory[RESET_VECTOR] | memory[RESET_VECTOR + 1] << 8
 
@@ -210,10 +242,44 @@ class Console:
         self._map()
         return self.prg[address - PRG_START]    # the program is not written to
 
+    def in_frame(self):
+        """The PPU draws a frame: rendering on, past the vblank and the
+        pre-render line."""
+        return (self.mask & RENDERING != 0
+                and self.now + 3 >= self.frame.start + FIRST_LINE * 341 / 3)
+
+    def _write_mmc5(self, address, value):
+        if address == MMC5_EXRAM_MODE:
+            self.exram_mode = value & 3
+        elif MMC5_CHR_BANKS <= address < MMC5_CHR_BANKS + 8:
+            self.chr_banks[address - MMC5_CHR_BANKS] = value
+        elif address >= EXRAM:
+            if self.exram_mode == 2:
+                self.exram[address - EXRAM] = value
+            elif self.exram_mode < 2:
+                drawing = self.in_frame()
+                self.exram[address - EXRAM] = value if drawing else 0
+                dots = (self.now + 3 - self.frame.start) * 3
+                self.frame.exram_writes.append(int(dots // 341) - FIRST_LINE)
+        return value
+
+    def _read_mmc5_status(self, address):
+        return IN_FRAME if self.in_frame() else 0
+
     # --- PPU registers ---------------------------------------------------------
 
     def _write_ctrl(self, address, value):
         self.ctrl = value
+        if self.sprite0_hits:
+            dots = (self.now + 3 - self.frame.start) * 3
+            self.frame.ctrl_writes.append((int(dots // 341) - 21, int(dots % 341), value))
+
+    def _hit_cycle(self):
+        """When sprite 0's hit rises in this frame, or None if it does not."""
+        y, _, _, x = self.oam[0:4]
+        if self.mask & RENDERING != RENDERING or y >= SPRITE_HIDDEN or x == 255:
+            return None
+        return self.frame.start + ((21 + y + 1) * 341 + x + 2) / 3
 
     def _write_mask(self, address, value):
         self.mask = value
@@ -222,6 +288,15 @@ class Console:
         value = 0
         if self.vblank_unread and self.now + 3 < self.frame.start + VBLANK_CYCLES:
             value |= VBLANK_FLAG
+        if self.sprite0_hits:
+            at = self.now + 3
+            hit = self._hit_cycle()
+            if hit is not None and at >= hit:
+                self.frame.hit = True
+                value |= HIT_FLAG
+            elif (at < self.frame.start + VBLANK_CYCLES and self.frames
+                  and self.frames[-1].hit):
+                value |= HIT_FLAG
         self.vblank_unread = False
         self.w = 0
         return value
@@ -247,7 +322,12 @@ class Console:
             self.frame.last_write = self.now + 3 - self.frame.start
         elif self.strict and self.mask & RENDERING:
             raise AssertionError("PPUDATA written outside the NMI with rendering on")
-        self.vram[self._mirror(self.v)] = value
+        address = self.v & 0x3FFF
+        if self.mmc5 and address < 0x2000:
+            bank = self.chr_banks[address >> 10] & 0x1F
+            self.chr_ram[bank * 0x400 + (address & 0x3FF)] = value
+        else:
+            self.vram[self._mirror(self.v)] = value
         self.v = (self.v + (32 if self.ctrl & 0x04 else 1)) & 0x7FFF
 
     def _write_dma(self, address, value):
