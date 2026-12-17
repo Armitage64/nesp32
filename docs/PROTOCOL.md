@@ -238,6 +238,7 @@ nothing done on the nesp32.
 | `$14` | WEATHER | the weather at a place, as rows for the screen | done |
 | `$15` | BSKY | Bluesky: an account's posts as lines, and favorites | done |
 | `$16` | TAPE | Family BASIC's data recorder: programs and screens kept as files | done |
+| `$18` | TERM | NESterm: a terminal's screen, as characters for the console to draw and writes to its PPU | a telnet or raw TCP terminal: PETSCII or ASCII at 40 columns, in colour; ASCII or ANSI at 80, in one colour |
 | `$80`-`$FF` | | experiments and other people's | |
 
 Multi-byte numbers are low byte first, except the CRC.
@@ -1723,6 +1724,119 @@ screen, and `.tNNN` for any other type. A character a filing system may
 not take, or would take for another (a small letter, a kana, a sign such
 as `/`), is `%` and its two hex digits, as is a space at the start; a
 name of nothing is `%20`. A board that keeps no files answers FAILED.
+
+### TERM `$18`: NESterm's screen
+
+The screen of [NESterm](../apps/nesterm), a terminal for bulletin boards:
+40 by 25 characters of 6 by 8 pixels (or 80 by 25 of 3 by 8, in the wide
+font) in the console's CHR RAM, on an MMC5
+with 32 KB of it, in the MMC5's extended attributes' mode (each place of
+the nametable has its page of tiles and its palette in ExRAM). The nesp32
+has the terminal, and a copy of what the console's screen shows; the
+console asks for what to draw and write, draws characters from its own
+font, and makes the writes in its vblank. How the screen is laid out is in
+`term.c` and the app's `PLAN.md`.
+
+| `OP` | Name | Request | Reply |
+|---|---|---|---|
+| `$00` | WRITES | `APPLIED`, `ROOM`, `WORK`, and `PAD` if the console sends it | `BATCH`, then the batch's runs |
+
+- **A batch is what comes next**, as much as `ROOM` bytes hold (14 to
+  `TERM_ROOM_MAX`, 64) and the console's vblank takes (`WORK`, below).
+  `APPLIED` is the number of the last batch the console took. The reply's
+  `BATCH` is the next one's, `APPLIED` + 1, and its runs follow; or
+  `BATCH` is `APPLIED` and nothing follows, when there is nothing new.
+- **`WORK` is how much of its vblank a batch may take, in tiles drawn**,
+  1 or more: a group counts 1 for its names and 1 for each tile it draws;
+  a copy, across or down, 1 for every `TERM_WORK_COPY` (10) bytes or part
+  of them; a fill 1 for every `TERM_WORK_FILL` (16); a step
+  `TERM_WORK_STEP` (4); the scroll, the cursor, the font, the sprites and
+  ExRAM's palettes nothing. NESterm asks for 8.
+- **`PAD` is controller 1's buttons**, as read (A in bit 7, then B,
+  Select, Start, up, down, left, right), for NESterm's settings screen:
+  Select opens and closes it, and the rest move in it. A request without
+  it is one from a console that sends none.
+- **A batch that did not reach the console is sent again**: a WRITES with
+  the `APPLIED` before it gets it again. If that WRITES asks for less room
+  or less work than the batch had, the nesp32 takes the batch back and
+  makes another of that number to fit, so that a batch too long for the
+  console's frame cannot hold it up for good.
+- **Any other `APPLIED`** is a console the nesp32 did not leave where it
+  is, and is FAILED. The console says hello again, clears its PPU, and
+  starts from batch 0. A hello that asks for TERM starts the console's
+  copy afresh: the nesp32 takes the console to be blank (its tiles and
+  names all 0, each place in palette 0), and sends the screen's fixed part
+  again (the palette, the cursor's tile).
+- **Each ring row's page of tiles is fixed**: its row over
+  `TERM_PAGE_ROWS` (4), 0 to 7. The console writes the pages into ExRAM
+  as it starts, and draws a row's tiles into its page through the MMC5's
+  1 KB banks at `$0000`. The sprites' tiles are `TERM_SPRITE_PAGE`'s (7,
+  which ring rows 28 and 29 share), at `$1000`.
+- **A run** begins with a byte saying what it is:
+
+| First byte | Run |
+|---|---|
+| `$00`-`$3F` | the high byte of a PPU address; then its low byte, `COUNT`, and `COUNT` bytes, to one address after another |
+| `$40`-`$7F` | the same, down a nametable's column: each address 32 after the last |
+| `$80`-`$BF` | the same address; then the low byte, `COUNT`, and one byte, written `COUNT` times |
+| `$C0` | the scroll: the row of the nametable's ring at the top of the screen, 0 to 29 |
+| `$C1` | the cursor sprite: its X and Y, as OAM has them; Y `$FF` for none |
+| `$C2` | groups: the ring's row; or that, with `TERM_SECOND` (`$80`) and `TERM_TILES_ONLY` (`$40`), for sprites' tiles, in the sprites' page and without names; the first group, 0 to 9; `COUNT`; then `TERM_GROUP_BYTES` (10) for each group: 4 codes, then for each of its 3 tiles its number and how it is drawn |
+| `$C3` | the font: the groups after it are drawn from it, `TERM_FONT_UPPER` (PETSCII's upper case and graphics), `_LOWER` (its lower and upper case), `_ASCII`, or `_WIDE` (CP437 in 3 by 8, for 80 columns: its groups are 8 characters, below). The console starts with `_UPPER` |
+| `$C4` | a step: the row of the ring at the top of the screen, one on from where it was. The console clears the names of the row leaving the top |
+| `$C6` | a colour sprite: its slot, `TERM_SPRITE_FIRST` (1) to 63, and its 4 OAM bytes (Y, tile, attributes, X). The console takes it into its sprites as it draws the batch, so that the vblank that makes the batch's writes shows it. A step (`$C4`) moves every colour sprite up 8 pixels, and hides those it takes above the text (Y under `8 * TERM_TOP + 7`) |
+| `$C7` | every colour sprite hidden (a clear) |
+| `$C8` | places' palettes: the ring's row; its first column, 0 to 29; `COUNT`; and `COUNT` bytes of ExRAM, each the row's page and the place's palette in bits 6 and 7. ExRAM takes no writes in the vblank, so the console keeps them and writes them in the next frame's top border's lines, after the vblank that makes the batch's other writes, before the text is drawn: they show with the batch's tiles |
+
+  `COUNT` is 1 to 255, and for groups 1 to 10. A group is four
+  characters of a row, which share three tiles. Each tile is a picture
+  of its own in both planes: its two characters' pixels, each in plane
+  0, plane 1, both or neither (`TERM_HOW_LEFT_0`, `_LEFT_1`, `_RIGHT_0`,
+  `_RIGHT_1`: its colour's index, 1 to 3, in its place's palette). The
+  console draws, from its font, the tiles with `TERM_HOW_DRAW` into their
+  numbers in the row's page (the sprites' page, for `TERM_SECOND`), and
+  writes the group's three names unless the run is `TERM_TILES_ONLY`. A
+  tile without `TERM_HOW_DRAW` is one the page has already, and is only
+  named. A code is a character of the font the last `$C3` named, with
+  `TERM_REVERSED` (bit 7) for the character reversed.
+
+  At `TERM_FONT_WIDE` a group is `TERM_GROUP_WIDE_BYTES` (15): 8 codes, all
+  256 of them CP437's characters, then a byte with bit n set if code n is
+  reversed, then the 3 tiles' numbers and hows. Each character is 3
+  pixels wide: tile 0 has the first two and two pixels of the third, tile
+  1 its last, the fourth, the fifth and one pixel of the sixth, tile 2
+  the rest. A wide tile is in one colour: its how's `TERM_HOW_LEFT_0` and
+  `_LEFT_1` are its planes, and `_RIGHT_*` are not used. There are no
+  sprites' tiles at the wide font. The tiles are the
+  nesp32's to hand out, 1 to `$FE` of each page: 0 is the blank, and the
+  sprites' page's `$FF` the cursor's.
+- **Colour sprites** show the colours a tile's place's palette lacks: a
+  sprite over the tile, its tile (the sprites' page's, drawn by a group
+  run of only that tile, `TERM_TILES_ONLY`) holding the tile's pixels in
+  those colours at their places in a sprite palette. The cursor keeps
+  slot 0; at most `TERM_SPRITES_A_ROW` (7) colour sprites are on a row of
+  text, so that a line has no more than a PPU's 8. The sprite palettes
+  are the nesp32's to write (`$3F11` on), but for the first's colour 3,
+  the cursor's white.
+- **The console draws a batch in the frame after it comes**, at the top
+  of the frame, and makes it in the vblank after that, all in one
+  vblank; its ExRAM bytes in the frame after that vblank, in the top
+  border's lines. With `WORK` 8, drawing took at most 4514 cycles, the
+  NMI's writes 1392 (the sprites' DMA before them), and the whole NMI at
+  most 2174 cycles of the vblank's 2273, on the simulated console (not
+  yet measured in Mesen or on hardware).
+- **The console never skips ahead.** The batches bring its screen to the
+  terminal's a line at a time, its lines top to bottom and the scroll one
+  row on only once they are drawn. The nesp32 keeps the screen's worth of
+  lines before its terminal's for it, and text that comes faster waits
+  on the nesp32 (`nesp_term_feed` takes what there is room for) until
+  the console is no more than those behind.
+
+The screens are the nesp32's: first its settings screen, where a host is
+typed and called (telnet or raw TCP), and the terminal once connected.
+With no connection, what is typed on the Bluetooth keyboard comes to the
+screen. (A demo text, typed into the terminal at a set rate, is the
+tests' alone (the host library's `host_term_demo`), not on the settings screen.)
 
 ## 6. Timing
 

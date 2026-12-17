@@ -9,10 +9,13 @@
 #                   programs on one cartridge, with a menu. It builds them
 #                   from apps/, and NES Radar's from the nes-radar submodule
 #                   in third_party.
+#   make nesterm    build/nesterm.nes: NESterm, the terminal, from
+#                   apps/nesterm. Not on the cartridge: it is an MMC5.
 #   make web        build/web: the product page, and under flash/ the page
 #                   that flashes a nesp32 from a browser, with the firmware
 #                   as firmware/deploy.sh build left it. It builds the
-#                   cartridge and puts it there to be downloaded. The web
+#                   cartridge and NESterm and puts them there, on the ROMs
+#                   page, to be downloaded. The web
 #                   site itself has the latest release's (docs/RELEASING.md).
 #                   make web-serve serves it at http://localhost:8032
 #   make roms       roms/: the ROMs that are not on the cartridge, each game
@@ -42,7 +45,7 @@ HOST_HEADERS := $(CORE)/include/nesp_core.h $(wildcard $(SERVICES)/include/*.h) 
 
 ROM := $(BUILD)/setup.nes
 
-.PHONY: all proto host rom timeout-rom verify cart verify-cart web web-serve roms test test-apps test-all clean FORCE
+.PHONY: all proto host ssh-try rom timeout-rom verify cart verify-cart nesterm web web-serve roms test test-apps test-all clean FORCE
 
 all: proto host rom
 
@@ -75,6 +78,41 @@ $(HOST_LIB): $(HOST_SOURCES) $(HOST_HEADERS) $(BUILD)/nesp_proto.h $(VERSION_H)
 		-I $(MINIMP3) -o $@ $(HOST_SOURCES) -lm
 
 host: $(HOST_LIB)
+
+# NESterm's SSH client (firmware/components/nesp_ssh) on this computer, with
+# the wolfSSL and wolfSSH the firmware has and its settings, for
+# tests/test_ssh.py: build/ssh_try. Their code is built without warnings,
+# ours with all of them.
+WOLFSSL := third_party/wolfssl
+WOLFSSH := third_party/wolfssh
+SSH_DIR := firmware/components/nesp_ssh
+WOLF_NAMES := aes asn coding curve25519 dh ecc ed25519 error fe_low_mem fe_operations \
+	ge_low_mem ge_operations hash hmac kdf logging md5 memory random rsa sha sha256 sha512 \
+	signature sp_int wc_encrypt wc_port wolfmath
+WOLF_SOURCES := $(addprefix $(WOLFSSL)/wolfcrypt/src/,$(addsuffix .c,$(WOLF_NAMES))) \
+	$(addprefix $(WOLFSSH)/src/,internal.c io.c log.c ossh.c port.c ssh.c)
+WOLF_DEFINES := -DWOLFSSL_USER_SETTINGS -DNO_FILESYSTEM -DNO_WOLFSSH_SERVER -DWOLFSSH_TERM \
+	-DWOLFSSH_KEYBOARD_INTERACTIVE -DNO_TERMIOS
+WOLF_INCLUDES := -isystem $(CURDIR)/firmware/components/wolfssl/include \
+	-isystem $(CURDIR)/$(WOLFSSL) -isystem $(CURDIR)/$(WOLFSSH)
+SSH_TRY := $(BUILD)/ssh_try
+SSH_OBJECTS := $(abspath $(BUILD))/ssh
+
+$(SSH_TRY): host/ssh_try.c $(SSH_DIR)/nesp_ssh.c $(SSH_DIR)/include/nesp_ssh.h \
+		firmware/components/wolfssl/include/user_settings.h \
+		firmware/components/wolfssh/nesp_wolfssh_port.h | $(BUILD)
+	@test -f $(WOLFSSH)/src/ssh.c || { echo "git submodule update --init" \
+		"third_party/wolfssl third_party/wolfssh first"; exit 1; }
+	rm -rf $(SSH_OBJECTS) && mkdir -p $(SSH_OBJECTS)
+	cd $(SSH_OBJECTS) && $(CC) -std=c11 -O1 -w $(WOLF_DEFINES) -DHAVE_SYS_IOCTL_H \
+		$(WOLF_INCLUDES) -include $(CURDIR)/firmware/components/wolfssh/nesp_wolfssh_port.h \
+		-c $(addprefix $(CURDIR)/,$(WOLF_SOURCES))
+	cd $(SSH_OBJECTS) && $(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(WOLF_DEFINES) $(WOLF_INCLUDES) \
+		-I $(CURDIR)/$(SSH_DIR)/include -c $(CURDIR)/$(SSH_DIR)/nesp_ssh.c \
+		$(CURDIR)/host/ssh_try.c
+	$(CC) -o $@ $(SSH_OBJECTS)/*.o
+
+ssh-try: $(SSH_TRY)
 
 # --- the setup ROM --------------------------------------------------------------
 
@@ -187,8 +225,25 @@ verify-cart: $(CART)
 	test "$$(wc -c < $(CART) | tr -d ' ')" = "$(strip $(CART_SIZE))"
 	printf 'NES\032\020\020\020\010' | cmp -n 8 - $(CART)
 
-web: $(CART)
-	$(PYTHON) tools/gen_web.py $(BUILD)/web $(CART)
+# --- NESterm ----------------------------------------------------------------
+
+# Built by its own Makefile, as the cartridge's programs are, into
+# build/nesterm/, and copied to build/nesterm.nes beside the cartridge: the
+# ROM a release attaches and the web site's ROMs page offers.
+NESTERM_APP ?= apps/nesterm
+NESTERM := $(BUILD)/nesterm.nes
+NESTERM_BUILD := $(abspath $(BUILD))/nesterm
+NESTERM_PART := $(NESTERM_BUILD)/nesterm.nes
+
+$(NESTERM): FORCE $(PROTO) $(HOST_LIB)
+	$(MAKE) -s -C $(NESTERM_APP) BUILD=$(NESTERM_BUILD) NESP32=$(CURDIR) \
+		NESP_BUILD=$(abspath $(BUILD)) $(NESTERM_PART)
+	cmp -s $(NESTERM_PART) $@ || cp $(NESTERM_PART) $@
+
+nesterm: $(NESTERM)
+
+web: $(CART) $(NESTERM)
+	$(PYTHON) tools/gen_web.py $(BUILD)/web $(CART) $(NESTERM)
 
 web-serve: web
 	$(PYTHON) -m http.server -d $(BUILD)/web -b localhost 8032

@@ -247,6 +247,7 @@ void nesp_stick_init(nesp_stick_t *stick, const nesp_hal_t *hal)
     nesp_kbd_service(&stick->services[11], &stick->kbd, hal);
     nesp_http_service(&stick->services[12], &stick->http, hal);
     nesp_tape_service(&stick->services[13], &stick->tape, hal);
+    nesp_term_service(&stick->services[14], &stick->term, hal);
     nesp_kept_init(&stick->kept, hal, &stick->sys);
     stick->peer.kept = &stick->kept;
     for (size_t index = 0; index < sizeof(stick->services) / sizeof(stick->services[0]);

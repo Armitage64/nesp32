@@ -63,9 +63,9 @@ authors. It is short on purpose:
    - tags the merged commit `v0.3.0`;
    - builds the three firmwares, the two Sticks' and the generic
      ESP32-S3's (and checks that they say 0.3.0), runs the tests, and
-     builds the cartridge;
+     builds the cartridge and NESterm (`make cart nesterm`);
    - makes the GitHub release *nesp32 0.3.0*, with CHANGELOG.md's section
-     as its notes. It attaches `nesp32-0.3.0.nes`, `nesp32-s3-0.3.0.zip`,
+     as its notes. It attaches `nesp32-0.3.0.nes`, `nesp32-nesterm-0.3.0.nes`, `nesp32-s3-0.3.0.zip`,
      `nesp32-plus2-0.3.0.zip` and `nesp32-s3-generic-0.3.0.zip`
      (`tools/release.py pack`);
    - runs `web.yml`, which puts them on the site.
@@ -97,6 +97,16 @@ is merged, and firmware on main waits for its release.
 
 `make web` builds the same site locally from this tree's own builds, and
 says it is `-dev`. `make web-serve` serves it.
+
+## The ROMs page
+
+The site's ROMs page, `roms/`, is `web/roms/index.html`: the release's
+cartridge and NESterm, `nesp32.nes` and `nesterm.nes` beside the product
+page, each with its size. The product page's **Download ROMs** links to
+it. The page and `ROMS` in `tools/gen_web.py` have to agree, or the build
+stops. Releases before NESterm (0.5.0 and earlier) have no
+`nesp32-nesterm-*.nes`: the page then says NESterm comes with the next
+release, in place of its button.
 
 ## The ROM patches
 

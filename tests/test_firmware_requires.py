@@ -42,6 +42,7 @@ HEADERS = {
     "lwip/tcpip.h": "lwip",
     "lwip/sockets.h": "lwip",
     "lwip/dns.h": "lwip",
+    "lwip/netdb.h": "lwip",
     "sys/socket.h": "lwip",  # lwip/port/esp32xx/include, not the C library's
     "esp_vfs_fat.h": "fatfs",
     "wear_levelling.h": "wear_levelling",

@@ -77,6 +77,52 @@ def library():
                                            ctypes.c_int8]
         lib.host_kbd_type.restype = ctypes.c_bool
         lib.host_kbd_type.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_term_feed.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_term_feed.restype = ctypes.c_size_t
+        lib.host_term_demo.argtypes = [ctypes.c_void_p, ctypes.c_uint16]
+        lib.host_term_emulation.argtypes = [ctypes.c_void_p, ctypes.c_uint8]
+        lib.host_term_settings_keeps.restype = ctypes.c_uint32
+        lib.host_term_settings_keeps.argtypes = [ctypes.c_void_p]
+        lib.host_term_settings_copy.restype = ctypes.c_bool
+        lib.host_term_settings_copy.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        lib.host_term_settings_first.argtypes = [ctypes.c_void_p, ctypes.c_bool]
+        lib.host_term_settings_get.restype = ctypes.c_int
+        lib.host_term_settings_get.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_term_settings_set.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_term_menu_on.restype = ctypes.c_bool
+        lib.host_term_menu_on.argtypes = [ctypes.c_void_p]
+        lib.host_term_connect.restype = ctypes.c_bool
+        lib.host_term_connect.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint16,
+                                          ctypes.c_uint8]
+        lib.host_term_connect_ssh.restype = ctypes.c_bool
+        lib.host_term_connect_ssh.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint16,
+                                              ctypes.c_char_p, ctypes.c_char_p]
+        lib.host_ssh_ask.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_bool]
+        lib.host_ssh_answers.restype = ctypes.c_size_t
+        lib.host_ssh_answers.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_ssh_able.argtypes = [ctypes.c_void_p, ctypes.c_bool]
+        lib.host_ssh_opens.restype = ctypes.c_uint32
+        lib.host_ssh_opens.argtypes = [ctypes.c_void_p]
+        lib.host_ssh_login.restype = ctypes.c_size_t
+        lib.host_ssh_login.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_ssh_set_key.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        lib.host_ssh_resizes.restype = ctypes.c_uint32
+        lib.host_ssh_resizes.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8),
+                                         ctypes.POINTER(ctypes.c_uint8)]
+        lib.host_term_hang_up.argtypes = [ctypes.c_void_p]
+        lib.host_term_link.restype = ctypes.c_uint8
+        lib.host_term_link.argtypes = [ctypes.c_void_p]
+        lib.host_term_screen.restype = ctypes.c_bool
+        lib.host_term_screen.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+        lib.host_term_slowest.restype = ctypes.c_size_t
+        lib.host_term_slowest.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+        lib.host_term_colours.restype = ctypes.c_bool
+        lib.host_term_colours.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        lib.host_term_wide.restype = ctypes.c_bool
+        lib.host_term_wide.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
+                                       ctypes.c_char_p]
+        lib.host_term_petscii_key.restype = ctypes.c_uint8
+        lib.host_term_petscii_key.argtypes = [ctypes.c_uint8, ctypes.c_bool, ctypes.c_bool]
         for name in ("host_kbd_state", "host_kbd_pair_index"):
             getattr(lib, name).restype = ctypes.c_uint8
             getattr(lib, name).argtypes = [ctypes.c_void_p]
@@ -300,6 +346,17 @@ def library():
         lib.host_conn_take.restype = ctypes.c_size_t
         lib.host_conn_take.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
         lib.host_conn_give.restype = ctypes.c_size_t
+        lib.host_tcp.restype = ctypes.c_uint8
+        lib.host_tcp.argtypes = [ctypes.c_void_p]
+        lib.host_tcp_set.argtypes = [ctypes.c_void_p, ctypes.c_uint8]
+        lib.host_tcp_target.restype = ctypes.c_uint16
+        lib.host_tcp_target.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_tcp_opens.restype = ctypes.c_uint32
+        lib.host_tcp_opens.argtypes = [ctypes.c_void_p]
+        lib.host_tcp_take.restype = ctypes.c_size_t
+        lib.host_tcp_take.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_tcp_give.restype = ctypes.c_size_t
+        lib.host_tcp_give.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
         lib.host_conn_give.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
         lib.host_set_last.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
         lib.host_conn_rtt.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
@@ -685,6 +742,147 @@ class Stick:
         if not self._lib.host_kbd_type(self._host, keys, len(keys)):
             raise ValueError("too much typed at once")
 
+    def term_feed(self, data):
+        """Characters for TERM's terminal, as a connection would bring them:
+        how many it took (all, unless its waiting text is full)."""
+        data = bytes(data)
+        return self._lib.host_term_feed(self._host, data, len(data))
+
+    def term_emulation(self, emulation):
+        """What TERM's terminal makes of what comes: 0 PETSCII, 1 ASCII."""
+        self._lib.host_term_emulation(self._host, emulation)
+
+    def term_settings_first(self, first):
+        """Whether TERM's settings screen opens at a hello, as on a board."""
+        self._lib.host_term_settings_first(self._host, first)
+
+    @property
+    def term_menu_on(self):
+        return self._lib.host_term_menu_on(self._host)
+
+    @property
+    def term_settings_keeps(self):
+        return self._lib.host_term_settings_keeps(self._host)
+
+    @property
+    def term_settings(self):
+        """TERM's settings as the nesp32 keeps them over power-off: the
+        firmware's struct as bytes, or None if it keeps none."""
+        out = ctypes.create_string_buffer(4096)
+        size = self._lib.host_term_settings_get(self._host, out, len(out))
+        return None if size < 0 else out.raw[:size]
+
+    @term_settings.setter
+    def term_settings(self, kept):
+        kept = bytes(kept or b"")
+        self._lib.host_term_settings_set(self._host, kept, len(kept))
+
+    def term_settings_copy_to(self, other):
+        """Put the settings this one kept in other's flash, as if it were
+        this one switched off and on."""
+        return self._lib.host_term_settings_copy(self._host, other._host)
+
+    def term_connect(self, host, port, protocol=0):
+        """TERM's terminal calls a BBS: protocol 0 telnet, 1 raw TCP."""
+        return self._lib.host_term_connect(self._host, host.encode(), port, protocol)
+
+    def term_connect_ssh(self, host, port, user, key=None):
+        """TERM's terminal calls a server by SSH; key the trusted one's SHA-256."""
+        return self._lib.host_term_connect_ssh(self._host, host.encode(), port, user.encode(),
+                                               key)
+
+    def ssh_ask(self, prompt, echo=False):
+        """A prompt of the server's, for the terminal to ask while it logs in."""
+        self._lib.host_ssh_ask(self._host, prompt.encode(), echo)
+
+    def ssh_answers(self):
+        """The answers the terminal has given since the open, in order."""
+        buffer = ctypes.create_string_buffer(512)
+        self._lib.host_ssh_answers(self._host, buffer, len(buffer))
+        return buffer.value.decode().splitlines()
+
+    def ssh_able(self, able):
+        """SSH on this board (the hal's ssh_*), as the S3's have it, or not."""
+        self._lib.host_ssh_able(self._host, able)
+
+    @property
+    def ssh_opens(self):
+        return self._lib.host_ssh_opens(self._host)
+
+    def ssh_login(self):
+        """The last SSH login the hal was asked for, as a dict."""
+        buffer = ctypes.create_string_buffer(256)
+        size = self._lib.host_ssh_login(self._host, buffer, len(buffer))
+        user, term, columns, rows, known, key = struct.unpack("32s16sBB?32s", buffer.raw[:size])
+        text = lambda raw: raw.split(b"\0")[0].decode()
+        return {"user": text(user), "term": text(term), "columns": columns, "rows": rows,
+                "key": key if known else None}
+
+    def ssh_set_key(self, key):
+        """The server's key's SHA-256, as the session has it (None: not yet)."""
+        self._lib.host_ssh_set_key(self._host, key)
+
+    def ssh_resizes(self):
+        """(resizes asked for, (columns, rows) of the last)."""
+        columns, rows = ctypes.c_uint8(), ctypes.c_uint8()
+        count = self._lib.host_ssh_resizes(self._host, ctypes.byref(columns), ctypes.byref(rows))
+        return count, (columns.value, rows.value)
+
+    def term_hang_up(self):
+        self._lib.host_term_hang_up(self._host)
+
+    @property
+    def term_link(self):
+        """The terminal's connection: 0 none, 1 connecting, 2 online."""
+        return self._lib.host_term_link(self._host)
+
+    def term_screen(self):
+        """TERM's terminal: (25 rows of 40 cells, row, column, lower case,
+        reversed), or None before its first hello."""
+        cells = ctypes.create_string_buffer(40 * 25)
+        state = ctypes.create_string_buffer(4)
+        if not self._lib.host_term_screen(self._host, cells, state):
+            return None
+        rows = [list(cells.raw[at:at + 40]) for at in range(0, 40 * 25, 40)]
+        return rows, state.raw[0], state.raw[1], bool(state.raw[2]), bool(state.raw[3])
+
+    def term_colours(self):
+        """TERM's terminal's colours: 25 rows of 40, a C64's 0 to 15; None
+        before its first hello."""
+        colours = ctypes.create_string_buffer(40 * 25)
+        if not self._lib.host_term_colours(self._host, colours):
+            return None
+        return [list(colours.raw[at:at + 40]) for at in range(0, 40 * 25, 40)]
+
+    def term_wide(self):
+        """TERM's terminal at its full width: (25 rows of 80 cells, 25 rows of
+        80 colour bytes, row, column, wrap waits), or None before its first
+        hello."""
+        cells = ctypes.create_string_buffer(80 * 25)
+        colours = ctypes.create_string_buffer(80 * 25)
+        state = ctypes.create_string_buffer(3)
+        if not self._lib.host_term_wide(self._host, cells, colours, state):
+            return None
+        rows = [list(cells.raw[at:at + 80]) for at in range(0, 80 * 25, 80)]
+        colour_rows = [list(colours.raw[at:at + 80]) for at in range(0, 80 * 25, 80)]
+        return rows, colour_rows, state.raw[0], state.raw[1], bool(state.raw[2])
+
+    def term_slowest(self):
+        """TERM's slowest of each part of its work since the last call, in
+        microseconds of this computer's, by term.c's TIME_*; cleared."""
+        out = (ctypes.c_uint32 * 64)()
+        count = self._lib.host_term_slowest(self._host, out, 64)
+        return list(out)[:count]
+
+    def term_petscii_key(self, key, ctrl=False, alt=False):
+        """What a key sends in PETSCII: 0 for nothing."""
+        return self._lib.host_term_petscii_key(key, ctrl, alt)
+
+    def term_demo(self, rate):
+        """The rate TERM's demo types at from the next hello, in characters a
+        second; 0 for none."""
+        self._lib.host_term_demo(self._host, rate)
+
     @property
     def kbd_on(self):
         return self._lib.host_kbd_on(self._host)
@@ -865,6 +1063,36 @@ class Stick:
         buffer = ctypes.create_string_buffer(256)
         count = self._lib.host_conn_take(self._host, buffer, len(buffer))
         return buffer.raw[:count]
+
+    @property
+    def tcp(self):
+        """How the TCP connection stands (NESP_TCP_*)."""
+        return self._lib.host_tcp(self._host)
+
+    @tcp.setter
+    def tcp(self, state):
+        self._lib.host_tcp_set(self._host, state)
+
+    def tcp_target(self):
+        """(host, port) the last open asked for."""
+        name = ctypes.create_string_buffer(128)
+        port = self._lib.host_tcp_target(self._host, name, len(name))
+        return name.value.decode(), port
+
+    @property
+    def tcp_opens(self):
+        return self._lib.host_tcp_opens(self._host)
+
+    def tcp_take(self):
+        """What the nesp32 has sent to the server since the last call."""
+        buffer = ctypes.create_string_buffer(4096)
+        count = self._lib.host_tcp_take(self._host, buffer, len(buffer))
+        return buffer.raw[:count]
+
+    def tcp_give(self, data):
+        """Bytes from the server. Returns how many there was room for."""
+        data = bytes(data)
+        return self._lib.host_tcp_give(self._host, data, len(data))
 
     def conn_give(self, data):
         """Bytes from the other nesp32. Returns how many there was room for."""

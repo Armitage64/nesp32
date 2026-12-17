@@ -194,7 +194,8 @@ need to download or build anything.
 1. If you've been copying music, eject the USB drive first.
 2. Install the new firmware as above, answering **No** to erase.
 3. Download the `nesp32.nes` cartridge from the **same release** and
-   replace the old copy on your flash cartridge.
+   replace the old copy on your flash cartridge, and `nesterm.nes` too
+   if you use NESterm. The home page's **ROMs** page has both.
 4. Run **Setup** and check that the NESP32 line says **CONNECTED** and
    the firmware version is the new one.
 
@@ -219,8 +220,8 @@ bottom of its own screen.
 
 All the NESP32's programs come together in one file, the **cartridge
 ROM**, `nesp32.nes`. Download it from the
-[NESP32 home page](https://nesp32.retrobits.tv/) ("Download the
-cartridge") and copy it to your flash cartridge's SD card, or to your
+[ROMs page](https://nesp32.retrobits.tv/roms/) of the NESP32 home page
+("Download ROMs") and copy it to your flash cartridge's SD card, or to your
 MiSTer, as you would any NES game.
 
 The online games (Dr. Mario, Tetris, Contra, TMNT II, Bubble Bobble,
@@ -231,7 +232,9 @@ the cartridge, because they contain the original games. See
 [Family BASIC](#family-basic-not-on-the-cartridge), for the same reason.
 For these you patch your own copy of each game instead, with the
 [ROM patches](https://nesp32.retrobits.tv/patches/) from the NESP32 home
-page ("ROM patches").
+page ("ROM patches"). [NESterm](#nesterm-not-on-the-cartridge), the
+terminal, is a ROM of its own too, as it needs another kind of
+cartridge (MMC5): `nesterm.nes`, on the same ROMs page.
 
 > **Keep the firmware and the cartridge in step.** When you update one,
 > update the other too, from the same release. A mismatched pair can show
@@ -754,6 +757,38 @@ does.
 
 > **Experimental:** Family BASIC is new, and not yet part of a release.
 
+### NESterm (not on the cartridge)
+
+A terminal for bulletin board systems (BBSes) and other computers on the
+internet, typed on with your Bluetooth keyboard. It connects by telnet,
+SSH or raw TCP, and shows C64 BBSes in PETSCII, in colour, at 40
+columns, and ASCII and ANSI systems at 40 or 80 columns. It keeps a
+phone book of the systems you call.
+
+It needs:
+
+- a **StickS3** with a keyboard paired ([Chapter 8](#8-pairing-a-bluetooth-keyboard)),
+  on Wi-Fi ([Chapter 7](#7-setup-wi-fi-and-the-status-screen)),
+- a flash cartridge or emulator that runs MMC5 games with CHR RAM. It
+  isn't on the cartridge, whose mapper is another (MMC1). It runs on
+  the MiSTer, and on a real NES with an EverDrive N8 replica whose firmware has a third-party update for MMC5 (the manual's "What you
+  need").
+
+The [NESterm user manual](../apps/nesterm/MANUAL.md) explains how to use
+it: the settings screen and phone book, the keys, logging in by SSH and
+what the server's key is for, and the messages it shows.
+
+Download `nesterm.nes` from the
+[ROMs page](https://nesp32.retrobits.tv/roms/) of the NESP32 home page,
+from the same release as your firmware, and copy it to your flash
+cartridge or MiSTer beside `nesp32.nes`. Its phone book starts with two
+C64 BBSes to try.
+
+> **Experimental:** NESterm is new. It comes with the first release
+> after 0.5.0: until then the ROMs page says so, and NESterm is built
+> from source ([its README](../apps/nesterm/README.md), "Building"),
+> with firmware built from the same source.
+
 ---
 
 ## 11. Playing online with a friend
@@ -1011,6 +1046,7 @@ For the technically curious:
 | [docs/MULTIPLAYER.md](MULTIPLAYER.md) | How online play works |
 | [firmware/README.md](../firmware/README.md) | The Stick's firmware |
 | [apps/](../apps/) | Each program's own detailed notes |
+| [NESterm user manual](../apps/nesterm/MANUAL.md) | Using NESterm, the terminal: settings, phone book, keys, SSH |
 | [NESP32 Discord](https://discord.gg/kwSC7pwtmb) | Community help |
 
 The NESP32 comes without a warranty. Build and connect the hardware
