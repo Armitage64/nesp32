@@ -293,6 +293,14 @@ keyboard sends 22 bytes at a time (an MTU of 23). What does it
 - for 10 s after Bluetooth turns on, a sleeping keyboard is looked for
   half the time, and then 10% of it, as before.
 
+A keyboard that asks for a shorter interval than 30 to 50 ms after its
+reports are on, by L2CAP or by the Link-Layer procedure, has 30 to 50 ms,
+with its latency lowered to what a 32 s supervision timeout allows where it
+asked for more. The Link-Layer procedure and a latency above what 32 s
+allows are held only by a host test against models of NimBLE
+(`tests/test_firmware_l2cap_update.py`), and were not run on a keyboard (the
+one above asks by L2CAP).
+
 The log says how long each step took: looking for the keyboard, reading
 its services or using the layout kept, turning its reports on, and the
 first report after.
