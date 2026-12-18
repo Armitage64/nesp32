@@ -27,7 +27,15 @@ Most are since Wi-Fi shares the radio with Bluetooth:
   an interval or two), and goes back to 30 to 50 ms, with the latency the
   keyboard asked for, once its reports are on. A keyboard that asks for a
   shorter interval than that after then has 30 to 50 ms, and the
-  supervision timeout that its latency needs.
+  supervision timeout that its latency needs, or, where that would be more
+  than the 32 s a timeout can be (a latency of 319 or more at 50 ms), the
+  most latency that 32 s is enough for, with 32 s: NimBLE refuses the rest.
+  That holds whether it asks by L2CAP (`BLE_GAP_EVENT_L2CAP_UPDATE_REQ`) or
+  by the Link-Layer procedure (`BLE_GAP_EVENT_CONN_UPDATE_REQ`). The change
+  is written to `self_params` where NimBLE passes one (a Link-Layer ask in
+  all releases; an L2CAP ask in ESP-IDF 6), else to `peer_params` (an L2CAP
+  ask in 5.5, where `self_params` is NULL).
+  `tests/test_firmware_l2cap_update.py` holds 5.5.5, 6.0.3 and 6.1.1.
 - A keyboard's reports are turned on only once the link is encrypted: one
   pairing for the first time may finish after its services are read. A
   TECKNET keyboard types nothing on that connection even so, and
@@ -48,3 +56,7 @@ Most are since Wi-Fi shares the radio with Bluetooth:
 
 Delete this directory once the ESP-IDF the firmware is built with has the
 fix, keeping those changes.
+When the firmware moves to a newer ESP-IDF, check the NimBLE behaviour that
+those changes rely on, as a copy that compiles can still do nothing: the
+update limit above, written to `peer_params` as in 5.5, does nothing for an
+L2CAP ask in 6.1.1.

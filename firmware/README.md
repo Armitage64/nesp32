@@ -289,7 +289,10 @@ keyboard sends 22 bytes at a time (an MTU of 23). What does it
   keyboard forgets it;
 - a paired keyboard is connected to at a 7.5 to 15 ms interval, one being
   paired is switched to it at once, and either goes back to 30 to 50 ms,
-  for Wi-Fi, once its reports are on;
+  for Wi-Fi, once its reports are on, and a keyboard that asks for a
+  shorter interval after then has 30 to 50 ms, by either of the two ways
+  it can ask (L2CAP or the Link-Layer procedure), with its latency lowered
+  to what a 32 s supervision timeout allows where it asked for more;
 - for 10 s after Bluetooth turns on, a sleeping keyboard is looked for
   half the time, and then 10% of it, as before.
 
