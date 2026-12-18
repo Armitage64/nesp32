@@ -30,7 +30,7 @@ Most are since Wi-Fi shares the radio with Bluetooth:
   supervision timeout that its latency needs, or, where that would be more
   than the 32 s a timeout can be (a latency of 319 or more at 50 ms), the
   most latency that 32 s is enough for, with 32 s: NimBLE (or, for a
-  reply by the Link-Layer procedure, the controller) would refuse the rest.
+  reply by the Link-Layer procedure, the controller) should refuse the rest.
   An ask whose timeout is too short for its latency is given the timeout it
   needs, not refused, where NimBLE passes it on. That is for an ask by L2CAP
   (`BLE_GAP_EVENT_L2CAP_UPDATE_REQ`) or by the Link-Layer procedure
@@ -65,5 +65,6 @@ fix, keeping those changes.
 
 When the firmware moves to a newer ESP-IDF, check the NimBLE behaviour that
 those changes rely on, as a copy that compiles can still do nothing: the
-update limit above, written to `peer_params` as in 5.5.5, does nothing for
-an L2CAP ask in 6.1.1.
+update limit above, which writes the one NimBLE applies (`self_params`
+where it is given, else `peer_params`), is what works in 6.1.1: written to
+`peer_params` alone, as in 5.5.5, it does nothing for an L2CAP ask there.

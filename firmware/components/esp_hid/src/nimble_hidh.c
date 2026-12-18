@@ -324,7 +324,7 @@ static uint16_t supervision_for(uint16_t latency, uint16_t itvl_max)
 /* nesp32: the latency to ask for at itvl_max: the one wanted, or the largest
  * that a timeout of 3200 (32 s, the longest there is) is enough for.
  * NimBLE refuses a timeout of (1 + latency) * itvl_max / 4 or less (and a
- * controller would, for a reply by the Link-Layer procedure), so
+ * controller should, for a reply by the Link-Layer procedure), so
  * (1 + latency) * itvl_max has to be 12799 or less. An itvl_max of 0 is
  * not valid anyway: the latency is left as it is. */
 static uint16_t latency_within(uint16_t latency, uint16_t itvl_max)
@@ -1371,8 +1371,9 @@ esp_hidh_gattc_event_handler(struct ble_gap_event *event, void *arg)
          * are the releases read; the change is made to the one NimBLE
          * applies in each, and in another release that follows from which is
          * given. An ask whose timeout is too short for its latency gets the
-         * timeout it needs and is not refused, where NimBLE passes it on
-         * (5.5.5 does for L2CAP; 6.0.3 and 6.1.1 reject it first).
+         * timeout it needs and is not refused, where NimBLE passes it on (for
+         * an L2CAP ask, 5.5.5 does and 6.0.3 and 6.1.1 reject it first; for
+         * a Link-Layer ask, none of the three checks it in the host).
          * While the connection is being set up (s_settling) it has what it
          * asks: its latency is kept for when the set-up is done. */
         struct ble_gap_upd_params *params = event->conn_update_req.self_params != NULL

@@ -125,7 +125,7 @@ static int s_called;
 # callback returns 0, to ble_gap_update_params(&params) (:496-499), which
 # validates (ble_gap.c:9021) and refuses what fails. 6.0.3 (ble_gap.c:4293)
 # and 6.1.1 (:4447) set self_params, a copy, too, and `*params = self_params`
-# follows the callback; ble_l2cap_sig.c:496-499 goes on the same way.
+# follows the callback; ble_l2cap_sig.c:502-505 goes on the same way.
 #
 # Link Layer: ble_hs_hci_evt_le_conn_parm_req (ble_hs_hci_evt.c:2072 in 6.1.1,
 # the same text in all three) hands the HCI event to ble_gap_rx_param_req and
@@ -135,13 +135,14 @@ static int s_called;
 # self_params, both with the keyboard's values (ce lengths 0), and when the
 # callback returns 0 sends self_params in the positive reply
 # (ble_gap_tx_param_pos_reply, :8874/:9933/:10194), whatever it holds; the
-# host does not validate it there, the controller would (the model's
+# host does not validate it there, the controller should (the model's
 # validate() stands for the controller). A non-zero return is a negative
-# reply. 6.0.3 and 6.1.1 first defer the callback (BLE_DEFER_CONN_EVENTS)
-# while the connection event is not yet delivered, for an L2CAP ask too
-# (ble_gap.c:4454-4466 of 6.1.1, CONFIG_BT_NIMBLE_DEFER_CONN_EVENTS_UNTIL_CONNECT=y
-# in the build); that is not modelled, as the set-up (s_settling) is
-# when it happens and the handler then changes nothing.
+# reply. 6.0.3 and 6.1.1 (BLE_DEFER_CONN_EVENTS) defer a Link-Layer ask while
+# the connection event is not yet delivered, and reject an L2CAP ask then
+# (BLE_HS_EREJECT, so the handler is not called; ble_gap.c:4454-4466 of 6.1.1,
+# CONFIG_BT_NIMBLE_DEFER_CONN_EVENTS_UNTIL_CONNECT=y in the build); that is
+# not modelled, as the set-up (s_settling) is when it happens and the
+# handler then changes nothing.
 # Whether an invalid Link-Layer request reaches the host at all is not
 # known (the controller may refuse it first); the model lets it through.
 #
@@ -303,8 +304,6 @@ def extract(text):
     helpers = cut(text, "static uint16_t supervision_for(", "/* variables used for attribute discovery */")
     case = cut(text, CASE_START, CASE_END)
     return helpers, case
-
-
 
 
 SLOW_START = "/* nesp32: set up, so back to the interval Wi-Fi can live with. */"

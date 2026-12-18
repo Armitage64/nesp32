@@ -296,10 +296,10 @@ keyboard sends 22 bytes at a time (an MTU of 23). What does it
 A keyboard that asks for a shorter interval than 30 to 50 ms after its
 reports are on, by L2CAP or by the Link-Layer procedure, has 30 to 50 ms,
 with its latency lowered to what a 32 s supervision timeout allows where it
-asked for more. None of that was measured on the keyboard above, which asks
-by L2CAP: the Link-Layer procedure and a latency above what 32 s allows are
-held only by a host test against models of NimBLE
-(`tests/test_firmware_l2cap_update.py`), and were not run on a keyboard.
+asked for more. The Link-Layer procedure and a latency above what 32 s
+allows are held only by a host test against models of NimBLE
+(`tests/test_firmware_l2cap_update.py`), and were not run on a keyboard (the
+one above asks by L2CAP).
 
 The log says how long each step took: looking for the keyboard, reading
 its services or using the layout kept, turning its reports on, and the
