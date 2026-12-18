@@ -321,6 +321,16 @@ static uint16_t supervision_for(uint16_t latency, uint16_t itvl_max)
     return least > 3200 ? 3200 : (uint16_t)least;
 }
 
+/* nesp32: the latency to ask for at itvl_max: the one wanted, or the largest
+ * that a timeout of 3200 (32 s, the longest there is) is enough for.
+ * NimBLE refuses a timeout of (1 + latency) * itvl_max / 4 or less, so
+ * (1 + latency) * itvl_max has to be 12799 or less. */
+static uint16_t latency_within(uint16_t latency, uint16_t itvl_max)
+{
+    uint32_t most = 12799 / itvl_max - 1;
+    return latency > most ? most : latency;
+}
+
 /* variables used for attribute discovery */
 static int services_discovered;
 static int chrs_discovered;
@@ -1339,17 +1349,26 @@ esp_hidh_gattc_event_handler(struct ble_gap_event *event, void *arg)
             return 0;
         }
 
-    case BLE_GAP_EVENT_L2CAP_UPDATE_REQ: {
+    case BLE_GAP_EVENT_L2CAP_UPDATE_REQ:
+    case BLE_GAP_EVENT_CONN_UPDATE_REQ: {
         /* nesp32: a keyboard asks for a short connection interval, which is
          * airtime Wi-Fi does without on the same radio. It has one no shorter
          * than NimBLE's initial 30 to 50 ms, and the supervision timeout that
-         * the latency it asked for then needs. Asked by L2CAP (an MX Keys S
-         * does), self_params is NULL: NimBLE applies its own copy of what was
-         * asked, the one peer_params points to, so that is what changes.
+         * the latency it asked for then needs, or, where that is more than
+         * 32 s, the most latency that 32 s is enough for. A keyboard asks by
+         * L2CAP (an MX Keys S does) or, where both sides have it, by the
+         * Link-Layer procedure: both come here. What NimBLE applies when
+         * this returns 0 is self_params where it is given (an L2CAP ask in
+         * ESP-IDF 6.0 and later: a copy of the ask that replaces the ask
+         * afterwards, so a change to peer_params is lost; a Link-Layer ask
+         * in all), and peer_params, which is then NimBLE's own copy of the
+         * ask, where self_params is NULL (an L2CAP ask in ESP-IDF 5.5). The
+         * change is made to the one it applies.
          * While the connection is being set up (s_settling) it has what it
          * asks: its latency is kept for when the set-up is done. */
-        struct ble_gap_upd_params *params =
-            (struct ble_gap_upd_params *)event->conn_update_req.peer_params;
+        struct ble_gap_upd_params *params = event->conn_update_req.self_params != NULL
+            ? event->conn_update_req.self_params
+            : (struct ble_gap_upd_params *)event->conn_update_req.peer_params;
         ESP_LOGI(TAG, "connection update asked: %u to %u ms, latency %u%s",
                  params->itvl_min * 5 / 4, params->itvl_max * 5 / 4, params->latency,
                  s_settling ? ", taken while setting up" : "");
@@ -1364,6 +1383,7 @@ esp_hidh_gattc_event_handler(struct ble_gap_event *event, void *arg)
             params->itvl_max = BLE_GAP_INITIAL_CONN_ITVL_MAX;
         }
         uint16_t least = supervision_for(params->latency, params->itvl_max);
+        params->latency = latency_within(params->latency, params->itvl_max);
         if (params->supervision_timeout < least) {
             params->supervision_timeout = least;
         }
@@ -1665,7 +1685,7 @@ esp_hidh_dev_t *esp_ble_hidh_dev_open(uint8_t *bda, uint8_t address_type)
     struct ble_gap_upd_params slow = {
         .itvl_min = BLE_GAP_INITIAL_CONN_ITVL_MIN,
         .itvl_max = BLE_GAP_INITIAL_CONN_ITVL_MAX,
-        .latency = s_asked_latency,
+        .latency = latency_within(s_asked_latency, BLE_GAP_INITIAL_CONN_ITVL_MAX),
         .supervision_timeout = supervision_for(s_asked_latency, BLE_GAP_INITIAL_CONN_ITVL_MAX),
     };
     int rc = ble_gap_update_params(dev->ble.conn_id, &slow);
