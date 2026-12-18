@@ -289,12 +289,17 @@ keyboard sends 22 bytes at a time (an MTU of 23). What does it
   keyboard forgets it;
 - a paired keyboard is connected to at a 7.5 to 15 ms interval, one being
   paired is switched to it at once, and either goes back to 30 to 50 ms,
-  for Wi-Fi, once its reports are on, and a keyboard that asks for a
-  shorter interval after then has 30 to 50 ms, by either of the two ways
-  it can ask (L2CAP or the Link-Layer procedure), with its latency lowered
-  to what a 32 s supervision timeout allows where it asked for more;
+  for Wi-Fi, once its reports are on;
 - for 10 s after Bluetooth turns on, a sleeping keyboard is looked for
   half the time, and then 10% of it, as before.
+
+A keyboard that asks for a shorter interval than 30 to 50 ms after its
+reports are on, by L2CAP or by the Link-Layer procedure, has 30 to 50 ms,
+with its latency lowered to what a 32 s supervision timeout allows where it
+asked for more. None of that was measured on the keyboard above, which asks
+by L2CAP: the Link-Layer procedure and a latency above what 32 s allows are
+held only by a host test against models of NimBLE
+(`tests/test_firmware_l2cap_update.py`), and were not run on a keyboard.
 
 The log says how long each step took: looking for the keyboard, reading
 its services or using the layout kept, turning its reports on, and the
