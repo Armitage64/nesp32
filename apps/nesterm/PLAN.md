@@ -1895,6 +1895,6 @@ MMC1's does. Whether the cartridge follows is not decided.
 On the to-do list, `README.md`'s "Not done", under "Stretch goals":
 scrolling back, file transfers, UTF-8, VT100 and the cartridge.
 
-The phone book starts with two C64 BBSes, theoldnet.com:6400 and
-8bitatari.com:23, chosen by Armitage64 (2026-12-15), on a nesp32 that has
-kept no settings yet.
+The phone book starts with three C64 BBSes, petscii.retrobits.tv:64128
+(added first, 2026-12-20), theoldnet.com:6400 and 8bitatari.com:23, chosen
+by Armitage64 (2026-12-15), on a nesp32 that has kept no settings yet.
