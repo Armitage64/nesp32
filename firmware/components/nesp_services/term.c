@@ -4645,6 +4645,7 @@ static const struct {
     const char *host;
     uint16_t port;
 } book_default[] = {
+    {"petscii.retrobits.tv", 64128},
     {"theoldnet.com", 6400},
     {"8bitatari.com", 23},
 };
