@@ -10,6 +10,7 @@
 - NESterm added: a terminal for BBSes and other computers over telnet, SSH or raw TCP, typed on a Bluetooth keyboard. C64 BBSes in PETSCII and colour at 40 columns, ASCII and ANSI at 80. A ROM of its own on the ROMs page; needs a flash cartridge or emulator that supports the MMC5 mapper with CHR RAM, and this release's firmware (#125)
 - NESterm: a new nesp32's phone book starts with petscii.retrobits.tv:64128, ahead of the two C64 BBSes it had (#127)
 - Bluetooth keyboard: types about half a second after it wakes and connects, where it took about 10 s, and a pairing that fails says so in 5 s, where it took 30 (#124)
+- Built with ESP-IDF 6 instead of 5.5.5: 6.1.1 for the StickS3 and the generic ESP32-S3, 6.0.3 for the StickC Plus2 (#92, #17)
 
 ### Protocol
 - TERM: a ROM can be a terminal, the nesp32 sending the characters and PPU writes to draw. Requires this release's firmware (#125)

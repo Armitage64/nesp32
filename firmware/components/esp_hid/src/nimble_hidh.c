@@ -1344,12 +1344,17 @@ esp_hidh_gattc_event_handler(struct ble_gap_event *event, void *arg)
          * airtime Wi-Fi does without on the same radio. It has one no shorter
          * than NimBLE's initial 30 to 50 ms, and the supervision timeout that
          * the latency it asked for then needs. Asked by L2CAP (an MX Keys S
-         * does), self_params is NULL: NimBLE applies its own copy of what was
-         * asked, the one peer_params points to, so that is what changes.
+         * does), what NimBLE applies when this returns 0 is self_params where
+         * it is given (ESP-IDF 6.0 and later: a copy of the ask that replaces
+         * the ask afterwards, so a change to peer_params is lost), and
+         * peer_params, which is then NimBLE's own copy of the ask, where
+         * self_params is NULL (ESP-IDF 5.5). The change is made to the one it
+         * applies.
          * While the connection is being set up (s_settling) it has what it
          * asks: its latency is kept for when the set-up is done. */
-        struct ble_gap_upd_params *params =
-            (struct ble_gap_upd_params *)event->conn_update_req.peer_params;
+        struct ble_gap_upd_params *params = event->conn_update_req.self_params != NULL
+            ? event->conn_update_req.self_params
+            : (struct ble_gap_upd_params *)event->conn_update_req.peer_params;
         ESP_LOGI(TAG, "connection update asked: %u to %u ms, latency %u%s",
                  params->itvl_min * 5 / 4, params->itvl_max * 5 / 4, params->latency,
                  s_settling ? ", taken while setting up" : "");
