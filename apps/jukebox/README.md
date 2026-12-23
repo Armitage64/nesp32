@@ -36,11 +36,11 @@ Still untried with a nesp32: a long run, and sound at 7748 and 13559.
 
 | Part | State |
 |---|---|
-| Converter from `.vgm`/`.vgz` to the `.jbs` stream, and from WAV and MP3 to `.pcm` | done |
+| Converter from `.vgm`/`.vgz` to the `.jbs` stream, and from WAV and MP3 to `.pcm`, which MP3 files have taken the place of | done |
 | Player ROM, with a song built in (`build/jukebox.nes`) | tested on py65, where every song plays frame-exact; confirmed by ear in Mesen 2 and on a real NES |
 | The screen and the controller, on both ROMs | tested on py65; they worked on a real NES before the link changed, and are unchanged |
 | Link ROM (`build/jukebox_link.nes`): the ROM on nesp32's library, and nesp32's JUKE and RAW services | working on a StickS3 with the MiSTer's NES core, at 85227 baud; tested together over a cycle-exact simulated line |
-| MP3 files, played as they are | tested on py65 against nesp32's own firmware code; not yet on hardware |
+| MP3 files, played as they are | the way to play recordings. Working on the MiSTer's NES core with a StickC Plus2 (2026-12-23): a 48 kbps file, with pause and resume; tested on py65 against nesp32's own firmware code. Not yet tried on a real NES, or with a StickS3 |
 | Sampled sound through `$4011`, at 7748 to 23244 samples a second | heard from a nesp32 on the MiSTer at 20338, and on a real NES at 10169, 11622, 16271, 20338 and 23244; all seven rates are tested on the simulated line |
 | Music from Zophar's Domain: the search, a game's tracks, a track played | working on a real NES with a StickS3, and on the MiSTer with SNAC with a StickC Plus2 and with a StickS3 with a Bluetooth keyboard (2026-11-29 and 30); tested on py65 against nesp32's code |
 
@@ -213,8 +213,7 @@ named are the playlist. It works for a StickS3 too, and needs ESP-IDF (the
 firmware's own build) to make the filing system. `tools/deploy.py` here
 calls it, after converting what it is given on this computer (into
 `build/tracks`): rips to `.jbs`, and WAV files to `.pcm`. MP3 files go as
-they are. With the
-nesp32 on USB, and already running
+they are. With the nesp32 on USB, and already running
 [nesp32's firmware](../../firmware/README.md):
 
 ```sh
@@ -225,9 +224,9 @@ tools/deploy.py -p /dev/cu.usbserial-XXXX music/
 ../../tools/put_files.py music/              # or nesp32's own: .vgm, .vgz, .jbs, .pcm and .mp3, in name order
 ```
 
-Recordings go there as MP3 files, which play as they are ("MP3 files",
-below), or as `.pcm` files made here, which are three times the size and
-more: a minute of one is 465 to 1395 KB.
+**Recordings go there as MP3 files, best at 48 kbps with one channel**, and
+play as they are: see "MP3 files", below. The `.pcm` files that were the way
+before still play ("Converting to `.pcm`").
 
 Plug the hat into controller port 2 and start `build/jukebox_link.nes` on
 the console. The order of powering up does not matter. Nothing plays until
@@ -260,30 +259,41 @@ same firmware code. It has not been run on a cable.
 
 ## MP3 files
 
-An `.mp3` file in the nesp32's `tracks` folder is a track, played as sampled
-sound is (below), at the fastest rate: 23244 samples a second. The nesp32
-decodes it as it plays. Any will do: one channel or two, any of MP3's
-rates, a fixed bit rate or a variable one. **It has been tried only in
-simulation so far**: not on a console, and how long a StickC Plus2 takes to
-decode one has not been measured. (A StickS3 takes 11.5% of a core for a
-radio station at 96 kbps, two channels.)
+**The way to play a recording is to put a 48 kbps mono MP3 of it in the
+nesp32's `tracks` folder.** The nesp32 decodes it as it plays, and the
+console gets it at the fastest rate it takes, 23244 samples a second. There
+is nothing to convert to a format of the jukebox's own. It needs firmware
+newer than 0.5.0.
 
-The console plays one channel, through 7 bits, with nothing in it above 11
-kHz, so a file made for that loses little to a smaller one. All the files
-together have 3968 KB, and a little of that is the filing system's:
+Any MP3 plays: one channel or two, any of MP3's rates, a fixed bit rate or
+a variable one. But the console plays one channel, through 7 bits, with
+nothing in it above 11 kHz, so a bigger file mostly takes up room. All the
+files together have 3968 KB, and a little of that is the filing system's:
 
-| MP3 | A minute | All that fits |
+| | A minute | All that fits |
 |---|---|---|
-| 128 kbps | 960 KB | about 4 minutes |
-| 64 kbps | 480 KB | 8 |
-| 48 kbps | 360 KB | 11 |
+| **MP3, 48 kbps** | 360 KB | 11 minutes: two five-minute songs |
+| MP3, 64 kbps | 480 KB | 8 |
+| MP3, 128 kbps | 960 KB | about 4 |
+| `.pcm`, at the same 23244 samples a second | 1395 KB | under 3 |
+
+To make one from a bigger MP3, or a WAV file:
 
 ```sh
 tools/shrink_mp3.py song.mp3 music/song.mp3         # one channel, 48 kbps
-tools/shrink_mp3.py song.wav music/song.mp3 --kbps 64 --title "Band - Song"
+tools/shrink_mp3.py song.wav music/song.mp3 --title "Band - Song"
+ffmpeg -i song.wav -ac 1 -ar 24000 -b:a 48k song.mp3      # the same, with ffmpeg itself
 ```
 
-`shrink_mp3.py` needs `ffmpeg`, or `lame` and macOS's `afconvert`.
+`shrink_mp3.py` needs `ffmpeg` (`brew install ffmpeg`), or `lame` and macOS's
+`afconvert`. Then copy the file to the drive of a StickS3, or write it with
+`tools/deploy.py` ("Music on a nesp32", above).
+
+It works on the MiSTer's NES core with a StickC Plus2 (2026-12-23): a 48 kbps
+file sounded right, and pausing it and playing it on worked. Decoding took
+20 to 22% of a core once the buffer had filled, over some three minutes. It has not been tried on a
+real NES or with a StickS3, which decodes a radio station at 96 kbps in two
+channels with 11.5% of a core.
 
 - The names on the screen are the file's tag's, the artist where a game's
   name goes; with no title in the tag, the name of the file, as "Band -
@@ -297,17 +307,43 @@ tools/shrink_mp3.py song.wav music/song.mp3 --kbps 64 --title "Band - Song"
   took (`work:`), and at the end of a file how often the console was ahead
   of it (`mp3: over, ... dry 0`), which should be 0.
 
-## Sampled sound
+## How sampled sound plays
 
-The link ROM can also play recordings: speech, a song off a CD, anything
-sampled. A sound track sits in a playlist beside the music. When its turn
-comes the console shows its name and `SAMPLED SOUND`, and then plays it
+An MP3 file, or a `.pcm` one, is sampled sound to the console: speech, a
+song off a CD, anything recorded. A sound track sits in a playlist beside
+the music. When its turn comes the console shows its name and `SAMPLED SOUND`, and then plays it
 through `$4011`, its 7-bit DAC, as the bytes arrive: one byte a sample, at
 a baud rate of its own. **From a nesp32 a sound has played on the MiSTer's
 NES core**, at the fastest rate, and in simulation at all six. The routines
 that do it played on a real NES from a StickC Plus2, at the default rate
 and at the fastest, under the MicroPython firmware this repository used to
 have.
+
+While a sound plays the console does nothing else: its screen stands still,
+with the bars down and the sound's length, and of its controller only
+button A is looked at. **A pauses the sound**: the console leaves it, the
+status line says `PAUSED`, and the whole controller works again, so Left
+and Right change the track from there, and B stops it. Start or A
+plays the sound on from where it was left, to within a few hundredths of
+a second. This is tested on the simulated console at all seven rates, and
+works on hardware.
+
+A button on the nesp32 ends the sound and then does what it always does,
+except that A stops: the nesp32's own button does not pause a sound, and
+A again plays it from its start. See [`docs/PROTOCOL.md`](docs/PROTOCOL.md),
+part 4.
+
+A NES left in the middle of a sound (the nesp32 lost its power) waits for
+the rest. Starting the nesp32 again frees it; so does Reset.
+
+### Converting to `.pcm`
+
+Before the nesp32 decoded MP3 files a recording had to be made into a `.pcm`
+file on a computer. **Use an MP3 instead** (above): at the same rate it is a
+quarter of the size. A `.pcm` file is a byte for each sample, as it goes to
+the console, so it is still what to use for a rate other than the fastest,
+for a test tone, or to hear without a console what the DAC would make of a
+sound. Any there already are still play.
 
 ```sh
 tools/mp32pcm.py song.mp3 music/song.pcm            # or tools/wav2pcm.py song.wav ...
@@ -335,27 +371,10 @@ tools/pcm_preview.py music/song.pcm build/song_nes.wav
   the band the rate carries, which is what 7 bits through the DAC's curve
   give; the console's own output filter is not modelled.
 
-`tools/deploy.py` takes `.pcm` files in a playlist, and `.wav` files too,
-which it converts at the default rate. A minute at the default
-rate is 610 KB of the nesp32's 3968: `--seconds` on the converters keeps a
-clip short.
-
-While a sound plays the console does nothing else: its screen stands still,
-with the bars down and the sound's length, and of its controller only
-button A is looked at. **A pauses the sound**: the console leaves it, the
-status line says `PAUSED`, and the whole controller works again, so Left
-and Right change the track from there, and B stops it. Start or A
-plays the sound on from where it was left, to within a few hundredths of
-a second. This is tested on the simulated console at all seven rates, and
-works on hardware.
-
-A button on the nesp32 ends the sound and then does what it always does,
-except that A stops: the nesp32's own button does not pause a sound, and
-A again plays it from its start. See [`docs/PROTOCOL.md`](docs/PROTOCOL.md),
-part 4.
-
-A NES left in the middle of a sound (the nesp32 lost its power) waits for
-the rest. Starting the nesp32 again frees it; so does Reset.
+`tools/deploy.py` takes `.pcm` files in a playlist, and makes `.wav` files
+into them at the default rate, 610 KB a minute: make a WAV file an MP3 first
+(`tools/shrink_mp3.py`) unless `.pcm` is what is wanted. `--seconds` on the
+converters keeps a clip short.
 
 ## Not done
 
@@ -373,7 +392,9 @@ the rest. Starting the nesp32 again frees it; so does Reset.
   console that has left. At 14 CPU cycles a bit and slower there looks to
   be room to read all eight inside one sample. Neither is begun, and
   neither has been worked out further than on paper.
-- **MP3 files on hardware**, on either Stick.
+- **MP3 files on a real NES, and with a StickS3.** Tried with a StickC Plus2
+  on the MiSTer, at 48 kbps. Bigger files, such as 128 kbps in stereo, have
+  not been tried on hardware.
 - A long run with nesp32's firmware, and sound at 7748 and 13559 samples a
   second on hardware.
 - **A nesp32's clock out by more than 1% at 20338 or 23244 samples a

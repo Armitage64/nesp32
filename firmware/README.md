@@ -200,6 +200,17 @@ there by `tools/put_files.py`:
 | The nesp32's time to reply | about 70 microseconds, 474 for the slowest |
 | The link task's stack | 9124 bytes of 12288 never used |
 
+MP3 files, which the nesp32 decodes as they play (`main/work.c`), are the way
+to play a recording. On a StickC Plus2 on the MiSTer (2026-12-23), a 48 kbps
+file:
+
+| | |
+|---|---|
+| Sound, at 23244 samples a second (255682 baud) | sounded right, and paused and played on |
+| Decoding | 20 to 22% of a core; 33% over the first ten seconds, which fill the ring |
+| The slowest step of it | 12.6 ms |
+| The decoder's stack | 3060 bytes of 20480 never used |
+
 So the file reads do not land on the way to a reply, and the UART's change
 of rate and back works with the driver installed. Not tried: the five
 slower rates of sound, and a long run.
@@ -231,7 +242,7 @@ isolating one thing:
    and the reply times where the setup ROM's link test had them. The file
    reads are what is new here: a slowest reply of more than a millisecond
    or two would be one of them landing where it should not.
-3. **Sound.** A playlist with a `.pcm` track. The nesp32's screen says
+3. **Sound.** A playlist with an MP3 file, at 48 kbps and mono. The nesp32's screen says
    `SOUND` while it plays. What this leans on: `uart_set_baudrate` to the
    sound's rate and back with the driver installed, the transmit buffer's
    free size as the pump reads it (`link_line_write`), and
