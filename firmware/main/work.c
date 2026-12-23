@@ -1,7 +1,7 @@
 /* Work of a service's on a task of its own (work.h).
  *
  * The task is made when a service begins and deleted when it ends: its
- * stack is 24 KB, as the MP3 decoder keeps 16 KB there, and nothing else
+ * stack is 20 KB, as the MP3 decoder keeps 16 KB there, and nothing else
  * has the use of it. The stack is the chip's own RAM where there is room
  * for it and INTERNAL_SPARE besides, which a TLS connection and Bluetooth
  * want, and otherwise PSRAM. A task whose stack is in PSRAM may not read
@@ -22,7 +22,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
-#define WORK_STACK 24576
+#define WORK_STACK 20480
 #define WORK_PRIORITY (tskIDLE_PRIORITY + 1)
 #define WORK_CORE 0                 /* with Wi-Fi; the link has core 1 */
 #define INTERNAL_SPARE (32 * 1024)
