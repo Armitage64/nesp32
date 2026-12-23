@@ -3,8 +3,8 @@
  * The `storage` partition (partitions.csv) holds a FAT filing system, wear
  * levelled, mounted at /files: FAT because it is what a computer reads when
  * the partition is lent to it as a drive. The jukebox's tracks are the
- * files in /files/tracks, in the order of their names: .jbs and .pcm, which
- * are played as they are. A rip of a game's music put there, a .vgm or a
+ * files in /files/tracks, in the order of their names: .jbs, .pcm and .mp3,
+ * which are played as they are. A rip of a game's music put there, a .vgm or a
  * .vgz, is made into its .jbs at the next start, and that file takes the
  * rip's place: the same name with the other ending, and the rip is removed.
  * So a rip is converted once, and whoever looks at the drive sees what has
@@ -75,7 +75,7 @@ static bool is_rip(const char *name)
  * for them, with "._" in front. */
 static bool is_track(const char *name)
 {
-    return name[0] != '.' && (ends(name, ".jbs") || ends(name, ".pcm") || is_rip(name));
+    return name[0] != '.' && (ends(name, ".jbs") || ends(name, ".pcm") || ends(name, ".mp3") || is_rip(name));
 }
 
 static int by_path(const void *a, const void *b)
@@ -393,6 +393,17 @@ size_t store_track_read(void *ctx, uint16_t track, uint32_t offset, uint8_t *out
         return 0;
     }
     return fread(out, 1, len, open_file);
+}
+
+bool store_track_name(void *ctx, uint16_t track, char *out, size_t max)
+{
+    (void)ctx;
+    if (track >= count || max == 0) {
+        return false;
+    }
+    const char *slash = strrchr(tracks[track].path, '/');
+    snprintf(out, max, "%s", slash != NULL ? slash + 1 : tracks[track].path);
+    return true;
 }
 
 /* A kept file's path, or false if the name would make one that is not in

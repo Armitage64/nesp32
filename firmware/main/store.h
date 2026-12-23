@@ -31,6 +31,8 @@ void store_unmount(void);
 uint16_t store_tracks(void *ctx);
 uint32_t store_track_size(void *ctx, uint16_t track);
 size_t store_track_read(void *ctx, uint16_t track, uint32_t offset, uint8_t *out, size_t len);
+/* And its track_name, which reads nothing. */
+bool store_track_name(void *ctx, uint16_t track, char *out, size_t max);
 
 /* nesp_hal_t's file_read, file_write and file_name: the files a ROM keeps
  * (TAPE), in /files/basic. They read and write flash, and are for the link

@@ -12,8 +12,8 @@ for writing a whole playlist in one go.
 The nesp32 keeps its files in a FAT filing system, wear levelled, in the
 `storage` partition (firmware/partitions.csv), and the jukebox's service
 plays what is in its `tracks` directory, in the order of the names: rips of
-games' music as they are (.vgm, .vgz), and nes-jukebox's own .jbs and .pcm
-(its tools/deploy.py makes those of sampled sound). This makes that filing
+games' music as they are (.vgm, .vgz), MP3 files (.mp3), and nes-jukebox's
+own .jbs and .pcm (its tools/deploy.py makes those). This makes that filing
 system on this computer, with the files named and nothing else, and writes
 the whole of it over whatever the nesp32 had: the tracks named are the
 playlist. They are checked for being tracks at all, since the nesp32 passes
@@ -86,6 +86,12 @@ def partition(name=PARTITION, path=PARTITIONS):
     raise ValueError("no partition called %s in %s" % (name, path))
 
 
+def is_mp3(start):
+    """A file that begins with a tag, or with a frame of layer 3."""
+    return start[:3] == b"ID3" or (len(start) >= 2 and start[0] == 0xFF
+                                   and start[1] & 0xE6 == 0xE2)
+
+
 def suffix(name):
     return os.path.splitext(name)[1].lower()
 
@@ -108,18 +114,20 @@ def tracks_in(paths):
     for path in paths:
         if os.path.isdir(path):
             found += [os.path.join(path, name) for name in sorted(os.listdir(path))
-                      if suffix(name) in MAGICS and not name.startswith(".")]
+                      if (suffix(name) in MAGICS or suffix(name) == ".mp3") and not name.startswith(".")]
         else:
             found.append(path)
     out = []
     for path in found:
         name = stored_name(os.path.basename(path))
         magic = MAGICS.get(suffix(name))
-        if magic is None:
-            raise ValueError("%s is not a .vgm, .vgz, .jbs or .pcm file" % path)
+        mp3 = suffix(name) == ".mp3"
+        if magic is None and not mp3:
+            raise ValueError("%s is not a .vgm, .vgz, .jbs, .pcm or .mp3 file" % path)
         with open(path, "rb") as handle:
-            if handle.read(len(magic)) != magic:
-                raise ValueError("%s is not what its name says" % path)
+            start = handle.read(4)
+        if not (is_mp3(start) if mp3 else start.startswith(magic)):
+            raise ValueError("%s is not what its name says" % path)
         if any(name.lower() == other.lower() for other, _ in out):
             raise ValueError("two files are called %s" % name)
         out.append((name, path))

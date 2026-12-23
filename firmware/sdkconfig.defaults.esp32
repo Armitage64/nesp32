@@ -4,3 +4,6 @@
 # the flash is busy, which that memory was otherwise full of. A firmware
 # built this way does not start on an older chip.
 CONFIG_ESP32_REV_MIN_3=y
+# A task's stack in PSRAM, for the MP3 decoder's when the chip's own RAM is
+# short (main/work.c). On by default for an ESP32-S3; safe on revision 3.
+CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y

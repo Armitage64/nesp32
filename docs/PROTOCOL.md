@@ -999,7 +999,10 @@ Internet that no other service lays out for it, and is what
 The jukebox's music, as a stream the console asks for by position.
 nes-jukebox's ROM is the console's side, and its `docs/PROTOCOL.md` has
 the stream's records and the two files (`.jbs`, a stream of writes to the
-console's sound chip; `.pcm`, sampled sound). The nesp32 holds the tracks,
+console's sound chip; `.pcm`, sampled sound). An `.mp3` file is sampled
+sound too, at rate 6, which the nesp32 decodes as it plays; until its first
+half second is decoded SOUND's answer is WAIT, though the state is PLAYING.
+The nesp32 holds the tracks,
 the files of `tracks` in its filing system, in the order of their names,
 and the playlist is one stream: each track's names and length as control
 records, then its bytes, round its loop twice, then the next track's, and

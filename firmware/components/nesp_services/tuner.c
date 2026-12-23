@@ -72,9 +72,7 @@
 #define TRAIL_SAMPLES 4             /* after the character that ends a run: the console is a sample behind */
 #define SHOW_MS 1000
 
-#define STEPS NESP_DAC_STEPS       /* places between silence's two ends a sample is rounded to */
 #define MORE 0x80                   /* in what the console holds for every byte but the last */
-#define OUT 256
 #define META_MAX 512                /* of a block of titles: the title is at its start */
 #define TITLE_KEY "StreamTitle='"
 #define TITLE_END "';"
@@ -91,13 +89,8 @@ struct nesp_tuner_work {
     nesp_tuner_t *tuner;
     uint32_t parsing;               /* the fetch the rest is in the middle of */
     bool begun;
-    bool levelled;                  /* level[] has been worked out */
     nesp_mp3_t mp3;
-    int hz;                         /* the stream's rate, which the resampler is for; 0: none yet */
-    nesp_resample_t resample;       /* to the wire's rate (resample.c) */
-    uint8_t level[STEPS];           /* the DAC's level for each place */
-    uint8_t out[OUT];               /* levels on their way to the ring */
-    size_t out_len;
+    nesp_levels_t levels;           /* to the wire's rate, and the DAC's levels (resample.c) */
     /* The stream's titles (ICY): every `every` bytes of sound, a byte
      * that is their length in 16s, and that many bytes of them. */
     uint32_t icy_id;                /* the fetch `every` was said of */
@@ -125,31 +118,15 @@ static void unlock(nesp_tuner_t *tuner)
 
 /* --- the fetch's task ---------------------------------------------------------- */
 
-/* The level whose output is nearest each place between the DAC's two
- * ends, as wav2pcm.nearest_level has it (resample.c). */
-static void make_levels(struct nesp_tuner_work *work)
+/* Levels worked out, into the ring, if this fetch is still the one
+ * wanted. A ring with no room loses its oldest second. */
+static void keep(void *ctx, const uint8_t *levels, size_t count)
 {
-    nesp_dac_levels(work->level);
-    work->levelled = true;
-}
-
-/* The resampler for a stream at this rate. */
-static void make_kernel(struct nesp_tuner_work *work, int hz)
-{
-    nesp_resample_init(&work->resample, (float)RATE(work->tuner) / (float)hz,
-                       (uint32_t)((uint64_t)hz * NESP_RESAMPLE_ONE * NESP_TO_NES_BITS
-                                  / BAUD(work->tuner)));
-    work->hz = hz;
-}
-
-/* The levels worked out so far into the ring, if this fetch is still the
- * one wanted. A ring with no room loses its oldest second. */
-static void flush(struct nesp_tuner_work *work)
-{
+    struct nesp_tuner_work *work = ctx;
     nesp_tuner_t *tuner = work->tuner;
     lock(tuner);
     if (tuner->generation == work->parsing && tuner->ring != NULL) {
-        if (tuner->held + work->out_len > tuner->ring_size) {
+        if (tuner->held + count > tuner->ring_size) {
             uint32_t drop = tuner->held < DROP_SAMPLES(tuner) ? tuner->held : DROP_SAMPLES(tuner);
             tuner->head = (tuner->head + drop) % tuner->ring_size;
             tuner->held -= drop;
@@ -157,56 +134,21 @@ static void flush(struct nesp_tuner_work *work)
         }
         uint32_t at = (tuner->head + tuner->held) % tuner->ring_size;
         uint32_t first = tuner->ring_size - at;
-        if (first > work->out_len) {
-            first = (uint32_t)work->out_len;
+        if (first > count) {
+            first = (uint32_t)count;
         }
-        memcpy(tuner->ring + at, work->out, first);
-        memcpy(tuner->ring, work->out + first, work->out_len - first);
-        tuner->held += (uint32_t)work->out_len;
+        memcpy(tuner->ring + at, levels, first);
+        memcpy(tuner->ring, levels + first, count - first);
+        tuner->held += (uint32_t)count;
     }
     unlock(tuner);
-    work->out_len = 0;
-}
-
-/* One more sample of the stream, and whatever samples for the console it
- * completes. */
-static void put(struct nesp_tuner_work *work, float sample)
-{
-    float sum;
-    nesp_resample_put(&work->resample, sample);
-    while (nesp_resample_take(&work->resample, &sum)) {
-        float place = (sum / 32768.0f + 1.0f) * 0.5f * (float)(STEPS - 1) + 0.5f;
-        if (place < 0.0f) {
-            place = 0.0f;
-        } else if (place > (float)(STEPS - 1)) {
-            place = (float)(STEPS - 1);
-        }
-        work->out[work->out_len++] = work->level[(int)place];
-        if (work->out_len == OUT) {
-            flush(work);
-        }
-    }
 }
 
 /* A frame of the stream, decoded. */
 static void frame(void *ctx, const int16_t *pcm, size_t count, int channels, int hz)
 {
     struct nesp_tuner_work *work = ctx;
-    if (hz <= 0 || channels < 1 || channels > 2) {
-        return;
-    }
-    if (hz != work->hz) {
-        make_kernel(work, hz);
-    }
-    if (channels == 2) {
-        for (size_t index = 0; index < count; index++) {
-            put(work, ((float)pcm[2 * index] + (float)pcm[2 * index + 1]) * 0.5f);
-        }
-    } else {
-        for (size_t index = 0; index < count; index++) {
-            put(work, (float)pcm[index]);
-        }
-    }
+    nesp_levels_put(&work->levels, pcm, count, channels, hz);
 }
 
 static bool current(nesp_tuner_t *tuner, uint32_t id)
@@ -275,12 +217,8 @@ static bool body(void *ctx, uint32_t id, const uint8_t *data, size_t len)
         work->tuner = tuner;
         work->parsing = id;
         work->begun = true;
-        work->hz = 0;
-        work->out_len = 0;
         nesp_mp3_init(&work->mp3);
-        if (!work->levelled) {
-            make_levels(work);
-        }
+        nesp_levels_init(&work->levels, BAUD(tuner), keep, work);
         if (work->icy_id != id) {
             work->every = 0;
         }

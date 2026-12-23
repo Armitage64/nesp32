@@ -975,14 +975,18 @@ mode. Both players must use the same mode.
 The Jukebox plays:
 
 - NES music rips (`.vgm` or `.vgz` files, easy to find online),
+- `.mp3` files,
 - recorded sound prepared for the NESP32 (`.pcm` files),
 - `.jbs` files, which the NESP32 makes itself from `.vgm` files.
 
-**Ordinary MP3 and WAV files won't play** if you just copy them over.
-They have to be converted to `.pcm` on a computer first; the
-[Jukebox's README](../apps/jukebox/README.md) explains how.
+**WAV files won't play** if you just copy them over. Make them into MP3
+files first.
 
-There's room for about 4 MB of music, and up to 200 tracks.
+There's room for about 4 MB of music, and up to 200 tracks. An ordinary MP3
+song can fill that by itself. The console plays in mono, so a mono MP3 at
+48 kbps loses little, and two five-minute songs fit. The
+[Jukebox's README](../apps/jukebox/README.md#mp3-files) has a tool that
+makes them.
 
 **On a StickS3:**
 
@@ -1024,7 +1028,7 @@ copied with a tool on a computer; see the
 | Keyboard shows **CONNECTED** but nothing types | Switch the keyboard off and on, or restart the Stick. If it keeps happening, choose FORGET DEVICE, remove the NESP32 from the keyboard's own list, and pair it again |
 | Keyboard stopped responding after a while | It's probably asleep. Press a key and wait a few seconds |
 | Buttons don't work while music or radio plays | That's expected. Only **A** works during sampled sound and radio. Press **A** first |
-| New music doesn't appear | Check the files are inside the `tracks` folder, are `.vgm`, `.vgz` or `.pcm` (not MP3 or WAV), and that you ejected the drive and let the Stick finish converting. If it's full, remove some tracks |
+| New music doesn't appear | Check the files are inside the `tracks` folder, are `.vgm`, `.vgz`, `.mp3` or `.pcm` (not WAV), and that you ejected the drive and let the Stick finish converting. If it's full, remove some tracks |
 | A program that uses the Internet stopped working | If Setup still says **JOINED**, the outside service is probably down. Try another station, airport or article, or try later |
 | The Stick's screen is upside down | Setup, then **FLIP LCD** |
 | Something stuck | Press **Reset** on the console. If that doesn't help, switch the Stick off (hold **B** for 2 seconds) and on again |

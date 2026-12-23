@@ -444,8 +444,8 @@ extern "C" void app_main(void)
             char said[RADIO_WATCH_MAX];
             bool peer_said = false;
             while (radio_watch(said)) {         // each line since the last time
-                if (strncmp(said, "npr: ", 5) == 0) {
-                    // The station's figures, which are whole as they come.
+                if (strncmp(said, "npr: ", 5) == 0 || strncmp(said, "mp3: ", 5) == 0) {
+                    // The station's figures, or a song's, which are whole as they come.
                     ESP_LOGI(TAG, "%s", said);
                     continue;
                 }

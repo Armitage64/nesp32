@@ -40,6 +40,7 @@ Still untried with a nesp32: a long run, and sound at 7748 and 13559.
 | Player ROM, with a song built in (`build/jukebox.nes`) | tested on py65, where every song plays frame-exact; confirmed by ear in Mesen 2 and on a real NES |
 | The screen and the controller, on both ROMs | tested on py65; they worked on a real NES before the link changed, and are unchanged |
 | Link ROM (`build/jukebox_link.nes`): the ROM on nesp32's library, and nesp32's JUKE and RAW services | working on a StickS3 with the MiSTer's NES core, at 85227 baud; tested together over a cycle-exact simulated line |
+| MP3 files, played as they are | tested on py65 against nesp32's own firmware code; not yet on hardware |
 | Sampled sound through `$4011`, at 7748 to 23244 samples a second | heard from a nesp32 on the MiSTer at 20338, and on a real NES at 10169, 11622, 16271, 20338 and 23244; all seven rates are tested on the simulated line |
 | Music from Zophar's Domain: the search, a game's tracks, a track played | working on a real NES with a StickS3, and on the MiSTer with SNAC with a StickC Plus2 and with a StickS3 with a Bluetooth keyboard (2026-11-29 and 30); tested on py65 against nesp32's code |
 
@@ -211,7 +212,8 @@ computer and writes it over whatever tracks the nesp32 had, so the files
 named are the playlist. It works for a StickS3 too, and needs ESP-IDF (the
 firmware's own build) to make the filing system. `tools/deploy.py` here
 calls it, after converting what it is given on this computer (into
-`build/tracks`): rips to `.jbs`, and recordings to `.pcm`. With the
+`build/tracks`): rips to `.jbs`, and WAV files to `.pcm`. MP3 files go as
+they are. With the
 nesp32 on USB, and already running
 [nesp32's firmware](../../firmware/README.md):
 
@@ -220,12 +222,12 @@ pip install construct esptool
 tools/deploy.py                              # everything in music/
 tools/deploy.py music/a.vgz music/b.mp3      # these, in this order
 tools/deploy.py -p /dev/cu.usbserial-XXXX music/
-../../tools/put_files.py music/              # or nesp32's own: .vgm, .vgz, .jbs and .pcm, in name order
+../../tools/put_files.py music/              # or nesp32's own: .vgm, .vgz, .jbs, .pcm and .mp3, in name order
 ```
 
-Sampled sound is not converted on the nesp32. Recordings are made into
-`.pcm` files here (below), and such a file copied to the drive plays: a
-minute of it is 465 to 1220 KB.
+Recordings go there as MP3 files, which play as they are ("MP3 files",
+below), or as `.pcm` files made here, which are three times the size and
+more: a minute of one is 465 to 1395 KB.
 
 Plug the hat into controller port 2 and start `build/jukebox_link.nes` on
 the console. The order of powering up does not matter. Nothing plays until
@@ -255,6 +257,45 @@ buffer empty.
 Without a nesp32, nesp32's `host/serial_host.py --tracks build/tracks`
 answers the console from a computer, on nes-radar's FTDI cable, with the
 same firmware code. It has not been run on a cable.
+
+## MP3 files
+
+An `.mp3` file in the nesp32's `tracks` folder is a track, played as sampled
+sound is (below), at the fastest rate: 23244 samples a second. The nesp32
+decodes it as it plays. Any will do: one channel or two, any of MP3's
+rates, a fixed bit rate or a variable one. **It has been tried only in
+simulation so far**: not on a console, and how long a StickC Plus2 takes to
+decode one has not been measured. (A StickS3 takes 11.5% of a core for a
+radio station at 96 kbps, two channels.)
+
+The console plays one channel, through 7 bits, with nothing in it above 11
+kHz, so a file made for that loses little to a smaller one. All the files
+together have 3968 KB, and a little of that is the filing system's:
+
+| MP3 | A minute | All that fits |
+|---|---|---|
+| 128 kbps | 960 KB | about 4 minutes |
+| 64 kbps | 480 KB | 8 |
+| 48 kbps | 360 KB | 11 |
+
+```sh
+tools/shrink_mp3.py song.mp3 music/song.mp3         # one channel, 48 kbps
+tools/shrink_mp3.py song.wav music/song.mp3 --kbps 64 --title "Band - Song"
+```
+
+`shrink_mp3.py` needs `ffmpeg`, or `lame` and macOS's `afconvert`.
+
+- The names on the screen are the file's tag's, the artist where a game's
+  name goes; with no title in the tag, the name of the file, as "Band -
+  Song". `tools/deploy.py` numbers its files, so it gives a file with no
+  tag one with its name.
+- The length on the screen is the encoder's count of its frames, or worked
+  out from the bit rate.
+- The console shows the track and waits a moment for the first half second
+  to be decoded. A pauses and plays on, as with any sampled sound.
+- The nesp32's log says every ten seconds what share of a core the decoding
+  took (`work:`), and at the end of a file how often the console was ahead
+  of it (`mp3: over, ... dry 0`), which should be 0.
 
 ## Sampled sound
 
@@ -294,8 +335,8 @@ tools/pcm_preview.py music/song.pcm build/song_nes.wav
   the band the rate carries, which is what 7 bits through the DAC's curve
   give; the console's own output filter is not modelled.
 
-`tools/deploy.py` takes `.pcm` files in a playlist, and `.wav` and `.mp3`
-files too, which it converts at the default rate. A minute at the default
+`tools/deploy.py` takes `.pcm` files in a playlist, and `.wav` files too,
+which it converts at the default rate. A minute at the default
 rate is 610 KB of the nesp32's 3968: `--seconds` on the converters keeps a
 clip short.
 
@@ -332,6 +373,7 @@ the rest. Starting the nesp32 again frees it; so does Reset.
   console that has left. At 14 CPU cycles a bit and slower there looks to
   be room to read all eight inside one sample. Neither is begun, and
   neither has been worked out further than on paper.
+- **MP3 files on hardware**, on either Stick.
 - A long run with nesp32's firmware, and sound at 7748 and 13559 samples a
   second on hardware.
 - **A nesp32's clock out by more than 1% at 20338 or 23244 samples a
