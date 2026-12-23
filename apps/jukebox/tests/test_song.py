@@ -86,7 +86,7 @@ def test_a_pauses_an_mp3_and_a_again_plays_the_rest(link_rom):
 
 def test_an_mp3_is_packed_as_it_is_with_a_name_if_it_has_none(tmp_path):
     (tmp_path / "in").mkdir()
-    tagged = b"ID3\3\0\0\0\0\0\0" + TONE
+    tagged = b"ID3\3\0\0\0\0\0\x0f" + b"TIT2\0\0\0\5\0\0\0Name" + TONE
     (tmp_path / "in" / "a.mp3").write_bytes(tagged)
     (tmp_path / "in" / "Band - Song.mp3").write_bytes(TONE)
     (tmp_path / "in" / "c.mp3").write_bytes(b"not one")
@@ -99,6 +99,17 @@ def test_an_mp3_is_packed_as_it_is_with_a_name_if_it_has_none(tmp_path):
     named = (out / "00.mp3").read_bytes()
     assert named.endswith(TONE) and named[:3] == b"ID3" and b"TIT2" in named
     assert (out / "01.mp3").read_bytes() == tagged
+
+
+def test_a_tag_with_no_title_is_replaced_by_one_with_the_files_name(tmp_path):
+    """ffmpeg's tag for a file with no names says only what made it."""
+    made_by = b"TSSE\0\0\0\x0f\0\0\3Lavf63.16.100\0" + bytes(10)
+    source = tmp_path / "Band - Song.mp3"
+    source.write_bytes(b"ID3\4\0\0\0\0\0" + bytes((len(made_by),)) + made_by + TONE)
+    title, data = pack_tracks.load_mp3(str(source))
+    assert title == "Band - Song"
+    assert data.startswith(b"ID3") and data.count(b"ID3") == 1
+    assert b"\3Band - Song" in data[:40] and data.endswith(TONE) and b"TSSE" not in data
 
 
 def test_the_nesp32_reads_the_name_a_packed_mp3_was_given(tmp_path, link_rom):

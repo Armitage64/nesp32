@@ -35,13 +35,20 @@ MUSIC_SUFFIXES = (".vgm", ".vgz", ".jbs", ".mp3") + SOUND_SUFFIXES
 
 def load_mp3(path):
     """Return (title, bytes) for an .mp3 file: the file as it is, which the
-    nesp32 decodes. One with no tag to say its name is given one, as the
+    nesp32 decodes. One whose tag does not say its title (ffmpeg's may say
+    only what made it), or with no tag, is given a tag that does, as the
     name of its file is not kept."""
     title = wav2pcm.title_of(path)
     with open(path, "rb") as handle:
         data = handle.read()
-    if data[:3] == b"ID3":
-        return title, data
+    if data[:3] == b"ID3" and len(data) >= 10:
+        size = 0
+        for byte in data[6:10]:
+            size = size << 7 | byte & 0x7F
+        end = 10 + size + (10 if data[3] == 4 and data[5] & 0x10 else 0)
+        if (b"TT2" if data[3] == 2 else b"TIT2") in data[10:end]:
+            return title, data
+        data = data[end:]
     if len(data) < 4 or data[0] != 0xFF or data[1] & 0xE6 != 0xE2:
         raise ValueError("not an MP3 file")
     text = b"\3" + title.encode("utf-8")

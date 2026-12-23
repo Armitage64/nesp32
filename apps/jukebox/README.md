@@ -298,7 +298,7 @@ channels with 11.5% of a core.
 - The names on the screen are the file's tag's, the artist where a game's
   name goes; with no title in the tag, the name of the file, as "Band -
   Song". `tools/deploy.py` numbers its files, so it gives a file with no
-  tag one with its name.
+  title in it a tag with its name.
 - The length on the screen is the encoder's count of its frames, or worked
   out from the bit rate.
 - The console shows the track and waits a moment for the first half second
