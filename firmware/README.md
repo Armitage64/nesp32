@@ -209,6 +209,8 @@ file:
 | Sound, at 23244 samples a second (255682 baud) | sounded right, and paused and played on |
 | Decoding | 20 to 22% of a core; 33% over the first ten seconds, which fill the ring |
 | The slowest step of it | 12.6 ms |
+| A song of 4:49, to its end | the ring never ran dry (`dry 0`) |
+| The link task's slowest tick, some four minutes in | 5 ms; 12 before `store.c` left out the seek to where the file already was |
 | The decoder's stack | 3060 bytes of 20480 never used |
 
 So the file reads do not land on the way to a reply, and the UART's change

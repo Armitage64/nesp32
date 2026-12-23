@@ -291,7 +291,8 @@ ffmpeg -i song.wav -ac 1 -ar 24000 -b:a 48k song.mp3      # the same, with ffmpe
 
 It works on the MiSTer's NES core with a StickC Plus2 (2026-12-23): a 48 kbps
 file sounded right, and pausing it and playing it on worked. Decoding took
-20 to 22% of a core once the buffer had filled, over some three minutes. It has not been tried on a
+20 to 22% of a core once the buffer had filled, and a song of
+4:49 played to its end with the console never ahead of the decoder. It has not been tried on a
 real NES or with a StickS3, which decodes a radio station at 96 kbps in two
 channels with 11.5% of a core.
 

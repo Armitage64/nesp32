@@ -59,6 +59,8 @@ static uint16_t count;
 static bool mounted;                /* and not given up to be lent as a drive */
 static FILE *open_file;             /* the link task's: the track being read */
 static uint16_t open_track;
+static uint32_t open_at;            /* where in it the next read is, or UNKNOWN */
+#define UNKNOWN UINT32_MAX
 
 static bool ends(const char *name, const char *suffix)
 {
@@ -388,11 +390,18 @@ size_t store_track_read(void *ctx, uint16_t track, uint32_t offset, uint8_t *out
             return 0;
         }
         open_track = track;
+        open_at = 0;
     }
-    if (fseek(open_file, (long)offset, SEEK_SET) != 0) {
+    /* A track is read from end to end, and a seek costs more the further
+     * into the file it is, even to where the file already is: only when it
+     * is somewhere else. */
+    if (offset != open_at && fseek(open_file, (long)offset, SEEK_SET) != 0) {
+        open_at = UNKNOWN;
         return 0;
     }
-    return fread(out, 1, len, open_file);
+    size_t got = fread(out, 1, len, open_file);
+    open_at = got == len ? offset + (uint32_t)got : UNKNOWN;
+    return got;
 }
 
 bool store_track_name(void *ctx, uint16_t track, char *out, size_t max)
