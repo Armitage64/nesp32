@@ -40,6 +40,7 @@
 #include "keyboard.h"
 #include "link.h"
 #include "store.h"
+#include "work.h"
 #include "usb.h"
 
 #define JOIN_TRIES 3
@@ -919,6 +920,10 @@ const nesp_hal_t *radio_hal(void)
     hal.tracks = store_tracks;
     hal.track_size = store_track_size;
     hal.track_read = store_track_read;
+    hal.track_name = store_track_name;
+    hal.work_begin = work_begin;
+    hal.work_wake = work_wake;
+    hal.work_end = work_end;
     hal.make_begin = make_begin;
     hal.make_stop = make_stop;
     hal.make_state = make_state;

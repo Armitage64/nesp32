@@ -60,3 +60,24 @@ void nesp_mp3_feed(nesp_mp3_t *mp3, const uint8_t *data, size_t len, nesp_mp3_ou
         mp3->held_len -= at;
     }
 }
+
+bool nesp_mp3_drain(nesp_mp3_t *mp3, nesp_mp3_out_t out, void *ctx)
+{
+    while (mp3->held_len != 0) {
+        mp3dec_frame_info_t info;
+        int count = mp3dec_decode_frame(&mp3->decoder, mp3->held, (int)mp3->held_len, mp3->pcm,
+                                        &info);
+        size_t used = info.frame_bytes > 0 ? (size_t)info.frame_bytes : mp3->held_len;
+        if (used > mp3->held_len) {
+            used = mp3->held_len;
+        }
+        memmove(mp3->held, mp3->held + used, mp3->held_len - used);
+        mp3->held_len -= used;
+        if (count > 0) {
+            mp3->frames++;
+            out(ctx, mp3->pcm, (size_t)count, info.channels, info.hz);
+            return true;
+        }
+    }
+    return false;
+}

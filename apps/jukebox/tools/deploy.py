@@ -5,8 +5,9 @@
     tools/deploy.py music/a.vgz music/b.mp3       these, in this order
     tools/deploy.py -p /dev/cu.usbserial-XXXX music/
 
-Converts the music to .jbs and the sound (.pcm, .wav, .mp3) to .pcm on this
-computer (tools/pack_tracks.py, into build/tracks), and hands the files to
+Converts the music to .jbs and the sound (.pcm, .wav) to .pcm on this
+computer, takes .mp3 files as they are (tools/pack_tracks.py, into
+build/tracks), and hands the files to
 nesp32's tools/put_files.py, which writes them to the nesp32's flash in
 place of whatever tracks it had. The tracks named are the playlist, in the
 order given; a directory's are in the order of their names.

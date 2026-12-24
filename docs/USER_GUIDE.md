@@ -631,7 +631,7 @@ one won't tune in, try another.
 
 ### Jukebox
 
-Plays NES game music, and recorded sound, through the console's own sound
+Plays NES game music, and your own MP3 files, through the console's own sound
 chip. You copy the music onto the NESP32 first
 ([Chapter 12](#12-putting-music-on-the-nesp32)).
 
@@ -975,14 +975,33 @@ mode. Both players must use the same mode.
 The Jukebox plays:
 
 - NES music rips (`.vgm` or `.vgz` files, easy to find online),
-- recorded sound prepared for the NESP32 (`.pcm` files),
+- your own recordings and songs, as `.mp3` files,
 - `.jbs` files, which the NESP32 makes itself from `.vgm` files.
 
-**Ordinary MP3 and WAV files won't play** if you just copy them over.
-They have to be converted to `.pcm` on a computer first; the
-[Jukebox's README](../apps/jukebox/README.md) explains how.
-
 There's room for about 4 MB of music, and up to 200 tracks.
+
+**For songs and recordings, use MP3 files at 48 kbps, mono.** Copy them
+straight onto the NESP32; they play as they are (this needs firmware newer
+than 0.5.0). The console plays in mono
+anyway, and at that size about 11 minutes fit: two five-minute songs. Any
+other MP3 plays too, but takes more room. An ordinary 128 kbps song can fill
+the NESP32 by itself.
+
+To make a small MP3 from a big one, or from a WAV file (WAV files don't play
+if you just copy them over):
+
+- in [Audacity](https://www.audacityteam.org/), open the song and export it
+  as MP3, with **Mono** and a constant bit rate of **48 kbps**, or
+- with [ffmpeg](https://ffmpeg.org/), run
+  `ffmpeg -i song.wav -ac 1 -ar 24000 -b:a 48k song.mp3`
+
+The screen shows the artist and title saved in the MP3. If it has none, it
+shows the file's name, so call the file something like `Band - Song.mp3`.
+
+`.pcm` files made for earlier versions still play, but there's no need to
+make new ones: they're about four times the size. The
+[Jukebox's README](../apps/jukebox/README.md#converting-to-pcm) has the
+details.
 
 **On a StickS3:**
 
@@ -1024,7 +1043,7 @@ copied with a tool on a computer; see the
 | Keyboard shows **CONNECTED** but nothing types | Switch the keyboard off and on, or restart the Stick. If it keeps happening, choose FORGET DEVICE, remove the NESP32 from the keyboard's own list, and pair it again |
 | Keyboard stopped responding after a while | It's probably asleep. Press a key and wait a few seconds |
 | Buttons don't work while music or radio plays | That's expected. Only **A** works during sampled sound and radio. Press **A** first |
-| New music doesn't appear | Check the files are inside the `tracks` folder, are `.vgm`, `.vgz` or `.pcm` (not MP3 or WAV), and that you ejected the drive and let the Stick finish converting. If it's full, remove some tracks |
+| New music doesn't appear | Check the files are inside the `tracks` folder, are `.vgm`, `.vgz` or `.mp3` (not WAV), and that you ejected the drive and let the Stick finish converting. If it's full, remove some tracks, or make the MP3s smaller: 48 kbps, mono |
 | A program that uses the Internet stopped working | If Setup still says **JOINED**, the outside service is probably down. Try another station, airport or article, or try later |
 | The Stick's screen is upside down | Setup, then **FLIP LCD** |
 | Something stuck | Press **Reset** on the console. If that doesn't help, switch the Stick off (hold **B** for 2 seconds) and on again |

@@ -36,6 +36,11 @@
  * and a sound plays as long, and as high, as on NTSC (docs/PAL.md). Its
  * length on the screen is the file's own, either way.
  *
+ * An .mp3 file is a sound too, at the fastest rate, decoded as it plays
+ * (song.c). Its places are samples of it, made for the console's own clock,
+ * NTSC or PAL, so nothing of the above is done to them. The console is told
+ * to wait (NESP_SOUND_WAIT) until enough is decoded for the run to begin.
+ *
  * A console can leave a sound: button A of its controller, which is all of
  * it that it looks at then. It says so on a line that is the run's, where
  * nothing it sends can be read, so any NESP_JUKE_HEARD bytes heard in a
@@ -71,6 +76,7 @@
 #include <string.h>
 
 #include "nesp_services.h"
+#include "nesp_song.h"
 
 /* Where the stream comes from next. */
 enum {
@@ -111,6 +117,9 @@ enum {
 #define CTRL_LENGTH 0x04
 #define CTRL_SOUND 0x05
 
+/* An MP3 file's rate, as an index into periods: the fastest, 23244 samples
+ * a second. */
+#define SONG_RATE (NESP_JUKE_SOUND_RATES - 1)
 /* A sound's rates, in CPU cycles a bit; the console is told the index. */
 static const uint8_t periods[NESP_JUKE_SOUND_RATES] = {21, 16, 14, 12, 10, 8, 7};
 
@@ -297,6 +306,7 @@ static uint8_t make_track(nesp_juke_t *juke)
 
 typedef struct {
     bool sound;
+    bool song;                  /* a sound that is an MP3 file */
     uint8_t rate;               /* a sound's, as an index into periods */
     uint32_t frames;            /* how long it plays */
     uint32_t data_at;           /* where its bytes are in the file */
@@ -317,6 +327,50 @@ static uint32_t get32(const uint8_t *data)
 static uint32_t made_baud(uint8_t period)
 {
     return (NESP_CPU_HZ + period / 2u) / period;
+}
+
+typedef struct {
+    nesp_juke_t *juke;
+    uint16_t index;
+} file_t;
+
+static size_t file_read(void *ctx, uint32_t offset, uint8_t *out, size_t len)
+{
+    const file_t *file = ctx;
+    return track_read(file->juke, file->index, offset, out, len);
+}
+
+/* An MP3 file, as a sound at the best rate there is: its title from its
+ * tag, "artist - title", or from its name. */
+static bool look_song(nesp_juke_t *juke, uint16_t index, uint32_t size, track_t *track)
+{
+    file_t file = {juke, index};
+    nesp_mp3_info_t info;
+    char title[2 * NESP_SONG_TEXT + 3];
+    if (juke->hal->work_begin == NULL || !nesp_mp3_info(file_read, &file, size, &info)) {
+        return false;
+    }
+    if (info.title[0] == 0) {
+        if (juke->hal->track_name == NULL
+            || !juke->hal->track_name(juke->hal->ctx, index, title, sizeof(title))) {
+            snprintf(title, sizeof(title), "MP3 %u", (unsigned)index + 1u);
+        }
+        char *ending = strrchr(title, '.');
+        if (ending != NULL) {
+            *ending = 0;
+        }
+    } else {
+        snprintf(title, sizeof(title), "%s%s%s", info.artist, info.artist[0] != 0 ? " - " : "",
+                 info.title);
+    }
+    track->title_len = (uint8_t)strlen(title);
+    memcpy(track->title, title, track->title_len);
+    track->sound = track->song = true;
+    track->rate = SONG_RATE;
+    track->data_at = info.audio_at;
+    track->data_end = size;
+    track->frames = (uint32_t)((uint64_t)info.ms * FRAMES_PER_SECOND / 1000u);
+    return true;
 }
 
 /* A track's header and title. False if the file is not one, or is cut
@@ -371,7 +425,7 @@ static bool look(nesp_juke_t *juke, uint16_t index, track_t *track)
                                    * NESP_TO_NES_BITS / baud);
         return true;
     }
-    return false;
+    return juke->list == NESP_LIST_FILES && look_song(juke, index, size, track);
 }
 
 /* A name as the console's screen has it: cut to a line of it, trimmed,
@@ -478,6 +532,7 @@ static void new_epoch(nesp_juke_t *juke)
 static void rewind_track(nesp_juke_t *juke)
 {
     juke->phase = OPEN;
+    juke->song_on = false;
     juke->sound = S_NONE;
     juke->sound_press = 0;
     juke->failed = 0;
@@ -613,7 +668,7 @@ static uint8_t quieter(uint8_t byte, uint32_t part, uint32_t whole)
 
 static bool resampled(const nesp_juke_t *juke)
 {
-    return juke->pal != NULL && juke->link->region == NESP_REGION_PAL;
+    return !juke->song_on && juke->pal != NULL && juke->link->region == NESP_REGION_PAL;
 }
 
 /* A PAL console's resampler for the sound of the track being sent: made,
@@ -721,7 +776,7 @@ static void resample_prime(nesp_juke_t *juke)
  * was made ahead of the run if it is from here, or started afresh. */
 static void resample_from_here(nesp_juke_t *juke)
 {
-    if (juke->link->region != NESP_REGION_PAL || !resample_ready(juke)) {
+    if (juke->song_on || juke->link->region != NESP_REGION_PAL || !resample_ready(juke)) {
         return;
     }
     struct nesp_juke_pal *pal = juke->pal;
@@ -772,6 +827,35 @@ static uint32_t file_samples(const nesp_juke_t *juke, uint32_t sent)
                       / nesp_link_baud(juke->link, juke->sound_period));
 }
 
+/* Where the sound ends. An MP3 file's end is not known until it has been
+ * decoded. */
+static uint32_t sound_end(const nesp_juke_t *juke)
+{
+    return juke->song_on ? nesp_song_end(juke->song) : juke->sound_end;
+}
+
+/* Samples of an MP3 file for the run. If there are none yet the DAC is held
+ * where it is: a console at the fastest rates loses its place on a line
+ * that rests. */
+static size_t song_send(nesp_juke_t *juke, uint8_t *out, size_t max)
+{
+    nesp_song_t *song = juke->song;
+    uint32_t end = nesp_song_end(song);     /* before the read: what is there after is new */
+    size_t got = nesp_song_read(song, juke->sound_at, out, max);
+    juke->sound_at += (uint32_t)got;
+    if (got != 0) {
+        juke->song_level = out[got - 1];
+        for (size_t index = 0; index < got; index++) {
+            out[index] = sample_byte(out[index]);
+        }
+    } else if (juke->sound_at != end) {
+        song->dry++;
+        memset(out, sample_byte(juke->song_level), max);
+        got = max;
+    }
+    return got;
+}
+
 /* A file is already what goes on the wire, a byte a sample, to an NTSC
  * console; a PAL one's are resampled. A button on the nesp32 ends it
  * early, and so does a console that is heard, which is
@@ -795,7 +879,9 @@ static size_t sound_read(void *ctx, uint8_t *out, size_t max)
     }
     if (juke->sound_press == 0 && !juke->sound_hushed) {
         size_t got = 0;
-        if (resampled(juke)) {
+        if (juke->song_on) {
+            got = song_send(juke, out, max);
+        } else if (resampled(juke)) {
             got = resample_send(juke, out, max);
         } else if (juke->sound_at < juke->sound_end) {
             size_t want = juke->sound_end - juke->sound_at;
@@ -863,7 +949,7 @@ static void sound_done(void *ctx, bool sent)
         press(juke, pressed);
     } else if (pressed & NESP_PRESS_PLAY) {
         stop(juke);             /* the nesp32's own button does not pause a sound: it stops it */
-    } else if (juke->sound_hushed && hushed_at(juke) < juke->sound_end) {
+    } else if (juke->sound_hushed && hushed_at(juke) < sound_end(juke)) {
         /* The console left it, and holds no more of the stream than it
          * did: the sound is due again, from where it stopped listening. */
         juke->sound_at = hushed_at(juke);
@@ -872,6 +958,13 @@ static void sound_done(void *ctx, bool sent)
         juke->sound = S_DUE;
         juke->state = NESP_PLAYER_PAUSED;
     } else {
+        if (juke->song_on && juke->hal->watch != NULL) {
+            char text[64];
+            const nesp_song_t *song = juke->song;
+            snprintf(text, sizeof(text), "mp3: over, %lu samples, dry %lu",
+                     (unsigned long)juke->sound_at, (unsigned long)song->dry);
+            juke->hal->watch(juke->hal->ctx, text);
+        }
         /* The music after a sound starts from a full buffer, as a change
          * of track does. */
         new_epoch(juke);
@@ -881,10 +974,28 @@ static void sound_done(void *ctx, bool sent)
 
 /* --- reading ahead --------------------------------------------------------------- */
 
+/* An MP3 file is the track: its decoding begins, ahead of its run. */
+static bool open_song(nesp_juke_t *juke, uint32_t at)
+{
+    if (juke->song == NULL) {
+        juke->song = nesp_song_new(juke->hal);
+        if (juke->song == NULL) {
+            return false;
+        }
+    }
+    juke->song_on = true;
+    juke->song_at = at;
+    nesp_song_begin(juke->song, juke->index, at,
+                    nesp_link_baud(juke->link, periods[SONG_RATE]));
+    return true;
+}
+
 static bool open_track(nesp_juke_t *juke)
 {
     track_t track;
-    if (!look(juke, juke->index, &track)) {
+    juke->song_on = false;
+    if (!look(juke, juke->index, &track)
+        || (track.song && !open_song(juke, track.data_at))) {
         return false;
     }
     name_track(juke, &track);
@@ -901,6 +1012,10 @@ static bool open_track(nesp_juke_t *juke)
         juke->sound_at = track.data_at;
         juke->sound_end = track.data_end;
         juke->sound_ended = false;
+        if (track.song) {
+            juke->sound_at = 0;         /* a sample, not a byte of the file */
+            juke->sound_ramp = sound_hz(juke) / RAMPS_PER_SECOND;
+        }
         juke->data_end = juke->data_at;     /* none of it is the stream's */
         juke->phase = INTRO;
         return true;
@@ -1364,11 +1479,14 @@ static bool tick(void *ctx, uint32_t now)
     nesp_juke_t *juke = ctx;
     bool soon = false;
     juke->now = now;
-    if (juke->sound_period != 0 && juke->link->region == NESP_REGION_PAL
+    if (juke->song_on) {
+        soon = nesp_song_feed(juke->song);
+    }
+    if (juke->sound_period != 0 && !juke->song_on && juke->link->region == NESP_REGION_PAL
         && (juke->pal == NULL || juke->pal->period != juke->sound_period)) {
         resample_ready(juke);       /* before its run, which cannot wait for it */
     }
-    if (juke->sound == S_ARMED && juke->link->region == NESP_REGION_PAL && juke->pal != NULL
+    if (juke->sound == S_ARMED && !juke->song_on && juke->link->region == NESP_REGION_PAL && juke->pal != NULL
         && juke->pal->period == juke->sound_period
         && !(juke->pal->primed && juke->pal->primed_from == juke->sound_at)) {
         resample_prime(juke);       /* and its first samples, likewise */
@@ -1465,6 +1583,26 @@ static void stream(nesp_juke_t *juke, const nesp_request_t *request, nesp_reply_
     reply->once = true;             /* the same request again is answered anew */
 }
 
+/* An MP3 file can be heard from where it is. It is decoded for the console's
+ * clock, NTSC or PAL, and begun again if that turned out to be the other. */
+static bool song_ready(nesp_juke_t *juke)
+{
+    nesp_song_t *song = juke->song;
+    if (juke->sound_at == 0 && song->baud != nesp_link_baud(juke->link, juke->sound_period)) {
+        open_song(juke, juke->song_at);
+        return false;
+    }
+    return nesp_song_ready(song, juke->sound_at);
+}
+
+/* The decoder's memory and its task go back. */
+static void song_free(nesp_juke_t *juke)
+{
+    nesp_song_free(juke->song);
+    juke->song = NULL;
+    juke->song_on = false;
+}
+
 static void sound(nesp_juke_t *juke, const nesp_request_t *request, nesp_reply_t *reply)
 {
     if (request->len != 2) {
@@ -1484,6 +1622,8 @@ static void sound(nesp_juke_t *juke, const nesp_request_t *request, nesp_reply_t
             /* That was a jump: the sound went with the rest. */
         } else if (juke->state == NESP_PLAYER_PAUSED) {
             answer = NESP_SOUND_WAIT;
+        } else if (juke->song_on && !song_ready(juke)) {
+            answer = NESP_SOUND_WAIT;       /* its first samples are being decoded */
         } else {
             juke->run.ctx = juke;
             juke->run.read = sound_read;
@@ -1654,6 +1794,7 @@ static void activate(void *ctx)
 {
     nesp_juke_t *juke = ctx;
     find_free(juke);                /* nothing found or opened is kept */
+    song_free(juke);
     if (juke->list != NESP_LIST_FILES) {
         juke->index = juke->files_index;
     }
@@ -1679,6 +1820,7 @@ static void deactivate(void *ctx)
     juke->state = NESP_PLAYER_STOPPED;
     rewind_track(juke);
     find_free(juke);
+    song_free(juke);
     if (juke->pal != NULL) {
         juke->hal->release(juke->hal->ctx, juke->pal);
         juke->pal = NULL;

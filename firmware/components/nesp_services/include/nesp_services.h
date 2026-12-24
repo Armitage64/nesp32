@@ -240,6 +240,19 @@ typedef struct {
     uint32_t (*make_size)(void *ctx);
     size_t (*make_ready)(void *ctx, uint32_t offset, size_t len);
     size_t (*make_read)(void *ctx, uint32_t offset, uint8_t *out, size_t len);
+    /* May be NULL. A track's file's name, without its directory. False: it
+     * is not known. */
+    bool (*track_name)(void *ctx, uint16_t track, char *out, size_t max);
+    /* May be NULL: a firmware that cannot. Work too long for the link's
+     * task, done by another, on the other core: an MP3 file's decoding
+     * (song.c). There is one. begin has step called there, again at once
+     * for as long as it returns true, and otherwise after a wake or a
+     * while. A step takes milliseconds, and reads no file. Once end has
+     * returned it is not being called, and will not be: it may wait a step
+     * for that. False: there is no memory for the task. */
+    bool (*work_begin)(void *ctx, bool (*step)(void *arg), void *arg);
+    void (*work_wake)(void *ctx);
+    void (*work_end)(void *ctx);
     /* A line of the nesp32's screen that is the application's to fill:
      * row 0 or 1. An empty text gives it back. */
     void (*show)(void *ctx, uint8_t row, const char *text);
@@ -1232,6 +1245,34 @@ bool nesp_resample_take(nesp_resample_t *resample, float *out);
 float nesp_dac_out(uint8_t level);
 void nesp_dac_levels(uint8_t *level);
 
+/* Decoded sound, at whatever rate it has, into levels for the DAC at the
+ * rate of a run (resample.c): mixed to one channel, resampled, and through
+ * the DAC's curve. TUNER's stations and the jukebox's MP3 files. */
+#define NESP_LEVELS_OUT 256
+typedef void (*nesp_levels_out_t)(void *ctx, const uint8_t *levels, size_t count);
+
+typedef struct {
+    uint32_t baud;                  /* the run's: a sample is NESP_TO_NES_BITS */
+    int hz;                         /* the sound's rate, which the filter is for; 0: none yet */
+    bool curved;                    /* level[] has been worked out */
+    nesp_levels_out_t give;
+    void *ctx;
+    nesp_resample_t resample;
+    uint8_t level[NESP_DAC_STEPS];  /* the DAC's level for each place */
+    uint8_t out[NESP_LEVELS_OUT];   /* on their way to give */
+    size_t out_len;
+} nesp_levels_t;
+
+/* Start afresh. One that has been used before keeps its curve, so it has
+ * to have been zeroed before the first time. */
+void nesp_levels_init(nesp_levels_t *levels, uint32_t baud, nesp_levels_out_t give, void *ctx);
+/* `count` samples of each channel, the channels' in turn, at `hz` a second.
+ * The levels go to give NESP_LEVELS_OUT at a time, from here. */
+void nesp_levels_put(nesp_levels_t *levels, const int16_t *pcm, size_t count, int channels,
+                     int hz);
+/* And those left over. */
+void nesp_levels_flush(nesp_levels_t *levels);
+
 /* JUKE: the jukebox's playlist as a stream of bytes (juke.c). */
 struct nesp_juke_pal;
 struct nesp_juke_find;
@@ -1282,6 +1323,12 @@ typedef struct {
     bool sound_hushed;              /* enough of them: the console has left it */
     uint32_t sound_ramp;            /* samples a sound that was paused rises over, */
     uint32_t sound_rise;            /* and how many of them have gone */
+    /* A sound that is an MP3 file, decoded as it plays (song.c): the
+     * places above are then samples of it, not bytes of its file. */
+    bool song_on;                   /* the track being sent is one */
+    uint32_t song_at;               /* where its sound begins in the file */
+    uint8_t song_level;             /* its last sample sent */
+    void *song;                     /* nesp_song_t; NULL: none played yet */
     struct nesp_juke_pal *pal;      /* its resampler for a PAL console (juke.c); NULL: none yet */
     uint32_t now;                   /* tick's last */
     nesp_run_t run;
