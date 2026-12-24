@@ -213,6 +213,11 @@ file:
 | The link task's slowest tick, some four minutes in | 5 ms; 12 before `store.c` left out the seek to where the file already was |
 | The decoder's stack | 3060 bytes of 20480 never used |
 
+With a StickS3 on the MiSTer the same song, copied to it as a USB drive,
+sounded right and played to its end with `dry 0`. Decoding took 18 to 19% of
+a core, and 38% over the first ten seconds, with one step of 54 ms there.
+MP3 files have not been tried on a real NES.
+
 So the file reads do not land on the way to a reply, and the UART's change
 of rate and back works with the driver installed. Not tried: the five
 slower rates of sound, and a long run.

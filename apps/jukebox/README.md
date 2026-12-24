@@ -40,7 +40,7 @@ Still untried with a nesp32: a long run, and sound at 7748 and 13559.
 | Player ROM, with a song built in (`build/jukebox.nes`) | tested on py65, where every song plays frame-exact; confirmed by ear in Mesen 2 and on a real NES |
 | The screen and the controller, on both ROMs | tested on py65; they worked on a real NES before the link changed, and are unchanged |
 | Link ROM (`build/jukebox_link.nes`): the ROM on nesp32's library, and nesp32's JUKE and RAW services | working on a StickS3 with the MiSTer's NES core, at 85227 baud; tested together over a cycle-exact simulated line |
-| MP3 files, played as they are | the way to play recordings. Working on the MiSTer's NES core with a StickC Plus2 (2026-12-23): a 48 kbps file, with pause and resume; tested on py65 against nesp32's own firmware code. Not yet tried on a real NES, or with a StickS3 |
+| MP3 files, played as they are | the way to play recordings. Working on the MiSTer's NES core with a StickC Plus2 and with a StickS3 (2026-12-23), at 48 kbps; tested on py65 against nesp32's own firmware code. Not yet tried on a real NES |
 | Sampled sound through `$4011`, at 7748 to 23244 samples a second | heard from a nesp32 on the MiSTer at 20338, and on a real NES at 10169, 11622, 16271, 20338 and 23244; all seven rates are tested on the simulated line |
 | Music from Zophar's Domain: the search, a game's tracks, a track played | working on a real NES with a StickS3, and on the MiSTer with SNAC with a StickC Plus2 and with a StickS3 with a Bluetooth keyboard (2026-11-29 and 30); tested on py65 against nesp32's code |
 
@@ -289,12 +289,12 @@ ffmpeg -i song.wav -ac 1 -ar 24000 -b:a 48k song.mp3      # the same, with ffmpe
 `afconvert`. Then copy the file to the drive of a StickS3, or write it with
 `tools/deploy.py` ("Music on a nesp32", above).
 
-It works on the MiSTer's NES core with a StickC Plus2 (2026-12-23): a 48 kbps
-file sounded right, and pausing it and playing it on worked. Decoding took
-20 to 22% of a core once the buffer had filled, and a song of
-4:49 played to its end with the console never ahead of the decoder. It has not been tried on a
-real NES or with a StickS3, which decodes a radio station at 96 kbps in two
-channels with 11.5% of a core.
+It works on the MiSTer's NES core with a StickC Plus2 and with a StickS3
+(2026-12-23): a 48 kbps song of 4:49 sounded right and played to its end with
+the console never ahead of the decoder. Once the buffer had filled, decoding
+took 20 to 22% of a core on the Plus2 and 18 to 19% on the StickS3. Pausing
+and playing on worked with the Plus2; that was not tried with the StickS3.
+It has not been tried on a real NES.
 
 - The names on the screen are the file's tag's, the artist where a game's
   name goes; with no title in the tag, the name of the file, as "Band -
@@ -393,8 +393,8 @@ converters keeps a clip short.
   console that has left. At 14 CPU cycles a bit and slower there looks to
   be room to read all eight inside one sample. Neither is begun, and
   neither has been worked out further than on paper.
-- **MP3 files on a real NES, and with a StickS3.** Tried with a StickC Plus2
-  on the MiSTer, at 48 kbps. Bigger files, such as 128 kbps in stereo, have
+- **MP3 files on a real NES.** Tried with a StickC Plus2 and a StickS3 on
+  the MiSTer, at 48 kbps. Bigger files, such as 128 kbps in stereo, have
   not been tried on hardware.
 - A long run with nesp32's firmware, and sound at 7748 and 13559 samples a
   second on hardware.
