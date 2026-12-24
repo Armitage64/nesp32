@@ -59,7 +59,9 @@ on it. Each program in `apps/` keeps its own list in its README.
   RAM that DMA cannot reach, every station failed to tune in (2026-12-24).
   With the fetch task's stack in PSRAM (`main/fetch.c`) 40 KB is free for
   DMA with a keyboard paired and not connected, and 34 KB with a station
-  playing. The log's report says how much ("for DMA"). If anything
+  playing. NPR and the jukebox also work with the keyboard connected, and
+  the wiki and weather programs work; how much is free with it connected
+  was not noted. The log's report says how much ("for DMA"). If anything
   else wants a big block of it, Wi-Fi's and lwIP's buffers can go to PSRAM
   too (`CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`), measured against a netplay
   session's latency first.
