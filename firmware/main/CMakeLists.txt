@@ -1,4 +1,4 @@
-set(sources "main.cpp" "link.c" "radio.c" "fetch.c" "make.c" "store.c" "conn.c" "client.c" "usb.c" "keyboard.c"
+set(sources "main.cpp" "link.c" "radio.c" "fetch.c" "make.c" "store.c" "wear.c" "conn.c" "client.c" "usb.c" "keyboard.c"
             "update.c")
 set(requires nesp_core nesp_services driver esp_wifi esp_netif esp_event nvs_flash esp_timer
              esp_http_client mbedtls lwip fatfs wear_levelling esp_rom esp_app_format)
@@ -17,6 +17,10 @@ endif()
 idf_component_register(SRCS ${sources}
                        INCLUDE_DIRS "."
                        REQUIRES ${requires})
+# Every read and write of the files goes through wear.c, which says why.
+target_link_options(${COMPONENT_LIB} INTERFACE
+                    "-Wl,--wrap=wl_read" "-Wl,--wrap=wl_write"
+                    "-Wl,-u,__wrap_wl_read" "-Wl,-u,__wrap_wl_write")
 if(NESP_SPIKE)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE NESP_SPIKE=1)
 endif()
