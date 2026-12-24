@@ -53,10 +53,13 @@ on it. Each program in `apps/` keeps its own list in its README.
   console gives the nesp32 a few milliseconds, so a reply that slow is
   missed and asked again. Not looked into: a hello while Wi-Fi is still
   joining is a guess.
-- The chip's own RAM on a StickS3 with a Bluetooth keyboard connected is
-  about 25 KB free, its largest block 10 to 18 KB. HTTPS works so (since
-  2026-11-29 mbedTLS's memory is PSRAM's: `sdkconfig.defaults.esp32s3`;
-  before, with it in the chip's own RAM, every fetch failed). If anything
+- The chip's own RAM on a StickS3 is short. HTTPS needs some of it that
+  DMA can reach, for the AES unit, though mbedTLS's memory is PSRAM's
+  (`sdkconfig.defaults.esp32s3`): with 14.8 KB free, some 7 KB of it RTC
+  RAM that DMA cannot reach, every station failed to tune in (2026-12-24).
+  With the fetch task's stack in PSRAM (`main/fetch.c`) 40 KB is free for
+  DMA with a keyboard paired and not connected, and 34 KB with a station
+  playing. The log's report says how much ("for DMA"). If anything
   else wants a big block of it, Wi-Fi's and lwIP's buffers can go to PSRAM
   too (`CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`), measured against a netplay
   session's latency first.

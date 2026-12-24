@@ -370,7 +370,11 @@ thing this firmware does that is heavy and never stops. **It works on a StickS3*
 clear speech, and the ring does not run dry. With it the StickS3's image is 1.30 MB, 29 KB more than
 before: 20 KB of that is the decoder. The fetch task's stack went from 12
 to 32 KB, since the decoder keeps 16 KB there while it works, and the
-ring of samples is 256 KB of PSRAM.
+ring of samples is 256 KB of PSRAM. On an ESP32-S3 that stack is in PSRAM
+too: in the chip's own RAM it left the AES unit too little for HTTPS. So
+built, a StickS3 on a console played five stations, at both rates, one of
+them for three minutes with 10 seconds held and `dry 0` (2026-12-24). The
+figures below are from before, with the stack in the chip's own RAM.
 
 Whether a nesp32 decodes fast enough can be measured with no console and
 no hat:
