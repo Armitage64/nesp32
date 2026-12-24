@@ -94,6 +94,7 @@ since the component manager keeps the sources' dates: delete
 | `main/store.c` | the files: a FAT filing system in the `storage` partition, the jukebox's tracks in it, and Family BASIC's programs (TAPE) in `basic` |
 | `main/work.c` | a task for a service's long work: the jukebox's decoding of an MP3 file (`nesp_services/song.c`), made when one is played |
 | `main/usb.c` | a StickS3 as a USB drive of those files, when the setup ROM asks |
+| `main/wear.c` | those files' reads and writes, split where ESP-IDF's wear levelling would lose part of one |
 | `main/keyboard.c` | a StickS3's Bluetooth keyboard, under KBD: on while a ROM uses it, pairing, and what is typed ("A Bluetooth keyboard", below) |
 | `components/esp_hid` | ESP-IDF's HID host, with a fix to it from ESP-IDF's master that the keyboard needs ([its README](components/esp_hid/README.md)) |
 | `main/radio.c` | Wi-Fi, its worker task, and the hardware as the services see it |
