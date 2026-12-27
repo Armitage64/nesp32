@@ -83,6 +83,7 @@ host: $(HOST_LIB)
 # the wolfSSL and wolfSSH the firmware has and its settings, for
 # tests/test_ssh.py: build/ssh_try. Their code is built without warnings,
 # ours with all of them.
+# _DEFAULT_SOURCE: Linux's headers hide strcasecmp and others from -std=c11.
 WOLFSSL := third_party/wolfssl
 WOLFSSH := third_party/wolfssh
 SSH_DIR := firmware/components/nesp_ssh
@@ -104,7 +105,7 @@ $(SSH_TRY): host/ssh_try.c $(SSH_DIR)/nesp_ssh.c $(SSH_DIR)/include/nesp_ssh.h \
 	@test -f $(WOLFSSH)/src/ssh.c || { echo "git submodule update --init" \
 		"third_party/wolfssl third_party/wolfssh first"; exit 1; }
 	rm -rf $(SSH_OBJECTS) && mkdir -p $(SSH_OBJECTS)
-	cd $(SSH_OBJECTS) && $(CC) -std=c11 -O1 -w $(WOLF_DEFINES) -DHAVE_SYS_IOCTL_H \
+	cd $(SSH_OBJECTS) && $(CC) -std=c11 -O1 -w -D_DEFAULT_SOURCE $(WOLF_DEFINES) -DHAVE_SYS_IOCTL_H \
 		$(WOLF_INCLUDES) -include $(CURDIR)/firmware/components/wolfssh/nesp_wolfssh_port.h \
 		-c $(addprefix $(CURDIR)/,$(WOLF_SOURCES))
 	cd $(SSH_OBJECTS) && $(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(WOLF_DEFINES) $(WOLF_INCLUDES) \
