@@ -111,7 +111,7 @@ $(SSH_TRY): host/ssh_try.c $(SSH_DIR)/nesp_ssh.c $(SSH_DIR)/include/nesp_ssh.h \
 	cd $(SSH_OBJECTS) && $(CC) $(CFLAGS) -D_DEFAULT_SOURCE $(WOLF_DEFINES) $(WOLF_INCLUDES) \
 		-I $(CURDIR)/$(SSH_DIR)/include -c $(CURDIR)/$(SSH_DIR)/nesp_ssh.c \
 		$(CURDIR)/host/ssh_try.c
-	$(CC) -o $@ $(SSH_OBJECTS)/*.o
+	$(CC) -o $@ $(SSH_OBJECTS)/*.o -lm
 
 ssh-try: $(SSH_TRY)
 
