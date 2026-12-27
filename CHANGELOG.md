@@ -1,20 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-27
+
+### Apps
+- Initial NESterm release: a terminal emulator with 40 col full color PETSCII graphics and 80 col ANSI over Telnet and SSH. Ships on its own cartridge ROM using the MMC5 mapper (Note: if using an Everdrive N8 clone, you may need a 3rd party firmware update) (#125)
 
 ### Games
-- Life Force online co-op added, optimized for frame rate, with the status bar's split moved to the MMC3's scanline IRQ. Requires a flash cart or emulator that supports the MMC3 mapper. Use with firmware >= 0.5.0 (#121)
-- Contra updated so the host's Konami code (30 lives) carries into an online game, for both players. Both players need the new patch (#122)
+- Life Force online co-op added, optimized for frame rate, with the status bar's split moved to the MMC3's scanline IRQ. Use with firmware >= 0.5.0 (#121)
+- Contra now supports the Konami code (entered by Host). Both users must have the update (#122)
 
 ### Firmware
-- NESterm added: a terminal for BBSes and other computers over telnet, SSH or raw TCP, typed on a Bluetooth keyboard. C64 BBSes in PETSCII and colour at 40 columns, ASCII and ANSI at 80. A ROM of its own on the ROMs page; needs a flash cartridge or emulator that supports the MMC5 mapper with CHR RAM, and this release's firmware (#125)
-- NESterm: a new nesp32's phone book starts with petscii.retrobits.tv:64128, ahead of the two C64 BBSes it had (#127)
-- Bluetooth keyboard: types about half a second after it wakes and connects, where it took about 10 s, and a pairing that fails says so in 5 s, where it took 30 (#124)
-- Jukebox: MP3 files copied to the nesp32's `tracks` folder play as they are, decoded as they play. A mono one at 48 kbps is 360 KB a minute, so two five-minute songs fit. Works with the jukebox ROM there is (#129)
-- Bugfix for files copied to a StickS3 as a USB drive coming out damaged or missing, with no error. Copy again any that were (#128)
-
-### Protocol
-- TERM: a ROM can be a terminal, the nesp32 sending the characters and PPU writes to draw. Requires this release's firmware (#125)
+- NESterm supports added (#125)
+- Bluetooth keyboard reconnect speed improved from 10s to .5s (#124)
+- Jukebox now supports MP3 files copied to the nesp32's `tracks` folder (#129)
+- Bugfix for USB drive file copy being damaged or missing (#128)
 
 ## 0.5.0 — 2026-12-06
 

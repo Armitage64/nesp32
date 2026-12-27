@@ -781,13 +781,10 @@ what the server's key is for, and the messages it shows.
 Download `nesterm.nes` from the
 [ROMs page](https://nesp32.retrobits.tv/roms/) of the NESP32 home page,
 from the same release as your firmware, and copy it to your flash
-cartridge or MiSTer beside `nesp32.nes`. Its phone book starts with two
+cartridge or MiSTer beside `nesp32.nes`. Its phone book starts with three
 C64 BBSes to try.
 
-> **Experimental:** NESterm is new. It comes with the first release
-> after 0.5.0: until then the ROMs page says so, and NESterm is built
-> from source ([its README](../apps/nesterm/README.md), "Building"),
-> with firmware built from the same source.
+> **Experimental:** NESterm is new. It needs firmware 0.6.0 or newer.
 
 ---
 
