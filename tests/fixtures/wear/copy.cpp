@@ -10,6 +10,7 @@
 #include <cstring>
 #include <vector>
 
+#include "Partition.h"      /* 6.x's WL_Flash.h no longer includes it */
 #include "WL_Ext_Safe.h"
 #include "esp_partition.h"
 #include "wear_levelling.h"
