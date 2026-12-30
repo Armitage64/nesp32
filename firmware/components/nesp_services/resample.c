@@ -117,3 +117,66 @@ void nesp_dac_levels(uint8_t *level)
         level[place] = (uint8_t)(target - dac[below] <= dac[above] - target ? below : above);
     }
 }
+
+/* --- decoded sound into levels -------------------------------------------------- */
+
+void nesp_levels_init(nesp_levels_t *levels, uint32_t baud, nesp_levels_out_t give, void *ctx)
+{
+    levels->baud = baud;
+    levels->hz = 0;
+    levels->give = give;
+    levels->ctx = ctx;
+    levels->out_len = 0;
+    if (!levels->curved) {
+        nesp_dac_levels(levels->level);
+        levels->curved = true;
+    }
+}
+
+void nesp_levels_flush(nesp_levels_t *levels)
+{
+    if (levels->out_len != 0) {
+        levels->give(levels->ctx, levels->out, levels->out_len);
+        levels->out_len = 0;
+    }
+}
+
+/* One more sample, and whatever levels it completes. */
+static void put(nesp_levels_t *levels, float sample)
+{
+    const float top = (float)(NESP_DAC_STEPS - 1);
+    float sum;
+    nesp_resample_put(&levels->resample, sample);
+    while (nesp_resample_take(&levels->resample, &sum)) {
+        float place = (sum / 32768.0f + 1.0f) * 0.5f * top + 0.5f;
+        if (place < 0.0f) {
+            place = 0.0f;
+        } else if (place > top) {
+            place = top;
+        }
+        levels->out[levels->out_len++] = levels->level[(int)place];
+        if (levels->out_len == NESP_LEVELS_OUT) {
+            nesp_levels_flush(levels);
+        }
+    }
+}
+
+void nesp_levels_put(nesp_levels_t *levels, const int16_t *pcm, size_t count, int channels,
+                     int hz)
+{
+    if (hz <= 0 || channels < 1 || channels > 2) {
+        return;
+    }
+    if (hz != levels->hz) {
+        nesp_resample_init(&levels->resample,
+                           (float)(levels->baud / NESP_TO_NES_BITS) / (float)hz,
+                           (uint32_t)((uint64_t)hz * NESP_RESAMPLE_ONE * NESP_TO_NES_BITS
+                                      / levels->baud));
+        levels->hz = hz;
+    }
+    for (size_t index = 0; index < count; index++) {
+        put(levels, channels == 2
+                        ? ((float)pcm[2 * index] + (float)pcm[2 * index + 1]) * 0.5f
+                        : (float)pcm[index]);
+    }
+}

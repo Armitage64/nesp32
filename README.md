@@ -1,65 +1,64 @@
 # NESP32
 
 An inexpensive, DIY wireless network interface for the Nintendo Entertainment System (NES) based on
-the ESP32 microcontroller. It plugs into controller port 2 of a stock NES, with no changes inside the
-console, and gives NES software Internet access: online two-player games that join by a 4-character
-room code with no port forwarding, music and radio streamed through the NES's own sound chip, and
-apps such as Wikipedia, weather and Bluesky.
+the ESP32-S3 microcontroller. It plugs into controller port 2 and gives NES software Internet access 
+allowing online two-player games, streaming music and radio through the console's own sound chip, and
+apps such as a telnet/SSH terminal, Wikipedia, weather, and Bluesky.
 
 <p float="left">
-  <img src="apps/setup/docs/status.png" width="24%" alt="The status screen" />
-  <img src="apps/wiki/docs/search.png" width="24%" alt="The wikipedia app" />
-  <img src="apps/drmario/docs/network-game.png" width="24%" alt="Dr. Mario's network game menu" />
-  <img src="apps/jukebox/docs/screen.png" width="24%" alt="The jukebox app" />
+  <img src="apps/setup/docs/status.png" width="32%" alt="The status screen" />
+  <img src="apps/wiki/docs/search.png" width="32%" alt="The wikipedia app" />
+  <img src="apps/drmario/docs/network-game.png" width="32%" alt="Dr. Mario's network game menu" />
 </p>
 <p float="left">
-  <img src="apps/weather/docs/screen.png" width="24%" alt="The weather app" />
-  <img src="apps/npr/docs/screen-news.png" width="24%" alt="NESradio with what is playing" />
-  <img src="apps/nes-radar/docs/scope.png" width="24%" alt="NES Radar's scope" />
-  <img src="apps/bluesky/docs/screen-splash.png" width="24%" alt="Bluesky's splash, after ConnectedNES" />
+  <img src="apps/jukebox/docs/screen.png" width="32%" alt="The jukebox app" />
+  <img src="apps/weather/docs/screen.png" width="32%" alt="The weather app" />
+  <img src="apps/npr/docs/screen-news.png" width="32%" alt="NESradio with what is playing" />\
 </p>
 <p float="left">
-  <img src="apps/nesterm/docs/settings.png" width="24%" alt="NESterm's settings and phone book" />
+    <img src="apps/nes-radar/docs/scope.png" width="32%" alt="NES Radar's scope" />
+  <img src="apps/bluesky/docs/screen-splash.png" width="32%" alt="Bluesky's splash, after ConnectedNES" />
+  <img src="apps/nesterm/docs/settings.png" width="32%" alt="NESterm's settings and phone book" />
 </p>
 
 ## About
 
-- Built using the M5 StickS3, a ~$20 all-in-one IoT development kit that includes a dual core processor, flash storage, audio, WiFi, color LCD screen, battery, USB interface, and buttons. The M5 StickC-Plus2 is also fully supported.
+- Built using the M5 StickS3, a ~$20 all-in-one IoT development kit that includes a dual core processor, flash storage, audio, WiFi, color LCD screen, battery, USB interface, and buttons. Generic ESP32-S3 and the M5 StickC-Plus2 are also supported.
 
 - A custom hat plugs into the top of the device and connects to controller port 2 of the NES. 
 
-- Extensible firmware provides an API that any cartridge-based software can interface with. A setup program allows the wifi and USB storage 
+- Extensible firmware provides an API that any cartridge-based software can interface with. A setup program allows the wifi, Bluetooth, and USB storage 
 to be configured from the NES itself. 
 
-- Bluetooth (BLE) keyboard support for programs with text entry.
-
-- The NESP32 grew out of [NES Radar](https://github.com/k6lcm/nes-radar) and [connectedNES](https://github.com/hxlnt/connectedNES), projects that first explored the use of the NES controller port as a data link.
+- Bluetooth (BLE) keyboard support for programs with text entry such as Family Basic V3 and NESterm.
 
 - NTSC and PAL are supported. Online play requires two of the same console. Some European models [are not compatible](docs/USER_GUIDE.md#which-consoles-work).
+
+- The NESP32 grew out of [NES Radar](https://github.com/k6lcm/nes-radar) and [connectedNES](https://github.com/hxlnt/connectedNES), projects that first explored the use of the NES controller port as a data link.
 
 ## Quick Links
 
 - [NESP32 Home Page](https://nesp32.retrobits.tv/)
 
-- [User Guide](docs/USER_GUIDE.md): setting up and using a NESP32, for new users
+- [Purchase a Kit or Pre-Built Unit](https://jcm-1.com/product/nesp32-v1/)
 
-- [Build Guide](docs/BUILD_GUIDE.md): building and checking the hat
+- [User Guide](docs/USER_GUIDE.md): setting up and using a NESP32
 
-- [Mesen](host/mesen/): a nesp32 in the emulator, for running its programs and trying a ROM with no hardware
+- [Build Guide](docs/BUILD_GUIDE.md): for DIYers, how to build the hardware
 
 - [Purchase the M5 StickS3](https://amzn.to/3TVUV0y)*
 
-- [Order Hat from PCBWay](https://www.pcbway.com/project/shareproject/NESP32_Hat_for_M5_StickS3_d23db4e5.html)
+- [Order the Hat PCB from PCBWay](https://www.pcbway.com/project/shareproject/NESP32_Hat_for_M5_StickS3_d23db4e5.html)
 
-- [Hardware Requirements and Gerber Files](hardware/)
+- [Gerbers, BOM, and 3D Models](hardware/)
 
 - [Online Firmware Installer](https://nesp32.retrobits.tv/flash/)
 
-- [ROMs](https://nesp32.retrobits.tv/roms/): the cartridge and NESterm, to download
+- [ROMs](https://nesp32.retrobits.tv/roms/): the NESP32 software
 
-- [Releases](https://github.com/Armitage64/nesp32/releases) and [what changed in each](CHANGELOG.md)
+- [Releases](https://github.com/Armitage64/nesp32/releases): multiplayer game ROM patches
 
-\* Generic ESP32 boards can be used as well.
+\* Generic ESP32-S3 boards can be used as well.
 
 ## NESP32 needs YOU
 
@@ -74,21 +73,21 @@ Please join our [Discord](https://discord.gg/kwSC7pwtmb)!
   <a href="https://www.youtube.com/watch?v=uLnXXAwg5ic"><img src="https://img.youtube.com/vi/uLnXXAwg5ic/maxresdefault.jpg" alt="NESP32 video" width="49%"></a>
 </p>
 
-## Demonstration Apps
+## Games and Applications
 
 | Name | Description |
 |---|---|
-| [Setup](apps/setup) | Configure the NESP32, status, Wi-Fi, link test, USB drive |
+| [Setup](apps/setup) | Configure the NESP32, status, Wi-Fi, Bluetooth, link test, USB drive |
 | [NESpedia](apps/wiki) | Search and display Wikipedia articles |
-| [Jukebox](apps/jukebox) | Stream VGM/VGZ music files and PCM audio to the NES sound chip |
+| [Jukebox](apps/jukebox) | Stream VGM/VGZ music files and MP3 audio to the NES sound chip |
 | [Throughput](apps/throughput) | Test the bandwidth of the NES<>ESP32 interface |
 | Games* | [Dr. Mario](apps/drmario), [Contra](apps/contra), [Tetris](apps/tetris), [TMNT2 Arcade](apps/tmnt2), [Bubble Bobble](apps/bubblebobble), [Jackal](apps/jackal), [River City Ransom](apps/rcr), [Tecmo Super Bowl](apps/superbowl), [Chip 'n Dale Rescue Rangers](apps/rescuerangers), [R.C. Pro-Am II](apps/rcproam2), and [Life Force](apps/lifeforce) 2-player over the network
 | [NES Radar](apps/nes-radar) | [k6lcm](https://github.com/k6lcm)'s live air traffic scope, no PC required |
-| [NESradio](apps/npr) | Live .mp3 radio stations on a radio dial, with what is playing |
-| [Weather](apps/weather) | Current conditions and a 5-day forecast for a place anywhere in the world, which the NESP32 remembers |
-| [Bluesky](apps/bluesky) | Bluesky posts from a list of favorite accounts the NESP32 remembers, after [ConnectedNES](https://github.com/hxlnt/connectedNES) |
+| [NESradio](apps/npr) | Live .mp3 radio stations with what's playing |
+| [Weather](apps/weather) | Current conditions and a 5-day forecast for a place anywhere in the world |
+| [Bluesky](apps/bluesky) | Bluesky posts from a list of favorite accounts |
 | [Family BASIC](apps/family-basic)* | Family BASIC V3 using a Bluetooth keyboard. Save and load programs to the NESP32 instead of cassette |
-| [NESterm](apps/nesterm) | A terminal for BBSes and Unix systems by telnet or SSH, PETSCII in colour at 40 columns and ANSI at 80, typed on a Bluetooth keyboard ([user manual](apps/nesterm/MANUAL.md)). Not on the cartridge (an MMC5): a ROM of its own on the [ROMs](https://nesp32.retrobits.tv/roms/) page |
+| [NESterm](apps/nesterm) | A terminal for BBSes and remote systems with telnet, SSH, PETSCII colour, and 80 column ANSI. |
 
 \* These titles contains copyrighted material and cannot be provided. Instead, download the patches from the [ROM patches](https://nesp32.retrobits.tv/patches/) page, and apply them to your own original ROM files.
 

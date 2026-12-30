@@ -3,8 +3,8 @@
  * The `storage` partition (partitions.csv) holds a FAT filing system, wear
  * levelled, mounted at /files: FAT because it is what a computer reads when
  * the partition is lent to it as a drive. The jukebox's tracks are the
- * files in /files/tracks, in the order of their names: .jbs and .pcm, which
- * are played as they are. A rip of a game's music put there, a .vgm or a
+ * files in /files/tracks, in the order of their names: .jbs, .pcm and .mp3,
+ * which are played as they are. A rip of a game's music put there, a .vgm or a
  * .vgz, is made into its .jbs at the next start, and that file takes the
  * rip's place: the same name with the other ending, and the rip is removed.
  * So a rip is converted once, and whoever looks at the drive sees what has
@@ -59,6 +59,8 @@ static uint16_t count;
 static bool mounted;                /* and not given up to be lent as a drive */
 static FILE *open_file;             /* the link task's: the track being read */
 static uint16_t open_track;
+static uint32_t open_at;            /* where in it the next read is, or UNKNOWN */
+#define UNKNOWN UINT32_MAX
 
 static bool ends(const char *name, const char *suffix)
 {
@@ -75,7 +77,7 @@ static bool is_rip(const char *name)
  * for them, with "._" in front. */
 static bool is_track(const char *name)
 {
-    return name[0] != '.' && (ends(name, ".jbs") || ends(name, ".pcm") || is_rip(name));
+    return name[0] != '.' && (ends(name, ".jbs") || ends(name, ".pcm") || ends(name, ".mp3") || is_rip(name));
 }
 
 static int by_path(const void *a, const void *b)
@@ -388,11 +390,29 @@ size_t store_track_read(void *ctx, uint16_t track, uint32_t offset, uint8_t *out
             return 0;
         }
         open_track = track;
+        open_at = 0;
     }
-    if (fseek(open_file, (long)offset, SEEK_SET) != 0) {
+    /* A track is read from end to end, and a seek costs more the further
+     * into the file it is, even to where the file already is: only when it
+     * is somewhere else. */
+    if (offset != open_at && fseek(open_file, (long)offset, SEEK_SET) != 0) {
+        open_at = UNKNOWN;
         return 0;
     }
-    return fread(out, 1, len, open_file);
+    size_t got = fread(out, 1, len, open_file);
+    open_at = got == len ? offset + (uint32_t)got : UNKNOWN;
+    return got;
+}
+
+bool store_track_name(void *ctx, uint16_t track, char *out, size_t max)
+{
+    (void)ctx;
+    if (track >= count || max == 0) {
+        return false;
+    }
+    const char *slash = strrchr(tracks[track].path, '/');
+    snprintf(out, max, "%s", slash != NULL ? slash + 1 : tracks[track].path);
+    return true;
 }
 
 /* A kept file's path, or false if the name would make one that is not in

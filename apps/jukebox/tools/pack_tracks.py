@@ -4,16 +4,17 @@
     tools/pack_tracks.py OUT_DIR music/ more.vgz song.mp3 ...
 
 Writes OUT_DIR/00.jbs, 01.jbs, ... in playlist order (directories are read
-in name order), with .pcm in place of .jbs for sampled sound, and removes
-the files left there from an earlier run. The nesp32 plays them in the
-order of their names, and passes over one it cannot make sense of, so
-everything it relies on is checked here: each stream decodes, and each loop
-offset is a frame boundary.
+in name order), with .pcm in place of .jbs for sampled sound, or .mp3 for
+an MP3 file, which goes as it is, and removes the files left there from an
+earlier run. The nesp32 plays them in the order of their names, and passes
+over one it cannot make sense of, so everything it relies on is checked
+here: each stream decodes, and each loop offset is a frame boundary.
 
 tools/deploy.py does this and then puts the files on a nesp32.
 
 Sound is big: a minute at the default rate is 610 KB of the nesp32's
-flash, of which it has 3968 KB for files.
+flash, of which it has 3968 KB for files. An MP3 at 48 kbps is 360 KB
+(tools/shrink_mp3.py).
 """
 
 import os
@@ -23,28 +24,53 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import jbs  # noqa: E402
-import mp32pcm  # noqa: E402
 import pcm  # noqa: E402
 import vgm  # noqa: E402
 import vgm2jbs  # noqa: E402
 import wav2pcm  # noqa: E402
 
-SOUND_SUFFIXES = (".pcm", ".wav", ".mp3")
-MUSIC_SUFFIXES = (".vgm", ".vgz", ".jbs") + SOUND_SUFFIXES
+SOUND_SUFFIXES = (".pcm", ".wav")
+MUSIC_SUFFIXES = (".vgm", ".vgz", ".jbs", ".mp3") + SOUND_SUFFIXES
+
+
+def load_mp3(path):
+    """Return (title, bytes) for an .mp3 file: the file as it is, which the
+    nesp32 decodes. One whose tag does not say its title (ffmpeg's may say
+    only what made it), or with no tag, is given a tag that does, as the
+    name of its file is not kept."""
+    title = wav2pcm.title_of(path)
+    with open(path, "rb") as handle:
+        data = handle.read()
+    if data[:3] == b"ID3" and len(data) >= 10:
+        size = 0
+        for byte in data[6:10]:
+            size = size << 7 | byte & 0x7F
+        end = 10 + size + (10 if data[3] == 4 and data[5] & 0x10 else 0)
+        if (b"TT2" if data[3] == 2 else b"TIT2") in data[10:end]:
+            return title, data
+        data = data[end:]
+    if len(data) < 4 or data[0] != 0xFF or data[1] & 0xE6 != 0xE2:
+        raise ValueError("not an MP3 file")
+    text = b"\3" + title.encode("utf-8")
+    field = b"TIT2" + synchsafe(len(text)) + b"\0\0" + text
+    return title, b"ID3\4\0\0" + synchsafe(len(field)) + field + data
+
+
+def synchsafe(value):
+    """A length as an ID3 tag has it, seven bits a byte."""
+    return bytes(value >> shift & 0x7F for shift in (21, 14, 7, 0))
 
 
 def load_track(path):
     """Return (title, JbsFile) for a .vgm, .vgz or .jbs file, or (title,
-    pcm.Sound) for a .pcm, .wav or .mp3 file."""
+    pcm.Sound) for a .pcm or .wav file."""
     name = path.lower()
     if name.endswith(SOUND_SUFFIXES):
         if name.endswith(".pcm"):
             with open(path, "rb") as handle:
                 sound = pcm.Sound.from_bytes(handle.read())
-        elif name.endswith(".wav"):
-            sound = wav2pcm.from_wav(path)
         else:
-            sound = mp32pcm.from_file(path)
+            sound = wav2pcm.from_wav(path)
         sound.title = sound.title or wav2pcm.title_of(path)
         return sound.title, sound
     if name.endswith(".jbs"):
@@ -75,11 +101,18 @@ def pack(paths, out_dir):
     tracks written."""
     os.makedirs(out_dir, exist_ok=True)
     for name in os.listdir(out_dir):
-        if name.endswith((".jbs", ".pcm")):
+        if name.endswith((".jbs", ".pcm", ".mp3")):
             os.remove(os.path.join(out_dir, name))
     written = []
     for path in expand_paths(paths):
         try:
+            if path.lower().endswith(".mp3"):
+                title, data = load_mp3(path)
+                name = "%02d.mp3" % len(written)
+                with open(os.path.join(out_dir, name), "wb") as handle:
+                    handle.write(data)
+                written.append((name, title, len(data)))
+                continue
             title, song = load_track(path)
             if isinstance(song, pcm.Sound):
                 song.title = title

@@ -75,17 +75,21 @@ def test_a_directorys_tracks_are_taken_in_the_order_of_their_names(tmp_path):
     track(tmp_path, "00.jbs", b"JBS\x1a....")
     track(tmp_path, "01 A Rip.VGZ", b"\x1f\x8b....")
     track(tmp_path, "03.vgm", b"Vgm ....")
+    track(tmp_path, "04.mp3", b"ID3\3....")
+    track(tmp_path, "05.mp3", b"\xff\xfb\x90\x00")
     track(tmp_path, "._03.vgm", b"Vgm ....")     # what a Mac leaves beside a file
     track(tmp_path, "notes.txt", b"not a track")
     names = [name for name, _ in put_files.tracks_in([str(tmp_path)])]
-    assert names == ["00.jbs", "01_A_Rip.VGZ", "02.pcm", "03.vgm"]     # a short name: no spaces
+    assert names == ["00.jbs", "01_A_Rip.VGZ", "02.pcm", "03.vgm", "04.mp3",
+                     "05.mp3"]              # a short name: no spaces
 
 
 @pytest.mark.parametrize("name, data", [
     ("song.jbs", b"NPCM...."),                  # not what its name says
     ("song.pcm", b""),
     ("song.vgz", b"Vgm ...."),                  # not packed
-    ("song.mp3", b"ID3....."),                  # not converted
+    ("song.mp3", b"RIFF...."),
+    ("song.wav", b"RIFF...."),                  # not converted
 ])
 def test_a_file_the_stick_would_pass_over_is_refused(tmp_path, name, data):
     with pytest.raises(ValueError):

@@ -88,8 +88,7 @@ class Server:
         while True:
             try:
                 data = await process.stdin.read(256)
-            except asyncssh.TerminalSizeChanged as change:
-                self.sizes.append((change.width, change.height))
+            except asyncssh.TerminalSizeChanged:
                 continue
             if not data:
                 break
@@ -220,12 +219,23 @@ def test_the_terminal_type_is_the_one_asked_for_not_xterm(ssh_try, server, term)
     assert one.terms == [term]
 
 
-def test_the_size_is_told_after_the_login_and_when_it_changes(ssh_try, server):
+def test_the_size_is_told_after_the_login_and_when_it_changes(ssh_try, server, monkeypatch):
+    # Noted as each comes: asyncssh 2.25 gives the session's reader only the
+    # last of several that come together.
+    sizes = []
+    changed = asyncssh.SSHServerProcess.terminal_size_changed
+
+    def note(process, width, height, *pixels):
+        sizes.append((width, height))
+        changed(process, width, height, *pixels)
+
+    monkeypatch.setattr(asyncssh.SSHServerProcess, "terminal_size_changed", note)
     one = server()
     result = run(ssh_try, one, size=(40, 25), send="x", resize=(80, 25))
     assert result["connect"] == CONNECTED
     # Asked for at 80 by 24 (wolfSSH's), then told 40 by 25, then 80 by 25.
-    assert one.sizes[-2:] == [(40, 25), (80, 25)]
+    assert one.sizes == [(80, 24)]
+    assert sizes == [(40, 25), (80, 25)]
 
 
 def server_key(server):

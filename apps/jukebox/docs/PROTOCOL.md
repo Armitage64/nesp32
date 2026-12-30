@@ -392,7 +392,9 @@ last bytes at any rate, and which the link at rest passes over as noise.
 
 ### File container (`.pcm`)
 
-The nesp32 stores and reads this file. `tools/wav2pcm.py` and
+Recordings are best given to the nesp32 as MP3 files, which it decodes into
+these samples as they play (the README, "MP3 files"). This is the file for
+samples made beforehand. The nesp32 stores and reads this file. `tools/wav2pcm.py` and
 `tools/mp32pcm.py` write it.
 
 | Offset | Size | Field |

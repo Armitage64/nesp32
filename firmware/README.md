@@ -92,7 +92,9 @@ since the component manager keeps the sources' dates: delete
 | `components/nesp_services` | SYS, NET (Wi-Fi), DIAG, KBD, HTTP, WIKI, RAW, JUKE, PEER, RADAR, TUNER, WEATHER and TAPE, the text code, the MP3 decoder (`mp3.c`, which is minimp3 from `../third_party`), and `nesp_hal_t`, what they ask of the hardware |
 | `main/link.c` | the UART and the one task that answers the console, on a core of its own; the UART with framing off, for RAW |
 | `main/store.c` | the files: a FAT filing system in the `storage` partition, the jukebox's tracks in it, and Family BASIC's programs (TAPE) in `basic` |
+| `main/work.c` | a task for a service's long work: the jukebox's decoding of an MP3 file (`nesp_services/song.c`), made when one is played |
 | `main/usb.c` | a StickS3 as a USB drive of those files, when the setup ROM asks |
+| `main/wear.c` | those files' reads and writes, split where ESP-IDF's wear levelling would lose part of one |
 | `main/keyboard.c` | a StickS3's Bluetooth keyboard, under KBD: on while a ROM uses it, pairing, and what is typed ("A Bluetooth keyboard", below) |
 | `components/esp_hid` | ESP-IDF's HID host, with a fix to it from ESP-IDF's master that the keyboard needs ([its README](components/esp_hid/README.md)) |
 | `main/radio.c` | Wi-Fi, its worker task, and the hardware as the services see it |
@@ -199,6 +201,24 @@ there by `tools/put_files.py`:
 | The nesp32's time to reply | about 70 microseconds, 474 for the slowest |
 | The link task's stack | 9124 bytes of 12288 never used |
 
+MP3 files, which the nesp32 decodes as they play (`main/work.c`), are the way
+to play a recording. On a StickC Plus2 on the MiSTer (2026-12-23), a 48 kbps
+file:
+
+| | |
+|---|---|
+| Sound, at 23244 samples a second (255682 baud) | sounded right, and paused and played on |
+| Decoding | 20 to 22% of a core; 33% over the first ten seconds, which fill the ring |
+| The slowest step of it | 12.6 ms |
+| A song of 4:49, to its end | the ring never ran dry (`dry 0`) |
+| The link task's slowest tick, some four minutes in | 5 ms; 12 before `store.c` left out the seek to where the file already was |
+| The decoder's stack | 3060 bytes of 20480 never used |
+
+With a StickS3 on the MiSTer the same song, copied to it as a USB drive,
+sounded right and played to its end with `dry 0`. Decoding took 18 to 19% of
+a core, and 38% over the first ten seconds, with one step of 54 ms there.
+MP3 files have not been tried on a real NES.
+
 So the file reads do not land on the way to a reply, and the UART's change
 of rate and back works with the driver installed. Not tried: the five
 slower rates of sound, and a long run.
@@ -230,7 +250,7 @@ isolating one thing:
    and the reply times where the setup ROM's link test had them. The file
    reads are what is new here: a slowest reply of more than a millisecond
    or two would be one of them landing where it should not.
-3. **Sound.** A playlist with a `.pcm` track. The nesp32's screen says
+3. **Sound.** A playlist with an MP3 file, at 48 kbps and mono. The nesp32's screen says
    `SOUND` while it plays. What this leans on: `uart_set_baudrate` to the
    sound's rate and back with the driver installed, the transmit buffer's
    free size as the pump reads it (`link_line_write`), and
@@ -358,7 +378,11 @@ thing this firmware does that is heavy and never stops. **It works on a StickS3*
 clear speech, and the ring does not run dry. With it the StickS3's image is 1.30 MB, 29 KB more than
 before: 20 KB of that is the decoder. The fetch task's stack went from 12
 to 32 KB, since the decoder keeps 16 KB there while it works, and the
-ring of samples is 256 KB of PSRAM.
+ring of samples is 256 KB of PSRAM. On an ESP32-S3 that stack is in PSRAM
+too: in the chip's own RAM it left the AES unit too little for HTTPS. So
+built, a StickS3 on a console played five stations, at both rates, one of
+them for three minutes with 10 seconds held and `dry 0` (2026-12-24). The
+figures below are from before, with the stack in the chip's own RAM.
 
 Whether a nesp32 decodes fast enough can be measured with no console and
 no hat:
