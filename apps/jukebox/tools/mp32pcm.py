@@ -4,6 +4,9 @@
     tools/mp32pcm.py song.mp3 music/song.pcm [--period 16] [--title "Game - Track"]
                                              [--seconds 30]
 
+The nesp32 plays MP3 files as they are, at a quarter of the size:
+tools/shrink_mp3.py makes small ones, and this is for when a .pcm is wanted.
+
 This has no MP3 decoder of its own. It runs one that is on the computer,
 ffmpeg if there is one and otherwise macOS's afconvert, and has it write a
 WAV file with one channel at the rate the link plays sound at. The rest is

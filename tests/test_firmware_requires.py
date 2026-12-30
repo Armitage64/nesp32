@@ -61,6 +61,7 @@ HEADERS = {
     "freertos/queue.h": "freertos",
     "freertos/semphr.h": "freertos",
     "freertos/event_groups.h": "freertos",
+    "freertos/idf_additions.h": "freertos",  # freertos/esp_additions/include
     "esp_heap_caps.h": "heap",
     "esp_system.h": "esp_system",
     "esp_random.h": "esp_hw_support",

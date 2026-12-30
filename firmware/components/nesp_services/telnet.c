@@ -65,7 +65,7 @@ static void send_size(nesp_telnet_t *telnet)
 static void send_type(nesp_telnet_t *telnet)
 {
     uint8_t bytes[6 + sizeof(telnet->type)];
-    size_t len = strnlen(telnet->type, sizeof(telnet->type));
+    size_t len = strlen(telnet->type);
     bytes[0] = IAC;
     bytes[1] = SB;
     bytes[2] = TTYPE;

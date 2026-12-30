@@ -2,18 +2,24 @@
 
 ## Unreleased
 
-### Games
-- Life Force online co-op added, optimized for frame rate, with the status bar's split moved to the MMC3's scanline IRQ. Requires a flash cart or emulator that supports the MMC3 mapper. Use with firmware >= 0.5.0 (#121)
-- Contra updated so the host's Konami code (30 lives) carries into an online game, for both players. Both players need the new patch (#122)
-
 ### Firmware
-- NESterm added: a terminal for BBSes and other computers over telnet, SSH or raw TCP, typed on a Bluetooth keyboard. C64 BBSes in PETSCII and colour at 40 columns, ASCII and ANSI at 80. A ROM of its own on the ROMs page; needs a flash cartridge or emulator that supports the MMC5 mapper with CHR RAM, and this release's firmware (#125)
-- Bluetooth keyboard: types about half a second after it wakes and connects, where it took about 10 s, and a pairing that fails says so in 5 s, where it took 30 (#124)
 - Built with ESP-IDF 6 instead of 5.5.5: 6.1.1 for the StickS3 and the generic ESP32-S3, 6.0.3 for the StickC Plus2 (#92, #17)
 - HTTPS servers are checked against Mozilla's current list of root certificates, kept with the firmware, instead of ESP-IDF's, which still trusted roots Mozilla has removed: an https address now verifies as it would in Firefox, and a server that still relies on one of those older roots is refused (#96)
 
-### Protocol
-- TERM: a ROM can be a terminal, the nesp32 sending the characters and PPU writes to draw. Requires this release's firmware (#125)
+## 0.6.0 — 2026-12-27
+
+### Apps
+- Initial NESterm release: a terminal emulator with 40 col full color PETSCII graphics and 80 col ANSI over Telnet and SSH. Ships on its own cartridge ROM using the MMC5 mapper (Note: if using an Everdrive N8 clone, you may need a 3rd party firmware update) (#125)
+
+### Games
+- Life Force online co-op added, optimized for frame rate, with the status bar's split moved to the MMC3's scanline IRQ. Use with firmware >= 0.5.0 (#121)
+- Contra now supports the Konami code (entered by Host). Both users must have the update (#122)
+
+### Firmware
+- NESterm supports added (#125)
+- Bluetooth keyboard reconnect speed improved from 10s to .5s (#124)
+- Jukebox now supports MP3 files copied to the nesp32's `tracks` folder (#129)
+- Bugfix for USB drive file copy being damaged or missing (#128)
 
 ## 0.5.0 — 2026-12-06
 

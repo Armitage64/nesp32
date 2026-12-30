@@ -7,6 +7,7 @@
 #ifndef NESP_MP3_H
 #define NESP_MP3_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -42,6 +43,9 @@ void nesp_mp3_init(nesp_mp3_t *mp3);
  * here. The decoder keeps some 16 KB on the stack while it works. */
 void nesp_mp3_feed(nesp_mp3_t *mp3, const uint8_t *data, size_t len, nesp_mp3_out_t out,
                    void *ctx);
+/* The stream has ended: a frame of what is still held. False: there are no
+ * more. */
+bool nesp_mp3_drain(nesp_mp3_t *mp3, nesp_mp3_out_t out, void *ctx);
 
 #ifdef __cplusplus
 }
