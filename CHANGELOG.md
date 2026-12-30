@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Firmware
+- Bluetooth keyboard: its connection interval is held at 30 to 50 ms, for Wi-Fi's sake, also for a keyboard that asks by the Link-Layer procedure or with a very long latency, and when built with ESP-IDF 6. Not yet tried on a keyboard (#126)
+
 ## 0.6.0 — 2026-12-27
 
 ### Apps

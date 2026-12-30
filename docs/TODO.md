@@ -46,6 +46,10 @@ on it. Each program in `apps/` keeps its own list in its README.
   keyboard being called off; and a keyboard other than the MX Keys S,
   whose report may be laid out otherwise
   ([the firmware](../firmware/README.md), "A Bluetooth keyboard").
+  Not run on a keyboard either: the limit on a connection update by the
+  Link-Layer procedure, and on a latency of 319 or more
+  (`tests/test_firmware_l2cap_update.py` holds it on the host, against
+  models of the NimBLE of ESP-IDF 5.5.5, 6.0.3 and 6.1.1); the MX Keys S asks by L2CAP.
 - **One slow reply early after a nesp32 starts.** Seen 2026-11-29 on
   both boards, after most boots: the log's slowest reply 3.5 to 7.4 ms
   within the first seconds (once on a StickC Plus2 0.74 ms), and never
