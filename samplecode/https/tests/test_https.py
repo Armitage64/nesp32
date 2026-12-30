@@ -20,7 +20,8 @@ BODY_ROW, BODY_ROWS = 15, 12
 
 def wrap(body):
     """The body as the ROM lays it out: (rows, the offset each starts at).
-    A line ends at LF, or at the last space before it is too long."""
+    A line ends at LF, or at the last space before it is too long. Spaces
+    at a row's end are left out, as Table.row leaves them out."""
     rows, starts = [], []
     line, start = "", 0
     for offset, byte in enumerate(body):
@@ -48,7 +49,7 @@ def wrap(body):
             rows.append(line), starts.append(start)
             line, start = char, offset
     rows.append(line), starts.append(start)
-    return rows, starts
+    return [row.rstrip() for row in rows], starts
 
 
 class Table:

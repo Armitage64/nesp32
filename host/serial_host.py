@@ -15,7 +15,7 @@ The Wi-Fi is make-believe. A scan finds the networks below, and a join
 succeeds two seconds later unless the password is "wrong". Nothing is
 joined and nothing is saved.
 
-With --tracks it has the jukebox's music: the .jbs and .pcm files of a
+With --tracks it has the jukebox's music: the .jbs, .pcm and .mp3 files of a
 directory, in the order of their names (nes-jukebox's tools/pack_tracks.py
 makes one). The keys a, b and n are then the nesp32's buttons: play or
 pause, the previous track, the next. Sampled sound changes the cable's
@@ -119,7 +119,7 @@ class Keys:
 def tracks_in(directory):
     """The files of the jukebox's tracks in a directory, in the order of
     their names."""
-    names = sorted(name for name in os.listdir(directory) if name.endswith((".jbs", ".pcm")))
+    names = sorted(name for name in os.listdir(directory) if name.endswith((".jbs", ".pcm", ".mp3")))
     out = []
     for name in names:
         with open(os.path.join(directory, name), "rb") as handle:
@@ -130,7 +130,7 @@ def tracks_in(directory):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("device", help="the serial port the cable is on")
-    parser.add_argument("--tracks", help="a directory of .jbs and .pcm files: the jukebox's music")
+    parser.add_argument("--tracks", help="a directory of .jbs, .pcm and .mp3 files: the jukebox's music")
     parser.add_argument("--game", action="store_true",
                         help="one end of a game for two consoles, on this computer's network")
     parser.add_argument("--idle", action="store_true",

@@ -297,6 +297,10 @@ def library():
         lib.host_set_line.argtypes = [ctypes.c_void_p, _RATE, _WRITE, _IDLE]
         lib.host_track_add.restype = ctypes.c_bool
         lib.host_track_add.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t]
+        lib.host_track_name.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        lib.host_track_name.restype = None
+        lib.host_work_hold.argtypes = [ctypes.c_void_p, ctypes.c_bool]
+        lib.host_work_hold.restype = None
         lib.host_track_cut.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_size_t]
         lib.host_juke_set.argtypes = [ctypes.c_void_p, ctypes.c_uint8, ctypes.c_bool]
         for name in ("host_track_reads", "host_juke_resent", "host_juke_underruns",
@@ -958,12 +962,18 @@ class Stick:
         """Every write of a file fails from now on, or no more."""
         self._lib.host_files_fail(self._host, failing)
 
-    def add_track(self, data):
-        """A file among the nesp32's tracks, after those already there. A
-        service finds it at its next hello."""
+    def add_track(self, data, name=None):
+        """A file among the nesp32's tracks, after those already there, and
+        what it is called. A service finds it at its next hello."""
         data = bytes(data)
         if not self._lib.host_track_add(self._host, data, len(data)):
             raise ValueError("too many tracks")
+        if name is not None:
+            self._lib.host_track_name(self._host, name.encode("utf-8"))
+
+    def hold_work(self, held=True):
+        """The task that decodes an MP3 file stands still, or goes on."""
+        self._lib.host_work_hold(self._host, held)
 
     def add_nsf_track(self, data, song, length, fade, title):
         """A track of an NSF's, after those already there: a song of it, of

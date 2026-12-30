@@ -89,8 +89,14 @@ typedef struct {
         uint8_t *data;
         size_t len;
         nesp_nsf_maker_t *maker;    /* a track of an NSF's, made as it plays; NULL a file */
+        char name[256];             /* the file's; empty, not known */
     } tracks[HOST_TRACKS_MAX];
     uint32_t track_reads;
+    /* The work_* task: its steps are done after each tick, as many as there
+     * are to do, and none while it is held. */
+    bool (*work_step)(void *arg);
+    void *work_arg;
+    bool work_held;
     /* The making of NSFs' tracks, which on a nesp32 is another task's: as
      * many frames of it at each track_ready (0, as many as there is room
      * for), and none at all while it is held. */
@@ -433,6 +439,34 @@ static size_t hal_track_ready(void *ctx, uint16_t track, uint32_t offset, size_t
         host->made_frames++;
     }
     return ready != 0 ? ready : nesp_nsf_maker_ready(maker, offset, len);
+}
+
+static bool hal_track_name(void *ctx, uint16_t track, char *out, size_t max)
+{
+    host_t *host = ctx;
+    if (track >= host->track_count || host->tracks[track].name[0] == 0) {
+        return false;
+    }
+    snprintf(out, max, "%s", host->tracks[track].name);
+    return true;
+}
+
+static bool hal_work_begin(void *ctx, bool (*step)(void *arg), void *arg)
+{
+    host_t *host = ctx;
+    host->work_step = step;
+    host->work_arg = arg;
+    return true;
+}
+
+static void hal_work_wake(void *ctx)
+{
+    (void)ctx;
+}
+
+static void hal_work_end(void *ctx)
+{
+    ((host_t *)ctx)->work_step = NULL;
 }
 
 /* --- the one track of an NSF's made as it plays (make_*) ---------------------- */
@@ -1092,6 +1126,10 @@ host_t *host_new(void)
     host->hal.track_size = hal_track_size;
     host->hal.track_read = hal_track_read;
     host->hal.track_ready = hal_track_ready;
+    host->hal.track_name = hal_track_name;
+    host->hal.work_begin = hal_work_begin;
+    host->hal.work_wake = hal_work_wake;
+    host->hal.work_end = hal_work_end;
     host->hal.make_begin = hal_make_begin;
     host->hal.make_stop = hal_make_stop;
     host->hal.make_state = hal_make_state;
@@ -1207,7 +1245,19 @@ void host_set_region(host_t *host, uint8_t region)
 /* The clock, in milliseconds: what the services do between requests. */
 bool host_tick(host_t *host, uint32_t now_ms)
 {
-    return nesp_stick_tick(&host->stick, now_ms);
+    bool soon = nesp_stick_tick(&host->stick, now_ms);
+    while (host->work_step != NULL && !host->work_held && host->work_step(host->work_arg)) {
+    }
+    return soon;
+}
+
+/* The other task does nothing for a while, or goes on. */
+void host_work_hold(host_t *host, bool held) { host->work_held = held; }
+
+/* What the last track's file is called. */
+void host_track_name(host_t *host, const char *name)
+{
+    snprintf(host->tracks[host->track_count - 1].name, sizeof(host->tracks[0].name), "%s", name);
 }
 
 void host_event(host_t *host, uint8_t code, uint8_t arg)

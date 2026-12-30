@@ -5,6 +5,9 @@
                                              [--seconds 30]
     tools/wav2pcm.py --tone 440 music/tone.pcm
 
+To play a recording, make it an MP3 file instead (tools/shrink_mp3.py), which
+the nesp32 plays as it is, at a quarter of the size.
+
 For MP3 and other compressed files see tools/mp32pcm.py, which is also much
 the faster of the two on a long file.
 

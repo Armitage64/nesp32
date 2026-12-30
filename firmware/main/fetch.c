@@ -30,14 +30,21 @@
 #include <strings.h>
 
 #include "esp_crt_bundle.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 
 /* A TLS handshake wants 12 KB, and the MP3 decoder a sink may call from
- * here (nesp_mp3.h) keeps 16 KB of its own while it works. */
+ * here (nesp_mp3.h) keeps 16 KB of its own while it works. On a StickS3 it
+ * is PSRAM's: with Bluetooth on, what the chip's own RAM has left is needed
+ * for the AES unit's DMA, which reaches a TLS record in PSRAM only by a copy
+ * there, and with no room for that every HTTPS fetch fails. A task whose
+ * stack is in PSRAM may not write flash, so a sink that has something to
+ * keep leaves it to another task (radio.c's orders). */
 #define FETCH_STACK 32768
 #define FETCH_PRIORITY 5
 #define FETCH_CORE 0                /* with Wi-Fi; the link has core 1 */
@@ -257,6 +264,14 @@ static void fetch_task(void *arg)
 
 void fetch_start(void)
 {
+#if CONFIG_IDF_TARGET_ESP32S3
+    if (xTaskCreatePinnedToCoreWithCaps(fetch_task, "fetch", FETCH_STACK, NULL, FETCH_PRIORITY,
+                                        &task, FETCH_CORE,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS) {
+        return;
+    }
+    task = NULL;                    /* a board whose PSRAM does not answer */
+#endif
     xTaskCreatePinnedToCore(fetch_task, "fetch", FETCH_STACK, NULL, FETCH_PRIORITY, &task,
                             FETCH_CORE);
 }
