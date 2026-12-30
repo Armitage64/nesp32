@@ -12,9 +12,9 @@ radio station played for long runs, and network games between two
 consoles. Each program's README has what was seen with it. What is still
 to do is in [`../docs/TODO.md`](../docs/TODO.md).
 
-The image is about 1.85 MB of the 2 MB slot for a StickS3
-(1,942,960 bytes, 2026-12-17), Bluetooth and NESterm's SSH included,
-built with ESP-IDF 6.1.1, and 1.29 MB for a StickC Plus2 (1,350,480
+The image is about 1.86 MB of the 2 MB slot for a StickS3
+(1,950,144 bytes, 2026-12-30), Bluetooth and NESterm's SSH included,
+built with ESP-IDF 6.1.1, and 1.30 MB for a StickC Plus2 (1,357,920
 bytes), built with 6.0.3, with no warnings from this project's code. SSH
 is some 170 KB of the S3's: wolfCrypt about 113 KB, wolfSSH about 55 KB.
 
